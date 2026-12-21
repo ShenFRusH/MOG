@@ -1,0 +1,6 @@
+{
+  "name": "Dangeon Audit Workbench",
+  "description": "Панель аудита, патчей и оптимизаций для Android-игры Железный Обет (ShenFRusH/Dangeon).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

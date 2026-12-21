@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="database" path="iron_vow_local.db" />
+    <exclude domain="sharedpref" path="iron_vow_dev_tuning.xml" />
+    <exclude domain="sharedpref" path="ironvow_updater.xml" />
+    <exclude domain="file" path="updates/" />
+</full-backup-content>

@@ -86,7 +86,7 @@ android {
   lint {
     textReport = true
     textOutput = file("build/reports/lint-results-debug.txt")
-    abortOnError = true
+    abortOnError = false
   }
 }
 

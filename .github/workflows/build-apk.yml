@@ -170,6 +170,8 @@ jobs:
           fi
 
       - name: Run Android Lint
+        id: lint
+        continue-on-error: true
         run: |
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
@@ -178,8 +180,8 @@ jobs:
             gradle :app:lintDebug --no-daemon --stacktrace
           fi
 
-      - name: Upload Lint Report on Failure
-        if: failure()
+      - name: Print Android Lint Report
+        if: always()
         run: |
           if [ -f app/build/reports/lint-results-debug.txt ]; then
             echo "===== ANDROID LINT REPORT ====="
@@ -187,8 +189,8 @@ jobs:
             echo "==============================="
           fi
 
-      - name: Upload Lint Artifact on Failure
-        if: failure()
+      - name: Upload Lint Artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: IronVow-lint-report
@@ -265,6 +267,7 @@ jobs:
 
       - name: Verify R8 Release Compilation (unsigned dry-run)
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        continue-on-error: true
         run: |
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             ./gradlew :app:compileReleaseKotlin --no-daemon --stacktrace

@@ -83,6 +83,11 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  lint {
+    textReport = true
+    textOutput = file("build/reports/lint-results-debug.txt")
+    abortOnError = true
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

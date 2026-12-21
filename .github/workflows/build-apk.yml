@@ -180,10 +180,21 @@ jobs:
 
       - name: Upload Lint Report on Failure
         if: failure()
+        run: |
+          if [ -f app/build/reports/lint-results-debug.txt ]; then
+            echo "===== ANDROID LINT REPORT ====="
+            cat app/build/reports/lint-results-debug.txt
+            echo "==============================="
+          fi
+
+      - name: Upload Lint Artifact on Failure
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: IronVow-lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
           if-no-files-found: ignore
           retention-days: 7
 

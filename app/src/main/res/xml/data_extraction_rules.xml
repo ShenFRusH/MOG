@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- When <include> is used, all other domains and files are excluded automatically. -->
     <cloud-backup>
         <include domain="database" path="iron_vow_local.db" />
-        <exclude domain="sharedpref" path="iron_vow_dev_tuning.xml" />
-        <exclude domain="sharedpref" path="ironvow_updater.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="iron_vow_local.db" />
-        <exclude domain="sharedpref" path="iron_vow_dev_tuning.xml" />
-        <exclude domain="sharedpref" path="ironvow_updater.xml" />
     </device-transfer>
 </data-extraction-rules>

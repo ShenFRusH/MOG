@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.BuildConfig
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -55,7 +56,7 @@ class SoundSynth(context: Context) {
     private val loadedIds = ConcurrentHashMap<Int, Boolean>()
     private val lastPlayMs = ConcurrentHashMap<AudioEvent, Long>()
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private var focusRequest: AudioFocusRequest? = null
+    private var focusRequest: Any? = null
     @Volatile
     private var hasAudioFocus: Boolean = true
     private var noisyReceiverRegistered: Boolean = false
@@ -318,7 +319,7 @@ class SoundSynth(context: Context) {
         val am = audioManager ?: return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+                (focusRequest as? AudioFocusRequest)?.let { am.abandonAudioFocusRequest(it) }
                 focusRequest = null
             } else {
                 @Suppress("DEPRECATION")
@@ -333,11 +334,12 @@ class SoundSynth(context: Context) {
         if (noisyReceiverRegistered) return
         try {
             val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                appContext.registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                appContext.registerReceiver(noisyReceiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                appContext,
+                noisyReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             noisyReceiverRegistered = true
         } catch (_: Exception) {
             // Ignore on unsupported hosts/Robolectric.

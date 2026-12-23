@@ -104,9 +104,11 @@ data class Level1Config(
     val maxDynamicLights: Int = 2,
     val lightFadeDurationSec: Float = 0.30f,
 
-    // Ground fog & terrain micro-detail
+    // Ground fog, terrain micro-detail & 3-slice 3D collision cutout
     val fogGroundHeight: Float = 1.12f,
+    val fogLayerHeightFrac: Float = 0.35f,
     val fogGroundDensity: Float = 0.70f,
+    val fogGroundMaxAlpha: Float = 0.75f,
     val heroClearRadiusCells: Float = 1.01f,
     val groundMistStrength: Float = 0.00f,
     val fogDriftSpeed: Float = 0.00f,
@@ -114,6 +116,16 @@ data class Level1Config(
     val fogColorG: Float = 0.62f,
     val fogColorB: Float = 0.72f,
     val groundDetail: Boolean = true,
+
+    // 3D 3-slice static fog collision & soft contour (v1.2.11)
+    val fogCollisionEnabled: Boolean = true,
+    val fogCollisionSliceLowY: Float = 0.12f,
+    val fogCollisionSliceMidY: Float = 0.42f,
+    val fogCollisionSliceHighY: Float = 0.85f,
+    val fogCutFadeWidthM: Float = 0.85f,
+    val fogCutInnerOffsetM: Float = 0.03f,
+    val fogCutNoiseBreakup: Float = 0.24f,
+    val fogCutMinVisibility: Float = 0.00f,
 
     // Moonlight & clear dusk exposure
     val moonIntensity: Float = 0.63f,
@@ -193,11 +205,24 @@ data class Level1RuntimeDebugState(
     val exposure: Float = LEVEL1_CONFIG.exposure,
     val fogGroundEnabled: Boolean = true,
     val fogGroundHeight: Float = LEVEL1_CONFIG.fogGroundHeight,
+    val fogLayerHeightFrac: Float = LEVEL1_CONFIG.fogLayerHeightFrac,
     val fogGroundDensity: Float = LEVEL1_CONFIG.fogGroundDensity,
+    val fogGroundMaxAlpha: Float = LEVEL1_CONFIG.fogGroundMaxAlpha,
     val heroClearRadiusCells: Float = LEVEL1_CONFIG.heroClearRadiusCells,
     val groundMistStrength: Float = LEVEL1_CONFIG.groundMistStrength,
     val fogDriftSpeed: Float = LEVEL1_CONFIG.fogDriftSpeed,
     val distFogDensity: Float = LEVEL1_CONFIG.distFogDensity,
+    val fogStartDim: Float = LEVEL1_CONFIG.fogStartDim,
+    val fogEndDim: Float = LEVEL1_CONFIG.fogEndDim,
+    val fogCollisionEnabled: Boolean = LEVEL1_CONFIG.fogCollisionEnabled,
+    val fogCollisionVisualize: Boolean = false,
+    val fogCollisionSliceLowY: Float = LEVEL1_CONFIG.fogCollisionSliceLowY,
+    val fogCollisionSliceMidY: Float = LEVEL1_CONFIG.fogCollisionSliceMidY,
+    val fogCollisionSliceHighY: Float = LEVEL1_CONFIG.fogCollisionSliceHighY,
+    val fogCutFadeWidthM: Float = LEVEL1_CONFIG.fogCutFadeWidthM,
+    val fogCutInnerOffsetM: Float = LEVEL1_CONFIG.fogCutInnerOffsetM,
+    val fogCutNoiseBreakup: Float = LEVEL1_CONFIG.fogCutNoiseBreakup,
+    val fogCutMinVisibility: Float = LEVEL1_CONFIG.fogCutMinVisibility,
     val playerTorchRadiusCells: Float = LEVEL1_CONFIG.torchLitLightRadiusCells,
     val envTorchRadiusCells: Float = LEVEL1_CONFIG.envTorchLightRadiusCells,
     val maxDynamicLights: Int = LEVEL1_CONFIG.maxDynamicLights,
@@ -248,27 +273,26 @@ data class Level1RuntimeDebugState(
 ) {
     fun effectiveGroundFogDensity(): Float = if (fogGroundEnabled) fogGroundDensity else 0f
 
+    fun effectiveFogPlaneY(): Float = fogGroundHeight * fogLayerHeightFrac
+
     fun toConfigKotlinSnippet(): String = buildString {
-        appendLine("moonIntensity = ${"%.2f".format(moonIntensity)}f,")
-        appendLine("ambientIntensity = ${"%.2f".format(ambientIntensity)}f,")
-        appendLine("exposure = ${"%.2f".format(exposure)}f,")
-        appendLine("fogGroundHeight = ${"%.2f".format(fogGroundHeight)}f,")
+        appendLine("fogGroundEnabled = $fogGroundEnabled,")
         appendLine("fogGroundDensity = ${"%.2f".format(fogGroundDensity)}f,")
+        appendLine("fogGroundMaxAlpha = ${"%.2f".format(fogGroundMaxAlpha)}f,")
+        appendLine("fogGroundHeight = ${"%.2f".format(fogGroundHeight)}f,")
+        appendLine("fogLayerHeightFrac = ${"%.2f".format(fogLayerHeightFrac)}f,")
         appendLine("heroClearRadiusCells = ${"%.2f".format(heroClearRadiusCells)}f,")
-        appendLine("groundMistStrength = ${"%.2f".format(groundMistStrength)}f,")
-        appendLine("fogDriftSpeed = ${"%.2f".format(fogDriftSpeed)}f,")
         appendLine("distFogDensity = ${"%.2f".format(distFogDensity)}f,")
-        appendLine("torchLitLightRadiusCells = ${"%.1f".format(playerTorchRadiusCells)}f,")
-        appendLine("envTorchLightRadiusCells = ${"%.1f".format(envTorchRadiusCells)}f,")
-        appendLine("maxDynamicLights = $maxDynamicLights,")
-        appendLine("groundDetail = $groundDetail,")
-        appendLine("cutRadiusInnerM = ${"%.2f".format(cutRadiusInnerM)}f,")
-        appendLine("cutRadiusOuterM = ${"%.2f".format(cutRadiusOuterM)}f,")
-        appendLine("cutRadiusInsideInnerM = ${"%.2f".format(cutRadiusInsideInnerM)}f,")
-        appendLine("cutRadiusInsideOuterM = ${"%.2f".format(cutRadiusInsideOuterM)}f,")
-        appendLine("cutFloorBandM = ${"%.2f".format(cutFloorBandM)}f,")
-        appendLine("cutBehindMarginM = ${"%.2f".format(cutBehindMarginM)}f,")
-        append("roofFadeSec = ${"%.2f".format(roofFadeSec)}f")
+        appendLine("fogStartDim = ${"%.1f".format(fogStartDim)}f,")
+        appendLine("fogEndDim = ${"%.1f".format(fogEndDim)}f,")
+        appendLine("fogCollisionEnabled = $fogCollisionEnabled,")
+        appendLine("fogCollisionSliceLowY = ${"%.2f".format(fogCollisionSliceLowY)}f,")
+        appendLine("fogCollisionSliceMidY = ${"%.2f".format(fogCollisionSliceMidY)}f,")
+        appendLine("fogCollisionSliceHighY = ${"%.2f".format(fogCollisionSliceHighY)}f,")
+        appendLine("fogCutFadeWidthM = ${"%.2f".format(fogCutFadeWidthM)}f,")
+        appendLine("fogCutInnerOffsetM = ${"%.2f".format(fogCutInnerOffsetM)}f,")
+        appendLine("fogCutNoiseBreakup = ${"%.2f".format(fogCutNoiseBreakup)}f,")
+        append("fogCutMinVisibility = ${"%.2f".format(fogCutMinVisibility)}f")
     }
 }
 

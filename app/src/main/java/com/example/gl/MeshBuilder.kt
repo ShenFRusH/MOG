@@ -194,7 +194,12 @@ class CemeteryMeshSet(
     val fogMaskOriginX: Float = 0f,
     val fogMaskOriginZ: Float = 0f,
     val fogMaskInvSizeX: Float = 1f,
-    val fogMaskInvSizeZ: Float = 1f
+    val fogMaskInvSizeZ: Float = 1f,
+    val fogMaskWidth: Int = StaticFogMaskBuilder.DEFAULT_SIZE,
+    val fogMaskHeight: Int = StaticFogMaskBuilder.DEFAULT_SIZE,
+    var fogMaskSliceLowY: Float = LEVEL1_CONFIG.fogCollisionSliceLowY,
+    var fogMaskSliceMidY: Float = LEVEL1_CONFIG.fogCollisionSliceMidY,
+    var fogMaskSliceHighY: Float = LEVEL1_CONFIG.fogCollisionSliceHighY
 ) {
     fun dispose() {
         terrainMesh.dispose()
@@ -332,7 +337,10 @@ object MeshBuilder {
     fun buildCemeteryMeshes(
         level1: Level1Data,
         floor: DungeonFloor,
-        textures: TextureAtlas
+        textures: TextureAtlas,
+        sliceLowY: Float = LEVEL1_CONFIG.fogCollisionSliceLowY,
+        sliceMidY: Float = LEVEL1_CONFIG.fogCollisionSliceMidY,
+        sliceHighY: Float = LEVEL1_CONFIG.fogCollisionSliceHighY
     ): CemeteryMeshSet {
         val wCount = level1.heightSamplesW
         val hCount = level1.heightSamplesH
@@ -408,7 +416,8 @@ object MeshBuilder {
             props = floor.props,
             chests = floor.chests
         )
-        val staticBatches = buildStaticBatchChunks(level1, floor, textures, spatialGrid)
+        val rawSliceSources = ArrayList<TriangleMeshSliceSource>(96)
+        val staticBatches = buildStaticBatchChunks(level1, floor, textures, spatialGrid, rawSliceSources)
         val fenceCache = FenceMeshCache()
         val treeCache = TreeMeshCache()
 
@@ -423,9 +432,36 @@ object MeshBuilder {
         val storeRoof = VertexAcc(1024)
         buildStorehouseGeometry(level1.storehouse, sN, sS, sW, sE, sFloor, storeRoof)
 
-        val bakedFogMask = StaticFogMaskBuilder.bake(level1, floor)
-        val fogMaskTexId = GlTextureHelper.uploadLuminanceMask(
-            bakedFogMask.texels,
+        val cNArr = cN.toArray(); val cSArr = cS.toArray(); val cWArr = cW.toArray(); val cEArr = cE.toArray()
+        val cPitArr = cPit.toArray(); val cryptRoofArr = cryptRoof.toArray(); val stepsArr = steps.toArray()
+        val sNArr = sN.toArray(); val sSArr = sS.toArray(); val sWArr = sW.toArray(); val sEArr = sE.toArray()
+        val sFloorArr = sFloor.toArray(); val storeRoofArr = storeRoof.toArray()
+
+        rawSliceSources.add(TriangleMeshSliceSource(cNArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(cSArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(cWArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(cEArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(cPitArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(cryptRoofArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(stepsArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(sNArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(sSArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(sWArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(sEArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(sFloorArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(storeRoofArr, stride = 8))
+
+        val bakedFogMask = StaticFogMaskBuilder.bake(
+            level1 = level1,
+            floor = floor,
+            sliceLowY = sliceLowY,
+            sliceMidY = sliceMidY,
+            sliceHighY = sliceHighY,
+            meshSources = rawSliceSources,
+            graveRawData = textures.graveRawData
+        )
+        val fogMaskTexId = GlTextureHelper.uploadRgbaMask(
+            bakedFogMask.rgbaTexels,
             bakedFogMask.width,
             bakedFogMask.height
         )
@@ -437,24 +473,29 @@ object MeshBuilder {
             staticBatches = staticBatches,
             fenceCache = fenceCache,
             treeCache = treeCache,
-            cryptWallNorth = GlMesh(cN.toArray()),
-            cryptWallSouth = GlMesh(cS.toArray()),
-            cryptWallWest = GlMesh(cW.toArray()),
-            cryptWallEast = GlMesh(cE.toArray()),
-            cryptPitWalls = GlMesh(cPit.toArray()),
-            cryptRoofMesh = GlMesh(cryptRoof.toArray()),
-            storeWallNorth = GlMesh(sN.toArray()),
-            storeWallSouth = GlMesh(sS.toArray()),
-            storeWallWest = GlMesh(sW.toArray()),
-            storeWallEast = GlMesh(sE.toArray()),
-            storeFloorMesh = GlMesh(sFloor.toArray()),
-            storeRoofMesh = GlMesh(storeRoof.toArray()),
-            stepsMesh = GlMesh(steps.toArray()),
+            cryptWallNorth = GlMesh(cNArr),
+            cryptWallSouth = GlMesh(cSArr),
+            cryptWallWest = GlMesh(cWArr),
+            cryptWallEast = GlMesh(cEArr),
+            cryptPitWalls = GlMesh(cPitArr),
+            cryptRoofMesh = GlMesh(cryptRoofArr),
+            storeWallNorth = GlMesh(sNArr),
+            storeWallSouth = GlMesh(sSArr),
+            storeWallWest = GlMesh(sWArr),
+            storeWallEast = GlMesh(sEArr),
+            storeFloorMesh = GlMesh(sFloorArr),
+            storeRoofMesh = GlMesh(storeRoofArr),
+            stepsMesh = GlMesh(stepsArr),
             fogMaskTexId = fogMaskTexId,
             fogMaskOriginX = bakedFogMask.originX,
             fogMaskOriginZ = bakedFogMask.originZ,
             fogMaskInvSizeX = 1f / bakedFogMask.spanX,
-            fogMaskInvSizeZ = 1f / bakedFogMask.spanZ
+            fogMaskInvSizeZ = 1f / bakedFogMask.spanZ,
+            fogMaskWidth = bakedFogMask.width,
+            fogMaskHeight = bakedFogMask.height,
+            fogMaskSliceLowY = bakedFogMask.sliceLowY,
+            fogMaskSliceMidY = bakedFogMask.sliceMidY,
+            fogMaskSliceHighY = bakedFogMask.sliceHighY
         )
     }
 

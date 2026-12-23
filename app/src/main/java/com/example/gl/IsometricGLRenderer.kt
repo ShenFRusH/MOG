@@ -205,6 +205,7 @@ class IsometricGLRenderer(
     private var activeShadowCasterWeight = 0f
     private var lastShadowFlagsHash = 0
     private var shadowDirty = true
+    private var lastFogMaskRebakeNs = 0L
 
     private var viewWidth = 1
     private var viewHeight = 1
@@ -428,7 +429,15 @@ class IsometricGLRenderer(
                 cemeteryMeshes?.dispose()
                 if (l1 != null) {
                     dungeonMeshes = null
-                    cemeteryMeshes = MeshBuilder.buildCemeteryMeshes(l1, floor, textures)
+                    val dbgInit = level1DebugState
+                    cemeteryMeshes = MeshBuilder.buildCemeteryMeshes(
+                        level1 = l1,
+                        floor = floor,
+                        textures = textures,
+                        sliceLowY = dbgInit.fogCollisionSliceLowY,
+                        sliceMidY = dbgInit.fogCollisionSliceMidY,
+                        sliceHighY = dbgInit.fogCollisionSliceHighY
+                    )
                 } else {
                     cemeteryMeshes = null
                     dungeonMeshes = MeshBuilder.buildGreyboxArena(floor)
@@ -785,13 +794,15 @@ class IsometricGLRenderer(
             val exposure = if (isLevel1) dbg.exposure else 1.02f
             val minBrightness = if (isLevel1) LEVEL1_CONFIG.minBrightnessFloor else 0.0f
             val fogDistScale = if (isLevel1 && dbg.distFogDensity > 0.01f) (1f / dbg.distFogDensity).coerceIn(0.25f, 8.0f) else 1f
+            val torchStartBonus = LEVEL1_CONFIG.fogStartTorch - LEVEL1_CONFIG.fogStartDim
+            val torchEndBonus = LEVEL1_CONFIG.fogEndTorch - LEVEL1_CONFIG.fogEndDim
             val fogStart = if (isLevel1) {
                 if (dbg.distFogDensity <= 0.01f) 140f
-                else (LEVEL1_CONFIG.fogStartDim + (LEVEL1_CONFIG.fogStartTorch - LEVEL1_CONFIG.fogStartDim) * torchLightBlend) * fogDistScale
+                else (dbg.fogStartDim + torchStartBonus * torchLightBlend) * fogDistScale
             } else 8.2f
             val fogEnd = if (isLevel1) {
                 if (dbg.distFogDensity <= 0.01f) 220f
-                else (LEVEL1_CONFIG.fogEndDim + (LEVEL1_CONFIG.fogEndTorch - LEVEL1_CONFIG.fogEndDim) * torchLightBlend) * fogDistScale
+                else (dbg.fogEndDim + torchEndBonus * torchLightBlend) * fogDistScale
             } else 15.8f
             val shadowStrength = if (shadowsActive) 0.72f else 0f
 
@@ -1349,12 +1360,42 @@ class IsometricGLRenderer(
             perfProfiler.beginStage(PerfProfiler.STAGE_FOG)
             val effFogDensity = dbg.effectiveGroundFogDensity()
             if (l1 != null && cm != null && effFogDensity > 0.005f) {
+                if (cm.fogMaskTexId != 0 && dbg.fogCollisionEnabled) {
+                    val lowDiff = kotlin.math.abs(cm.fogMaskSliceLowY - dbg.fogCollisionSliceLowY)
+                    val midDiff = kotlin.math.abs(cm.fogMaskSliceMidY - dbg.fogCollisionSliceMidY)
+                    val highDiff = kotlin.math.abs(cm.fogMaskSliceHighY - dbg.fogCollisionSliceHighY)
+                    if ((lowDiff > 0.004f || midDiff > 0.004f || highDiff > 0.004f) &&
+                        (now - lastFogMaskRebakeNs) > 120_000_000L
+                    ) {
+                        val rebaked = StaticFogMaskBuilder.bake(
+                            level1 = l1,
+                            floor = floor,
+                            resolution = cm.fogMaskWidth,
+                            sliceLowY = dbg.fogCollisionSliceLowY,
+                            sliceMidY = dbg.fogCollisionSliceMidY,
+                            sliceHighY = dbg.fogCollisionSliceHighY,
+                            graveRawData = textures.graveRawData
+                        )
+                        GlTextureHelper.updateRgbaMask(
+                            texId = cm.fogMaskTexId,
+                            texels = rebaked.rgbaTexels,
+                            width = rebaked.width,
+                            height = rebaked.height
+                        )
+                        cm.fogMaskSliceLowY = rebaked.sliceLowY
+                        cm.fogMaskSliceMidY = rebaked.sliceMidY
+                        cm.fogMaskSliceHighY = rebaked.sliceHighY
+                        lastFogMaskRebakeNs = now
+                    }
+                }
+
                 GLES20.glUseProgram(groundFogProgram.programId)
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
                 GLES20.glUniformMatrix4fv(groundFogProgram.uMvp, 1, false, activeVp, 0)
                 GLES20.glUniform1f(groundFogProgram.uTime, 0f)
+                GLES20.glUniform1f(groundFogProgram.uFogMaxAlpha, dbg.fogGroundMaxAlpha)
                 GLES20.glUniform3f(groundFogProgram.uHeroPos, renderHeroX, heroGroundY, renderHeroZ)
                 GLES20.glUniform1f(groundFogProgram.uFogStart, fogStart)
                 GLES20.glUniform1f(groundFogProgram.uFogEnd, fogEnd)
@@ -1365,7 +1406,22 @@ class IsometricGLRenderer(
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.groundNoiseTex)
                 GLES20.glUniform1i(groundFogProgram.uNoiseTex, 0)
                 GLES20.glUniform1f(groundFogProgram.uUseNoiseTex, 1f)
-                if (cm.fogMaskTexId != 0) {
+
+                val fogPlaneY = dbg.effectiveFogPlaneY()
+                GLES20.glUniform1f(groundFogProgram.uFogY, fogPlaneY)
+                GLES20.glUniform3f(
+                    groundFogProgram.uSliceHeights,
+                    cm.fogMaskSliceLowY,
+                    cm.fogMaskSliceMidY,
+                    cm.fogMaskSliceHighY
+                )
+                GLES20.glUniform1f(groundFogProgram.uCutFadeWidth, dbg.fogCutFadeWidthM)
+                GLES20.glUniform1f(groundFogProgram.uCutInnerOffset, dbg.fogCutInnerOffsetM)
+                GLES20.glUniform1f(groundFogProgram.uCutNoiseBreakup, dbg.fogCutNoiseBreakup)
+                GLES20.glUniform1f(groundFogProgram.uCutMinVisibility, dbg.fogCutMinVisibility)
+                GLES20.glUniform1f(groundFogProgram.uCutDebugVis, if (dbg.fogCollisionVisualize) 1f else 0f)
+
+                if (dbg.fogCollisionEnabled && cm.fogMaskTexId != 0) {
                     GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cm.fogMaskTexId)
                     GLES20.glUniform1i(groundFogProgram.uStaticMaskTex, 1)
@@ -1377,9 +1433,8 @@ class IsometricGLRenderer(
                     GLES20.glUniform1f(groundFogProgram.uUseStaticMask, 0f)
                 }
 
-                val fh = dbg.fogGroundHeight
                 val layerCount = 1
-                fogOffsetsScratch[0] = fh * 0.35f; fogWeightsScratch[0] = 1.00f
+                fogOffsetsScratch[0] = fogPlaneY; fogWeightsScratch[0] = 1.00f
 
                 if (dbg.perfTerrainChunks) {
                     val chunks = cm.terrainChunks

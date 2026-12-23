@@ -73,7 +73,8 @@ internal fun buildStaticBatchChunks(
     l1: Level1Data,
     floor: DungeonFloor,
     textures: TextureAtlas,
-    grid: Level1SpatialGrid
+    grid: Level1SpatialGrid,
+    rawSliceCollector: MutableList<TriangleMeshSliceSource>? = null
 ): List<StaticBatchChunk> {
     val chunks = ArrayList<StaticBatchChunk>(grid.chunkCount)
     val t = BatchTransform()
@@ -279,9 +280,11 @@ internal fun buildStaticBatchChunks(
             val draws = ArrayList<StaticBatchDraw>(buckets.size)
             for ((key, acc) in buckets) {
                 if (acc.floatCount == 0) continue
+                val meshArr = acc.toArray()
+                rawSliceCollector?.add(TriangleMeshSliceSource(meshArr, stride = 11))
                 draws.add(
                     StaticBatchDraw(
-                        mesh = BatchedGlMesh(acc.toArray()),
+                        mesh = BatchedGlMesh(meshArr),
                         texId = key.texId,
                         spec = key.specTenths / 10f,
                         isCuttable = key.isCuttable,

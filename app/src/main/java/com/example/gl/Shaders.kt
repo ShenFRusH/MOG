@@ -788,6 +788,57 @@ class UnlitProgram {
     }
 }
 
+class BatchedFlameProgram {
+    val programId: Int
+    val aPos: Int
+    val aUv: Int
+    val aColor: Int
+    val uMvp: Int
+    val uTex: Int
+
+    init {
+        val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
+        val fs = compileGlShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SRC)
+        programId = linkGlProgram(vs, fs)
+        aPos = GLES20.glGetAttribLocation(programId, "aPos")
+        aUv = GLES20.glGetAttribLocation(programId, "aUv")
+        aColor = GLES20.glGetAttribLocation(programId, "aColor")
+        uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
+        uTex = GLES20.glGetUniformLocation(programId, "uTex")
+    }
+
+    fun dispose() {
+        if (programId != 0) GLES20.glDeleteProgram(programId)
+    }
+
+    companion object {
+        private const val VERTEX_SRC = """
+            attribute vec3 aPos;
+            attribute vec2 aUv;
+            attribute vec4 aColor;
+            uniform mat4 uMvp;
+            varying vec2 vUv;
+            varying vec4 vColor;
+            void main() {
+                vUv = aUv;
+                vColor = aColor;
+                gl_Position = uMvp * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val FRAGMENT_SRC = """
+            precision mediump float;
+            uniform sampler2D uTex;
+            varying vec2 vUv;
+            varying vec4 vColor;
+            void main() {
+                vec4 t = texture2D(uTex, vUv);
+                gl_FragColor = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
+            }
+        """
+    }
+}
+
 class TerrainProgram {
     val programId: Int
     val aPos: Int
@@ -1036,28 +1087,17 @@ class GroundFogProgram {
     val aPos: Int
     val uMvp: Int
     val uLayerOffsetY: Int
-    val uTime: Int
-    val uDensity: Int
-    val uFogMaxAlpha: Int
-    val uHeroPos: Int
-    val uFogStart: Int
-    val uFogEnd: Int
-    val uHeroClearRadius: Int
-    val uDriftSpeed: Int
-    val uFogTint: Int
+    val uFogBasic: Int       // (density, maxAlpha, fogStart, fogEnd)
+    val uFogTintY: Int       // (tintR, tintG, tintB, fogY)
+    val uHeroPos: Int        // (heroX, heroY, heroZ, cutDebugVis)
+    val uHeroCutParams: Int  // (clearRadiusM, innerFrac, minVis, useStaticMask)
+    val uMaskBounds: Int     // (originX, originZ, invSizeX, invSizeZ)
+    val uSliceHeights: Int   // (lowY, midY, highY, trailNodeCount)
+    val uCutParams: Int      // (fadeWidthM, innerOffsetM, noiseBreakup, cutMinVis)
+    val uTrailParams: Int    // (trailRadiusM, trailEnabled, edgeSoftnessM, trailMinVis)
+    val uHeroTrail: Int      // vec4[7]: (x, z, life, 0.0)
     val uNoiseTex: Int
-    val uUseNoiseTex: Int
     val uStaticMaskTex: Int
-    val uMaskOrigin: Int
-    val uMaskInvSize: Int
-    val uUseStaticMask: Int
-    val uFogY: Int
-    val uSliceHeights: Int
-    val uCutFadeWidth: Int
-    val uCutInnerOffset: Int
-    val uCutNoiseBreakup: Int
-    val uCutMinVisibility: Int
-    val uCutDebugVis: Int
 
     init {
         val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
@@ -1066,28 +1106,17 @@ class GroundFogProgram {
         aPos = GLES20.glGetAttribLocation(programId, "aPos")
         uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
         uLayerOffsetY = GLES20.glGetUniformLocation(programId, "uLayerOffsetY")
-        uTime = GLES20.glGetUniformLocation(programId, "uTime")
-        uDensity = GLES20.glGetUniformLocation(programId, "uDensity")
-        uFogMaxAlpha = GLES20.glGetUniformLocation(programId, "uFogMaxAlpha")
+        uFogBasic = GLES20.glGetUniformLocation(programId, "uFogBasic")
+        uFogTintY = GLES20.glGetUniformLocation(programId, "uFogTintY")
         uHeroPos = GLES20.glGetUniformLocation(programId, "uHeroPos")
-        uFogStart = GLES20.glGetUniformLocation(programId, "uFogStart")
-        uFogEnd = GLES20.glGetUniformLocation(programId, "uFogEnd")
-        uHeroClearRadius = GLES20.glGetUniformLocation(programId, "uHeroClearRadius")
-        uDriftSpeed = GLES20.glGetUniformLocation(programId, "uDriftSpeed")
-        uFogTint = GLES20.glGetUniformLocation(programId, "uFogTint")
-        uNoiseTex = GLES20.glGetUniformLocation(programId, "uNoiseTex")
-        uUseNoiseTex = GLES20.glGetUniformLocation(programId, "uUseNoiseTex")
-        uStaticMaskTex = GLES20.glGetUniformLocation(programId, "uStaticMaskTex")
-        uMaskOrigin = GLES20.glGetUniformLocation(programId, "uMaskOrigin")
-        uMaskInvSize = GLES20.glGetUniformLocation(programId, "uMaskInvSize")
-        uUseStaticMask = GLES20.glGetUniformLocation(programId, "uUseStaticMask")
-        uFogY = GLES20.glGetUniformLocation(programId, "uFogY")
+        uHeroCutParams = GLES20.glGetUniformLocation(programId, "uHeroCutParams")
+        uMaskBounds = GLES20.glGetUniformLocation(programId, "uMaskBounds")
         uSliceHeights = GLES20.glGetUniformLocation(programId, "uSliceHeights")
-        uCutFadeWidth = GLES20.glGetUniformLocation(programId, "uCutFadeWidth")
-        uCutInnerOffset = GLES20.glGetUniformLocation(programId, "uCutInnerOffset")
-        uCutNoiseBreakup = GLES20.glGetUniformLocation(programId, "uCutNoiseBreakup")
-        uCutMinVisibility = GLES20.glGetUniformLocation(programId, "uCutMinVisibility")
-        uCutDebugVis = GLES20.glGetUniformLocation(programId, "uCutDebugVis")
+        uCutParams = GLES20.glGetUniformLocation(programId, "uCutParams")
+        uTrailParams = GLES20.glGetUniformLocation(programId, "uTrailParams")
+        uHeroTrail = GLES20.glGetUniformLocation(programId, "uHeroTrail")
+        uNoiseTex = GLES20.glGetUniformLocation(programId, "uNoiseTex")
+        uStaticMaskTex = GLES20.glGetUniformLocation(programId, "uStaticMaskTex")
     }
 
     fun dispose() {
@@ -1113,66 +1142,104 @@ class GroundFogProgram {
             #else
             precision mediump float;
             #endif
-            uniform float uTime;
-            uniform float uDensity;
-            uniform float uFogMaxAlpha;
-            uniform vec3 uHeroPos;
-            uniform float uFogStart;
-            uniform float uFogEnd;
-            uniform float uHeroClearRadius;
-            uniform float uDriftSpeed;
-            uniform vec3 uFogTint;
+            uniform vec4 uFogBasic;
+            uniform vec4 uFogTintY;
+            uniform vec4 uHeroPos;
+            uniform vec4 uHeroCutParams;
+            uniform vec4 uMaskBounds;
+            uniform vec4 uSliceHeights;
+            uniform vec4 uCutParams;
+            uniform vec4 uTrailParams;
+            uniform vec4 uHeroTrail[7];
             uniform sampler2D uNoiseTex;
-            uniform float uUseNoiseTex;
             uniform sampler2D uStaticMaskTex;
-            uniform vec2 uMaskOrigin;
-            uniform vec2 uMaskInvSize;
-            uniform float uUseStaticMask;
-            uniform float uFogY;
-            uniform vec3 uSliceHeights;
-            uniform float uCutFadeWidth;
-            uniform float uCutInnerOffset;
-            uniform float uCutNoiseBreakup;
-            uniform float uCutMinVisibility;
-            uniform float uCutDebugVis;
             varying vec3 vWorldPos;
 
+            float capsuleCutFactor(vec2 p, vec3 segA, vec3 segB, float radiusM, float softM, float minVis, float noiseTerm) {
+                vec2 ab = segB.xy - segA.xy;
+                float abLenSq = dot(ab, ab);
+                float h = (abLenSq > 0.0001) ? clamp(dot(p - segA.xy, ab) / abLenSq, 0.0, 1.0) : 0.0;
+                vec2 closest = segA.xy + ab * h;
+                float dSeg = length(p - closest);
+                float life = clamp(mix(segA.z, segB.z, h), 0.0, 1.0);
+                if (life <= 0.001) return 1.0;
+                float activeRad = radiusM * (0.35 + 0.65 * life);
+                float halfSoft = max(softM * 0.5, 0.015);
+                float edge = smoothstep(max(activeRad - halfSoft, 0.0), activeRad + halfSoft, dSeg + noiseTerm);
+                float lifeSmooth = life * life * (3.0 - 2.0 * life);
+                float centerVis = mix(1.0, minVis, lifeSmooth);
+                return mix(centerVis, 1.0, edge);
+            }
+
             void main() {
-                // Static world-anchored ground fog + 3-slice 3D object collision distance interpolation
                 vec2 p1 = vWorldPos.xz * 0.0264;
                 vec2 p2 = vWorldPos.xz * 0.0594 + vec2(0.0814, -0.1166);
                 float n = texture2D(uNoiseTex, p1).r * 0.62 + texture2D(uNoiseTex, p2).r * 0.38;
                 float wispy = smoothstep(0.12, 0.70, n);
                 float dist = length(vWorldPos.xz - uHeroPos.xz);
-                float heroClear = (uHeroClearRadius > 0.01) ? smoothstep(uHeroClearRadius * 0.22, uHeroClearRadius, dist) : 1.0;
-                float farFade = 1.0 - smoothstep(uFogStart * 0.85, uFogEnd * 0.95, dist);
+
+                // Player circular cutout with tunable radius, core sharpness, and min visibility
+                float heroClear = 1.0;
+                if (uHeroCutParams.x > 0.01) {
+                    float rOuter = uHeroCutParams.x;
+                    float rInner = rOuter * clamp(uHeroCutParams.y, 0.0, 0.96);
+                    float edge = smoothstep(rInner, rOuter, dist);
+                    heroClear = mix(uHeroCutParams.z, 1.0, edge);
+                }
+
+                // Optional continuous hero wake trail carved during movement, filling back in smoothly
+                float trailCut = 1.0;
+                if (uTrailParams.y > 0.5 && uSliceHeights.w > 0.5 && uTrailParams.x > 0.01) {
+                    float trailNoise = (n - 0.5) * uCutParams.z * 0.35;
+                    vec3 prevNode = uHeroTrail[0].xyz;
+                    for (int i = 0; i < 7; i++) {
+                        if (float(i) < uSliceHeights.w) {
+                            vec3 curNode = uHeroTrail[i].xyz;
+                            float c = capsuleCutFactor(
+                                vWorldPos.xz, prevNode, curNode,
+                                uTrailParams.x, uTrailParams.z, uTrailParams.w, trailNoise
+                            );
+                            trailCut = min(trailCut, c);
+                            prevNode = curNode;
+                        }
+                    }
+                    float lastC = capsuleCutFactor(
+                        vWorldPos.xz, prevNode, vec3(uHeroPos.x, uHeroPos.z, 1.0),
+                        uTrailParams.x, uTrailParams.z, uTrailParams.w, trailNoise
+                    );
+                    trailCut = min(trailCut, lastC);
+                }
+
+                float playerCut = min(heroClear, trailCut);
+                float farFade = 1.0 - smoothstep(uFogBasic.z * 0.85, uFogBasic.w * 0.95, dist);
 
                 float staticCut = 1.0;
                 float signedDistM = 2.5;
-                if (uUseStaticMask > 0.5) {
-                    vec2 maskUv = clamp((vWorldPos.xz - uMaskOrigin) * uMaskInvSize, vec2(0.0), vec2(1.0));
+                if (uHeroCutParams.w > 0.5) {
+                    vec2 maskUv = clamp((vWorldPos.xz - uMaskBounds.xy) * uMaskBounds.zw, vec2(0.0), vec2(1.0));
                     vec3 slices = texture2D(uStaticMaskTex, maskUv).rgb;
-                    float tLowMid = clamp((uFogY - uSliceHeights.x) / max(uSliceHeights.y - uSliceHeights.x, 0.001), 0.0, 1.0);
-                    float tMidHigh = clamp((uFogY - uSliceHeights.y) / max(uSliceHeights.z - uSliceHeights.y, 0.001), 0.0, 1.0);
-                    float encDist = (uFogY <= uSliceHeights.y)
+                    float fogY = uFogTintY.w;
+                    float tLowMid = clamp((fogY - uSliceHeights.x) / max(uSliceHeights.y - uSliceHeights.x, 0.001), 0.0, 1.0);
+                    float tMidHigh = clamp((fogY - uSliceHeights.y) / max(uSliceHeights.z - uSliceHeights.y, 0.001), 0.0, 1.0);
+                    float encDist = (fogY <= uSliceHeights.y)
                         ? mix(slices.r, slices.g, tLowMid)
                         : mix(slices.g, slices.b, tMidHigh);
                     signedDistM = encDist * 3.0 - 0.5;
-                    float distShifted = signedDistM - uCutInnerOffset + (n - 0.5) * uCutNoiseBreakup;
-                    float rawFade = clamp(distShifted / max(uCutFadeWidth, 0.02), 0.0, 1.0);
+                    float distShifted = signedDistM - uCutParams.y + (n - 0.5) * uCutParams.z;
+                    float rawFade = clamp(distShifted / max(uCutParams.x, 0.02), 0.0, 1.0);
                     float smoothEdge = rawFade * rawFade * (3.0 - 2.0 * rawFade);
-                    staticCut = mix(uCutMinVisibility, 1.0, smoothEdge);
+                    staticCut = mix(uCutParams.w, 1.0, smoothEdge);
                 }
 
-                if (uCutDebugVis > 0.5 && uUseStaticMask > 0.5) {
-                    float edgeDist = signedDistM - uCutInnerOffset;
-                    vec3 dbgCol = uFogTint;
-                    float dbgAlpha = clamp(wispy * uDensity * farFade * heroClear * staticCut, 0.0, uFogMaxAlpha);
+                if (uHeroPos.w > 0.5 && uHeroCutParams.w > 0.5) {
+                    float edgeDist = signedDistM - uCutParams.y;
+                    vec3 dbgCol = uFogTintY.rgb;
+                    float dbgAlpha = clamp(wispy * uFogBasic.x * farFade * playerCut * staticCut, 0.0, uFogBasic.y);
                     if (edgeDist <= 0.0) {
                         dbgCol = vec3(0.95, 0.24, 0.16);
                         dbgAlpha = max(dbgAlpha, 0.55);
-                    } else if (edgeDist < uCutFadeWidth) {
-                        float band = edgeDist / max(uCutFadeWidth, 0.02);
+                    } else if (edgeDist < uCutParams.x) {
+                        float band = edgeDist / max(uCutParams.x, 0.02);
                         dbgCol = mix(vec3(0.95, 0.72, 0.18), vec3(0.18, 0.88, 0.76), band);
                         dbgAlpha = max(dbgAlpha, 0.42);
                     }
@@ -1180,8 +1247,8 @@ class GroundFogProgram {
                     return;
                 }
 
-                float alpha = clamp(wispy * uDensity * farFade * heroClear * staticCut, 0.0, uFogMaxAlpha);
-                gl_FragColor = vec4(uFogTint, alpha);
+                float alpha = clamp(wispy * uFogBasic.x * farFade * playerCut * staticCut, 0.0, uFogBasic.y);
+                gl_FragColor = vec4(uFogTintY.rgb, alpha);
             }
         """
     }

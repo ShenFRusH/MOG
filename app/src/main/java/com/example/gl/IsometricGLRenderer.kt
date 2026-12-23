@@ -59,6 +59,9 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import com.example.model.WeaponKind
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import kotlin.math.tan
 import kotlin.random.Random
 
@@ -103,6 +106,7 @@ class IsometricGLRenderer(
 
     private lateinit var lit: LitProgram
     private lateinit var unlit: UnlitProgram
+    private lateinit var batchedFlameProgram: BatchedFlameProgram
     private lateinit var terrainProgram: TerrainProgram
     private lateinit var groundFogProgram: GroundFogProgram
     private lateinit var shadowMap: ShadowMap
@@ -207,6 +211,21 @@ class IsometricGLRenderer(
     private var shadowDirty = true
     private var lastFogMaskRebakeNs = 0L
 
+    // Single shared environment torch fire calculation + dynamic batch VBO (max 7 active slots; default 4 in FOV)
+    private val sharedEnvFireState = SharedEnvTorchFire.FrameState()
+    private val envFlameTemplateVerts = FloatArray(SharedEnvTorchFire.FLOATS_PER_TORCH)
+    private val envFlameBatchVerts = FloatArray(7 * SharedEnvTorchFire.FLOATS_PER_TORCH)
+    private val envFlameBatchBuffer: FloatBuffer = ByteBuffer
+        .allocateDirect(7 * SharedEnvTorchFire.FLOATS_PER_TORCH * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+    private var envFlameVboId: Int = 0
+
+    // Allocation-free hero movement trail wake for ground fog carving
+    private val heroFogTrailTracker = HeroFogTrailTracker()
+    private val heroTrailUniformScratch = FloatArray(HeroFogTrailTracker.MAX_NODES * 4)
+    private var activeHeroTrailCount = 0
+
     private var viewWidth = 1
     private var viewHeight = 1
     private var lastAppliedFov = -1f
@@ -260,10 +279,23 @@ class IsometricGLRenderer(
         GlTextureHelper.refreshAnisotropy()
         lit = LitProgram()
         unlit = UnlitProgram()
+        batchedFlameProgram = BatchedFlameProgram()
         terrainProgram = TerrainProgram()
         groundFogProgram = GroundFogProgram()
         shadowMap = ShadowMap(ShadowMap.DEFAULT_SIZE)
         textures = TextureAtlas(context, lit)
+
+        val envVboIds = IntArray(1)
+        GLES20.glGenBuffers(1, envVboIds, 0)
+        envFlameVboId = envVboIds[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, envFlameVboId)
+        GLES20.glBufferData(
+            GLES20.GL_ARRAY_BUFFER,
+            7 * SharedEnvTorchFire.FLOATS_PER_TORCH * 4,
+            null,
+            GLES20.GL_DYNAMIC_DRAW
+        )
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
 
         cube = MeshBuilder.buildUnitCube()
         cylinder = MeshBuilder.buildCylinder(20)
@@ -609,10 +641,24 @@ class IsometricGLRenderer(
                 lightRad[0] = 9.8f
             }
 
-            val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else 7
+            val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else 4
             val envRadM = if (isLevel1) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else 7.8f
             updateEnvTorchLightSlots(floor.braziers, renderHeroX, renderHeroZ, time, dt, envSlotsBudget, envRadM, cemeteryMeshes?.spatialGrid)
             updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM)
+
+            // Update continuous hero wake trail in ground fog (allocation-free)
+            activeHeroTrailCount = if (isLevel1) {
+                heroFogTrailTracker.update(
+                    heroX = renderHeroX,
+                    heroZ = renderHeroZ,
+                    dt = dt,
+                    enabled = dbg.heroTrailEnabled,
+                    fadeSec = dbg.heroTrailFadeSec,
+                    sampleStepM = dbg.heroTrailSampleStepM
+                )
+            } else {
+                0
+            }
 
             var activeLightCount = 0
             var maxActiveLightIdx = -1
@@ -1394,43 +1440,77 @@ class IsometricGLRenderer(
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
                 GLES20.glUniformMatrix4fv(groundFogProgram.uMvp, 1, false, activeVp, 0)
-                GLES20.glUniform1f(groundFogProgram.uTime, 0f)
-                GLES20.glUniform1f(groundFogProgram.uFogMaxAlpha, dbg.fogGroundMaxAlpha)
-                GLES20.glUniform3f(groundFogProgram.uHeroPos, renderHeroX, heroGroundY, renderHeroZ)
-                GLES20.glUniform1f(groundFogProgram.uFogStart, fogStart)
-                GLES20.glUniform1f(groundFogProgram.uFogEnd, fogEnd)
-                GLES20.glUniform1f(groundFogProgram.uHeroClearRadius, dbg.heroClearRadiusCells * LEVEL1_CONFIG.cellSizeMeters)
-                GLES20.glUniform1f(groundFogProgram.uDriftSpeed, 0f)
-                GLES20.glUniform3f(groundFogProgram.uFogTint, LEVEL1_CONFIG.fogColorR, LEVEL1_CONFIG.fogColorG, LEVEL1_CONFIG.fogColorB)
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.groundNoiseTex)
-                GLES20.glUniform1i(groundFogProgram.uNoiseTex, 0)
-                GLES20.glUniform1f(groundFogProgram.uUseNoiseTex, 1f)
 
                 val fogPlaneY = dbg.effectiveFogPlaneY()
-                GLES20.glUniform1f(groundFogProgram.uFogY, fogPlaneY)
-                GLES20.glUniform3f(
+                val useStaticMask = dbg.fogCollisionEnabled && cm.fogMaskTexId != 0
+                GLES20.glUniform4f(
+                    groundFogProgram.uFogTintY,
+                    LEVEL1_CONFIG.fogColorR,
+                    LEVEL1_CONFIG.fogColorG,
+                    LEVEL1_CONFIG.fogColorB,
+                    fogPlaneY
+                )
+                GLES20.glUniform4f(
+                    groundFogProgram.uHeroPos,
+                    renderHeroX,
+                    heroGroundY,
+                    renderHeroZ,
+                    if (dbg.fogCollisionVisualize) 1f else 0f
+                )
+                GLES20.glUniform4f(
+                    groundFogProgram.uHeroCutParams,
+                    dbg.heroClearRadiusCells * LEVEL1_CONFIG.cellSizeMeters,
+                    dbg.heroClearInnerFrac,
+                    dbg.heroClearMinVisibility,
+                    if (useStaticMask) 1f else 0f
+                )
+                GLES20.glUniform4f(
                     groundFogProgram.uSliceHeights,
                     cm.fogMaskSliceLowY,
                     cm.fogMaskSliceMidY,
-                    cm.fogMaskSliceHighY
+                    cm.fogMaskSliceHighY,
+                    activeHeroTrailCount.toFloat()
                 )
-                GLES20.glUniform1f(groundFogProgram.uCutFadeWidth, dbg.fogCutFadeWidthM)
-                GLES20.glUniform1f(groundFogProgram.uCutInnerOffset, dbg.fogCutInnerOffsetM)
-                GLES20.glUniform1f(groundFogProgram.uCutNoiseBreakup, dbg.fogCutNoiseBreakup)
-                GLES20.glUniform1f(groundFogProgram.uCutMinVisibility, dbg.fogCutMinVisibility)
-                GLES20.glUniform1f(groundFogProgram.uCutDebugVis, if (dbg.fogCollisionVisualize) 1f else 0f)
+                GLES20.glUniform4f(
+                    groundFogProgram.uCutParams,
+                    dbg.fogCutFadeWidthM,
+                    dbg.fogCutInnerOffsetM,
+                    dbg.fogCutNoiseBreakup,
+                    dbg.fogCutMinVisibility
+                )
+                GLES20.glUniform4f(
+                    groundFogProgram.uTrailParams,
+                    dbg.heroTrailRadiusM,
+                    if (dbg.heroTrailEnabled) 1f else 0f,
+                    dbg.heroTrailEdgeSoftnessM,
+                    dbg.heroTrailMinVisibility
+                )
+                if (activeHeroTrailCount > 0 && dbg.heroTrailEnabled) {
+                    heroFogTrailTracker.packUniforms(dbg.heroTrailFadeSec, heroTrailUniformScratch)
+                    GLES20.glUniform4fv(
+                        groundFogProgram.uHeroTrail,
+                        HeroFogTrailTracker.MAX_NODES,
+                        heroTrailUniformScratch,
+                        0
+                    )
+                }
 
-                if (dbg.fogCollisionEnabled && cm.fogMaskTexId != 0) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.groundNoiseTex)
+                GLES20.glUniform1i(groundFogProgram.uNoiseTex, 0)
+
+                if (useStaticMask) {
                     GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cm.fogMaskTexId)
                     GLES20.glUniform1i(groundFogProgram.uStaticMaskTex, 1)
-                    GLES20.glUniform2f(groundFogProgram.uMaskOrigin, cm.fogMaskOriginX, cm.fogMaskOriginZ)
-                    GLES20.glUniform2f(groundFogProgram.uMaskInvSize, cm.fogMaskInvSizeX, cm.fogMaskInvSizeZ)
-                    GLES20.glUniform1f(groundFogProgram.uUseStaticMask, 1f)
+                    GLES20.glUniform4f(
+                        groundFogProgram.uMaskBounds,
+                        cm.fogMaskOriginX,
+                        cm.fogMaskOriginZ,
+                        cm.fogMaskInvSizeX,
+                        cm.fogMaskInvSizeZ
+                    )
                     GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                } else {
-                    GLES20.glUniform1f(groundFogProgram.uUseStaticMask, 0f)
                 }
 
                 val layerCount = 1
@@ -1440,7 +1520,13 @@ class IsometricGLRenderer(
                     val chunks = cm.terrainChunks
                     for (li in 0 until layerCount) {
                         GLES20.glUniform1f(groundFogProgram.uLayerOffsetY, fogOffsetsScratch[li])
-                        GLES20.glUniform1f(groundFogProgram.uDensity, effFogDensity * fogWeightsScratch[li])
+                        GLES20.glUniform4f(
+                            groundFogProgram.uFogBasic,
+                            effFogDensity * fogWeightsScratch[li],
+                            dbg.fogGroundMaxAlpha,
+                            fogStart,
+                            fogEnd
+                        )
                         for (ci in chunks.indices) {
                             val ch = chunks[ci]
                             val dx = ch.centerX - renderHeroX
@@ -1455,7 +1541,13 @@ class IsometricGLRenderer(
                     val fullTris = cm.terrainMesh.vertexCount / 3
                     for (li in 0 until layerCount) {
                         GLES20.glUniform1f(groundFogProgram.uLayerOffsetY, fogOffsetsScratch[li])
-                        GLES20.glUniform1f(groundFogProgram.uDensity, effFogDensity * fogWeightsScratch[li])
+                        GLES20.glUniform4f(
+                            groundFogProgram.uFogBasic,
+                            effFogDensity * fogWeightsScratch[li],
+                            dbg.fogGroundMaxAlpha,
+                            fogStart,
+                            fogEnd
+                        )
                         cm.terrainMesh.drawPositionsOnly(groundFogProgram.aPos)
                         perfProfiler.recordCurrentStageDraw(1, fullTris)
                     }
@@ -1598,28 +1690,10 @@ class IsometricGLRenderer(
             // Additive pass for fire flames, loot sheen pillars, metallic sparks
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
 
-            val torchFlameCull = if (isLevel1) LEVEL1_CONFIG.torchCullRadiusMeters else 16.5f
-            val torchFlameCullSq = torchFlameCull * torchFlameCull
-            if (l1 != null && cm != null && dbg.perfChunkCulling) {
-                val grid = cm.spatialGrid
-                grid.chunkRangeForRadius(renderHeroX, renderHeroZ, torchFlameCull, chunkBoundsScratch)
-                val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
-                val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
-                for (cy in minCy..maxCy) {
-                    for (cx in minCx..maxCx) {
-                        val bucket = grid.brazierChunks[cy * grid.chunkCols + cx]
-                        for (bi in bucket.indices) {
-                            drawTorchFlameSprites(floor.braziers[bucket[bi]], floor, renderHeroX, renderHeroZ, torchFlameCullSq, time, camBillboardYaw)
-                        }
-                    }
-                }
-            } else {
-                for (bi in floor.braziers.indices) {
-                    drawTorchFlameSprites(floor.braziers[bi], floor, renderHeroX, renderHeroZ, torchFlameCullSq, time, camBillboardYaw)
-                }
-            }
+            // Build canonical fire flame geometry ONCE per frame and batch-render up to active FOV budget (default 4 env torches)
+            drawBatchedEnvTorchFlames(floor, camBillboardYaw)
 
-            // Hero held offhand Torch flame
+            // Hero held offhand Torch flame (independent from environment torch calculation/batch)
             if (hero.torchActive && heroRenderer.hasTorchTip && torchLightBlend > 0.15f) {
                 val fl = (0.85f + sin(time * 11.3f) * 0.12f + sin(time * 19.7f) * 0.06f) * torchLightBlend
                 val tx = heroRenderer.torchTipX
@@ -1832,30 +1906,76 @@ class IsometricGLRenderer(
         }
     }
 
-    private fun drawTorchFlameSprites(
-        b: BrazierLight,
+    private fun drawBatchedEnvTorchFlames(
         floor: com.example.game.DungeonFloor,
-        heroX: Float,
-        heroZ: Float,
-        cullSq: Float,
-        time: Float,
         camBillboardYaw: Float
     ) {
-        if (!b.lit) return
-        val dx = b.x - heroX
-        val dz = b.z - heroZ
-        if (dx * dx + dz * dz > cullSq) return
-        val fl = 0.84f + sin(time * 8.9f + b.phase) * 0.14f + sin(time * 16.7f + b.phase * 2.1f) * 0.08f
-        val swayX = sin(time * 5.2f + b.phase) * 0.025f
-        val swayZ = cos(time * 4.4f + b.phase) * 0.025f
-        val fx = b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.145f)
-        val fz = b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.145f)
-        val fy = b.mountY + 0.19f
-        drawVerticalSprite(fx + swayX, fy, fz + swayZ, 0.48f * fl, 0.68f * fl, camBillboardYaw, textures.radialGlow, 1.0f, 0.44f, 0.10f, 0.90f)
-        drawVerticalSprite(fx - swayX * 0.5f, fy + 0.04f, fz - swayZ * 0.5f, 0.26f * fl, 0.42f * fl, camBillboardYaw + 0.15f, textures.radialGlow, 1.0f, 0.86f, 0.40f, 0.98f)
-        drawVerticalSprite(fx, fy - 0.30f, fz, 1.45f * fl, 1.45f * fl, camBillboardYaw, textures.radialGlow, 1.0f, 0.48f, 0.14f, 0.22f * fl)
-        val gy = floor.terrainHeightAtSim(b.x, b.z)
-        drawGroundSprite(b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.55f), gy + 0.042f, b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.55f), 4.2f * (0.92f + fl * 0.08f), 4.2f * (0.92f + fl * 0.08f), 0f, textures.radialGlow, 1.0f, 0.46f, 0.12f, 0.18f * fl)
+        if (envFlameVboId == 0) return
+        val braziers = floor.braziers
+        if (braziers.isEmpty()) return
+
+        // Compute canonical local vertices ONCE per frame for 1 torch, then stamp onto active visible slots
+        SharedEnvTorchFire.buildCanonicalQuadVertices(sharedEnvFireState, camBillboardYaw, envFlameTemplateVerts)
+
+        var floatCursor = 0
+        var vertCount = 0
+        val isFlatLevel1 = floor.level1 != null
+        for (s in 0 until 7) {
+            val ti = envSlotTorchIdx[s]
+            val w = envSlotWeight[s]
+            if (ti < 0 || ti >= braziers.size || w <= 0.005f) continue
+            val b = braziers[ti]
+            if (!b.lit) continue
+            if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 2.5f)) continue
+
+            val fx = b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.145f)
+            val fz = b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.145f)
+            val fy = b.mountY + 0.19f
+            val gx = b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.55f)
+            val gz = b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.55f)
+            val gy = (if (isFlatLevel1) 0f else floor.terrainHeightAtSim(b.x, b.z)) + 0.042f
+
+            floatCursor = SharedEnvTorchFire.stampTorchInstance(
+                localTemplate = envFlameTemplateVerts,
+                flameOriginX = fx,
+                flameOriginY = fy,
+                flameOriginZ = fz,
+                groundOriginX = gx,
+                groundOriginY = gy,
+                groundOriginZ = gz,
+                weight = w,
+                outBatchVerts = envFlameBatchVerts,
+                outFloatOffset = floatCursor
+            )
+            vertCount += SharedEnvTorchFire.VERTS_PER_TORCH
+        }
+        if (vertCount == 0) return
+
+        envFlameBatchBuffer.position(0)
+        envFlameBatchBuffer.put(envFlameBatchVerts, 0, floatCursor)
+        envFlameBatchBuffer.position(0)
+
+        GLES20.glUseProgram(batchedFlameProgram.programId)
+        GLES20.glUniformMatrix4fv(batchedFlameProgram.uMvp, 1, false, vpMatrix, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.radialGlow)
+        GLES20.glUniform1i(batchedFlameProgram.uTex, 0)
+
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, envFlameVboId)
+        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, floatCursor * 4, envFlameBatchBuffer)
+        GLES20.glEnableVertexAttribArray(batchedFlameProgram.aPos)
+        GLES20.glVertexAttribPointer(batchedFlameProgram.aPos, 3, GLES20.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 0)
+        GLES20.glEnableVertexAttribArray(batchedFlameProgram.aUv)
+        GLES20.glVertexAttribPointer(batchedFlameProgram.aUv, 2, GLES20.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 12)
+        GLES20.glEnableVertexAttribArray(batchedFlameProgram.aColor)
+        GLES20.glVertexAttribPointer(batchedFlameProgram.aColor, 4, GLES20.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 20)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertCount)
+        GLES20.glDisableVertexAttribArray(batchedFlameProgram.aColor)
+        perfProfiler.recordCurrentStageDraw(1, vertCount / 3)
+
+        // Restore unlit program for hero offhand torch and remaining additive particles
+        GLES20.glUseProgram(unlit.programId)
+        GLES20.glUniform1i(unlit.uTex, 0)
     }
 
     /**
@@ -2471,6 +2591,8 @@ class IsometricGLRenderer(
         lastTorchBudget = -1
         lastTorchBrazierCount = -1
         torchSlotsFading = false
+        heroFogTrailTracker.reset()
+        activeHeroTrailCount = 0
         cutawayController.reset()
     }
 
@@ -2566,7 +2688,7 @@ class IsometricGLRenderer(
             braziers.size != lastTorchBrazierCount ||
             torchSlotsFading ||
             lastTorchScanTime < 0f ||
-            (time - lastTorchScanTime) >= 0.25f
+            (time - lastTorchScanTime) >= 0.15f
 
         if (needRescan) {
             lastTorchScanX = heroX
@@ -2579,7 +2701,7 @@ class IsometricGLRenderer(
                 desiredTorchDist[k] = Float.MAX_VALUE
             }
             if (budget > 0) {
-                val scanRad = envRadM + 8f
+                val scanRad = maxOf(envRadM + 10f, 24f)
                 val scanRadSq = scanRad * scanRad
                 if (spatialGrid != null) {
                     spatialGrid.chunkRangeForRadius(heroX, heroZ, scanRad, chunkBoundsScratch)
@@ -2592,6 +2714,7 @@ class IsometricGLRenderer(
                                 val bi = bucket[i]
                                 val b = braziers[bi]
                                 if (!b.lit) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 2.8f)) continue
                                 val dx = b.x - heroX
                                 val dz = b.z - heroZ
                                 val dSq = dx * dx + dz * dz
@@ -2618,6 +2741,7 @@ class IsometricGLRenderer(
                     for (bi in braziers.indices) {
                         val b = braziers[bi]
                         if (!b.lit) continue
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 2.8f)) continue
                         val dx = b.x - heroX
                         val dz = b.z - heroZ
                         val dSq = dx * dx + dz * dz
@@ -2700,27 +2824,28 @@ class IsometricGLRenderer(
             torchSlotsFading = anyFading
         }
 
-        // Upload slots 1..7 into uniform arrays
+        // Compute fire flicker/sway/color ONCE for a single torch, then share across all active env slots
+        SharedEnvTorchFire.computeFrame(time, sharedEnvFireState)
+        val swayX = sharedEnvFireState.swayX
+        val swayY = sharedEnvFireState.swayY
+        val swayZ = sharedEnvFireState.swayZ
+        val fireR = sharedEnvFireState.lightColR
+        val fireG = sharedEnvFireState.lightColG
+        val fireB = sharedEnvFireState.lightColB
+
+        // Upload slots 1..7 into uniform arrays using the shared single-torch fire values
         for (s in 0 until 7) {
             val uIdx = (s + 1) * 3
             val ti = envSlotTorchIdx[s]
             val w = envSlotWeight[s]
             if (ti >= 0 && w > 0.005f) {
                 val b = braziers[ti]
-                val t1 = time * 5.7f + b.phase
-                val t2 = time * 13.3f + b.phase * 1.9f
-                val t3 = time * 23.1f + b.phase * 3.1f
-                val fl = (0.93f + sin(t1) * 0.09f + sin(t2) * 0.05f + sin(t3) * 0.03f).coerceIn(0.74f, 1.18f)
-                val swayX = sin(time * 4.2f + b.phase) * 0.06f
-                val swayZ = cos(time * 3.6f + b.phase * 1.4f) * 0.06f
-                val swayY = sin(time * 6.8f + b.phase * 2.1f) * 0.04f
-                val warmth = ((fl - 0.74f) / 0.44f).coerceIn(0f, 1f)
                 lightPos[uIdx] = b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.36f) + swayX
                 lightPos[uIdx + 1] = b.mountY + 0.22f + swayY
                 lightPos[uIdx + 2] = b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.36f) + swayZ
-                lightCol[uIdx] = 1.48f * fl * w
-                lightCol[uIdx + 1] = (0.58f + warmth * 0.18f) * fl * w
-                lightCol[uIdx + 2] = (0.16f + warmth * 0.14f) * fl * w
+                lightCol[uIdx] = fireR * w
+                lightCol[uIdx + 1] = fireG * w
+                lightCol[uIdx + 2] = fireB * w
                 lightRad[s + 1] = envRadM
             } else {
                 lightRad[s + 1] = 0f

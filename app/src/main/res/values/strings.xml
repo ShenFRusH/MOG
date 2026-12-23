@@ -243,7 +243,16 @@
     <string name="debug_fog_max_alpha">Макс. альфа тумана: %1$.2f</string>
     <string name="debug_ground_fog_height">Высота тумана (H): %1$.2f м</string>
     <string name="debug_fog_layer_frac">Уровень слоя (frac): %1$.2f (Y = %2$.2f м)</string>
-    <string name="debug_hero_clear_radius">Просвет у героя: %1$.2f кл.</string>
+    <string name="debug_hero_fog_section">Просвет и след игрока</string>
+    <string name="debug_hero_clear_radius">Просвет вокруг героя: %1$.2f кл.</string>
+    <string name="debug_hero_clear_inner_frac">Ядро просвета (жёсткость): %1$.2f</string>
+    <string name="debug_hero_clear_min_vis">Остаток тумана у героя: %1$.2f</string>
+    <string name="debug_hero_trail_enabled">След вырезания при движении</string>
+    <string name="debug_hero_trail_radius">Радиус следа игрока: %1$.2f м</string>
+    <string name="debug_hero_trail_fade_sec">Время затягивания туманом: %1$.2f с</string>
+    <string name="debug_hero_trail_edge_soft">Мягкость краёв следа: %1$.2f м</string>
+    <string name="debug_hero_trail_min_vis">Остаток тумана в следе: %1$.2f</string>
+    <string name="debug_hero_trail_step">Шаг точек следа: %1$.2f м</string>
     <string name="debug_ground_mist_strength">Наземная дымка (gMist): %1$.2f</string>
     <string name="debug_fog_drift_speed">Скорость дрейфа: %1$.2f×</string>
     <string name="debug_dist_fog_density">Дальний туман (плотность): %1$.2f</string>
@@ -262,6 +271,8 @@
     <string name="debug_fog_cut_inner_offset">Смещение контура: %1$.2f м</string>
     <string name="debug_fog_cut_noise_breakup">Размытие края (шум): %1$.2f</string>
     <string name="debug_fog_cut_min_vis">Мин. остаток тумана: %1$.2f</string>
+    <string name="debug_torch_fov_section">Факелы карты (общий огонь)</string>
+    <string name="debug_max_env_torches_fov">Активных факелов в FOV: %1$d (+1 игрока)</string>
     <string name="debug_player_torch_radius">Радиус факела героя: %1$.1f кл.</string>
     <string name="debug_env_torch_radius">Радиус факелов карты: %1$.1f кл.</string>
     <string name="debug_max_lights">MAX_DYNAMIC_LIGHTS: %1$d</string>

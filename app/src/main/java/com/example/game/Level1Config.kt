@@ -101,15 +101,24 @@ data class Level1Config(
     val torchLitLightRadiusCells: Float = 7.4f,
     val torchDimLightRadiusCells: Float = 1.8f,
     val envTorchLightRadiusCells: Float = 7.0f,
-    val maxDynamicLights: Int = 2,
+    val maxDynamicLights: Int = 5,
     val lightFadeDurationSec: Float = 0.30f,
 
     // Ground fog, terrain micro-detail & 3-slice 3D collision cutout
+    val fogGroundEnabled: Boolean = true,
     val fogGroundHeight: Float = 1.12f,
-    val fogLayerHeightFrac: Float = 0.35f,
+    val fogLayerHeightFrac: Float = 0.37f,
     val fogGroundDensity: Float = 0.70f,
-    val fogGroundMaxAlpha: Float = 0.75f,
-    val heroClearRadiusCells: Float = 1.01f,
+    val fogGroundMaxAlpha: Float = 0.80f,
+    val heroClearRadiusCells: Float = 1.10f,
+    val heroClearInnerFrac: Float = 0.22f,
+    val heroClearMinVisibility: Float = 0.00f,
+    val heroTrailEnabled: Boolean = true,
+    val heroTrailRadiusM: Float = 0.55f,
+    val heroTrailFadeSec: Float = 2.60f,
+    val heroTrailEdgeSoftnessM: Float = 0.45f,
+    val heroTrailMinVisibility: Float = 0.05f,
+    val heroTrailSampleStepM: Float = 0.50f,
     val groundMistStrength: Float = 0.00f,
     val fogDriftSpeed: Float = 0.00f,
     val fogColorR: Float = 0.55f,
@@ -117,15 +126,15 @@ data class Level1Config(
     val fogColorB: Float = 0.72f,
     val groundDetail: Boolean = true,
 
-    // 3D 3-slice static fog collision & soft contour (v1.2.11)
+    // 3D 3-slice static fog collision & soft contour (v1.2.12)
     val fogCollisionEnabled: Boolean = true,
-    val fogCollisionSliceLowY: Float = 0.12f,
-    val fogCollisionSliceMidY: Float = 0.42f,
-    val fogCollisionSliceHighY: Float = 0.85f,
-    val fogCutFadeWidthM: Float = 0.85f,
-    val fogCutInnerOffsetM: Float = 0.03f,
+    val fogCollisionSliceLowY: Float = 0.18f,
+    val fogCollisionSliceMidY: Float = 0.50f,
+    val fogCollisionSliceHighY: Float = 1.16f,
+    val fogCutFadeWidthM: Float = 0.86f,
+    val fogCutInnerOffsetM: Float = -0.10f,
     val fogCutNoiseBreakup: Float = 0.24f,
-    val fogCutMinVisibility: Float = 0.00f,
+    val fogCutMinVisibility: Float = 0.20f,
 
     // Moonlight & clear dusk exposure
     val moonIntensity: Float = 0.63f,
@@ -134,11 +143,11 @@ data class Level1Config(
     val minBrightnessFloor: Float = 0.045f,
 
     // Distance fog (silhouettes clearly readable at 15 cells = 30 m without torch)
-    val distFogDensity: Float = 2.50f,
+    val distFogDensity: Float = 3.11f,
     val fogStartTorch: Float = 26.0f,
     val fogEndTorch: Float = 48.0f,
-    val fogStartDim: Float = 21.0f,
-    val fogEndDim: Float = 40.0f,
+    val fogStartDim: Float = 5.0f,
+    val fogEndDim: Float = 38.9f,
 
     // Line-of-sight cutaway & roof hide parameters (v1.2.9)
     val cutRadiusInnerM: Float = CUT_RADIUS_INNER_M,
@@ -203,12 +212,20 @@ data class Level1RuntimeDebugState(
     val moonIntensity: Float = LEVEL1_CONFIG.moonIntensity,
     val ambientIntensity: Float = LEVEL1_CONFIG.ambientIntensity,
     val exposure: Float = LEVEL1_CONFIG.exposure,
-    val fogGroundEnabled: Boolean = true,
+    val fogGroundEnabled: Boolean = LEVEL1_CONFIG.fogGroundEnabled,
     val fogGroundHeight: Float = LEVEL1_CONFIG.fogGroundHeight,
     val fogLayerHeightFrac: Float = LEVEL1_CONFIG.fogLayerHeightFrac,
     val fogGroundDensity: Float = LEVEL1_CONFIG.fogGroundDensity,
     val fogGroundMaxAlpha: Float = LEVEL1_CONFIG.fogGroundMaxAlpha,
     val heroClearRadiusCells: Float = LEVEL1_CONFIG.heroClearRadiusCells,
+    val heroClearInnerFrac: Float = LEVEL1_CONFIG.heroClearInnerFrac,
+    val heroClearMinVisibility: Float = LEVEL1_CONFIG.heroClearMinVisibility,
+    val heroTrailEnabled: Boolean = LEVEL1_CONFIG.heroTrailEnabled,
+    val heroTrailRadiusM: Float = LEVEL1_CONFIG.heroTrailRadiusM,
+    val heroTrailFadeSec: Float = LEVEL1_CONFIG.heroTrailFadeSec,
+    val heroTrailEdgeSoftnessM: Float = LEVEL1_CONFIG.heroTrailEdgeSoftnessM,
+    val heroTrailMinVisibility: Float = LEVEL1_CONFIG.heroTrailMinVisibility,
+    val heroTrailSampleStepM: Float = LEVEL1_CONFIG.heroTrailSampleStepM,
     val groundMistStrength: Float = LEVEL1_CONFIG.groundMistStrength,
     val fogDriftSpeed: Float = LEVEL1_CONFIG.fogDriftSpeed,
     val distFogDensity: Float = LEVEL1_CONFIG.distFogDensity,
@@ -282,6 +299,14 @@ data class Level1RuntimeDebugState(
         appendLine("fogGroundHeight = ${"%.2f".format(fogGroundHeight)}f,")
         appendLine("fogLayerHeightFrac = ${"%.2f".format(fogLayerHeightFrac)}f,")
         appendLine("heroClearRadiusCells = ${"%.2f".format(heroClearRadiusCells)}f,")
+        appendLine("heroClearInnerFrac = ${"%.2f".format(heroClearInnerFrac)}f,")
+        appendLine("heroClearMinVisibility = ${"%.2f".format(heroClearMinVisibility)}f,")
+        appendLine("heroTrailEnabled = $heroTrailEnabled,")
+        appendLine("heroTrailRadiusM = ${"%.2f".format(heroTrailRadiusM)}f,")
+        appendLine("heroTrailFadeSec = ${"%.2f".format(heroTrailFadeSec)}f,")
+        appendLine("heroTrailEdgeSoftnessM = ${"%.2f".format(heroTrailEdgeSoftnessM)}f,")
+        appendLine("heroTrailMinVisibility = ${"%.2f".format(heroTrailMinVisibility)}f,")
+        appendLine("heroTrailSampleStepM = ${"%.2f".format(heroTrailSampleStepM)}f,")
         appendLine("distFogDensity = ${"%.2f".format(distFogDensity)}f,")
         appendLine("fogStartDim = ${"%.1f".format(fogStartDim)}f,")
         appendLine("fogEndDim = ${"%.1f".format(fogEndDim)}f,")
@@ -292,7 +317,8 @@ data class Level1RuntimeDebugState(
         appendLine("fogCutFadeWidthM = ${"%.2f".format(fogCutFadeWidthM)}f,")
         appendLine("fogCutInnerOffsetM = ${"%.2f".format(fogCutInnerOffsetM)}f,")
         appendLine("fogCutNoiseBreakup = ${"%.2f".format(fogCutNoiseBreakup)}f,")
-        append("fogCutMinVisibility = ${"%.2f".format(fogCutMinVisibility)}f")
+        appendLine("fogCutMinVisibility = ${"%.2f".format(fogCutMinVisibility)}f,")
+        append("maxDynamicLights = $maxDynamicLights")
     }
 }
 

@@ -32,6 +32,31 @@ export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'shared-torch-fire-and-hero-fog-trail',
+    version: '1.2.12',
+    scope: 'cemetery',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Общий рендер огня факелов (4 в FOV + факел игрока), просвет и след в тумане',
+    summary:
+      'Расчёт и рендер пламени факелов локации объединены в единый эталон (1 просчёт и 1 батч на все активные факелы, не считая факела игрока), лимит в поле зрения установлен на 4 факела карты + факел игрока, закреплены финальные значения тумана и коллизий, а также добавлена тонкая настройка вырезания тумана вокруг игрока и затягивающегося следа при движении.',
+    details: [
+      'SharedEnvTorchFire.kt, Shaders.kt & IsometricGLRenderer.kt: анимация мерцания/колыхания и 4 спрайта одного факела строятся 1 раз за кадр и штампуются единым VBO-батчем на максимум 4 активных факела карты в frustum-поле зрения (факел игрока остался полностью независимым).',
+      'Level1Config.kt & GroundFogProgram: закреплены значения приземного и дальнего тумана, 3 сечений коллизий и мягкости контура; добавлены радиус/жёсткость/остаток просвета героя и непрерывный капсульный след при движении, плавно затягивающийся туманом.',
+      'Level1DebugPanel.kt & strings.xml: добавлены секция тонкой настройки просвета и следа игрока, а также настройка лимита активных факелов карты в FOV и их радиуса.',
+    ],
+    files: [
+      'SharedEnvTorchFire.kt',
+      'Shaders.kt',
+      'IsometricGLRenderer.kt',
+      'Level1Config.kt',
+      'Level1DebugPanel.kt',
+      'strings.xml',
+      'DungeonAndRpgTest.kt',
+      'StaticFogMaskBuilderTest.kt',
+    ],
+  },
+  {
     id: 'static-fog-collision-soft-cutout',
     version: '1.2.12',
     scope: 'cemetery',

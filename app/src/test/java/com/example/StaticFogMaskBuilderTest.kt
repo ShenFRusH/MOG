@@ -144,6 +144,12 @@ class StaticFogMaskBuilderTest {
         val snippet = Level1RuntimeDebugState().toConfigKotlinSnippet()
         assertTrue(snippet.contains("fogGroundDensity"))
         assertTrue(snippet.contains("fogLayerHeightFrac"))
+        assertTrue(snippet.contains("heroClearRadiusCells"))
+        assertTrue(snippet.contains("heroClearInnerFrac"))
+        assertTrue(snippet.contains("heroClearMinVisibility"))
+        assertTrue(snippet.contains("heroTrailEnabled"))
+        assertTrue(snippet.contains("heroTrailRadiusM"))
+        assertTrue(snippet.contains("heroTrailFadeSec"))
         assertTrue(snippet.contains("fogCollisionSliceLowY"))
         assertTrue(snippet.contains("fogCollisionSliceMidY"))
         assertTrue(snippet.contains("fogCollisionSliceHighY"))
@@ -151,5 +157,68 @@ class StaticFogMaskBuilderTest {
         assertTrue(snippet.contains("fogCutInnerOffsetM"))
         assertTrue(snippet.contains("fogCutNoiseBreakup"))
         assertTrue(snippet.contains("fogCutMinVisibility"))
+        assertTrue(snippet.contains("maxDynamicLights = 5"))
+    }
+
+    @Test
+    fun sharedEnvTorchFireBuildsSingleTemplateAndStampsMultipleTorches() {
+        val frame = com.example.gl.SharedEnvTorchFire.FrameState()
+        com.example.gl.SharedEnvTorchFire.computeFrame(time = 3.25f, out = frame)
+
+        val template = FloatArray(com.example.gl.SharedEnvTorchFire.FLOATS_PER_TORCH)
+        com.example.gl.SharedEnvTorchFire.buildCanonicalQuadVertices(frame, camBillboardYaw = 0.785398f, outLocalVerts = template)
+
+        val batch = FloatArray(4 * com.example.gl.SharedEnvTorchFire.FLOATS_PER_TORCH)
+        var cursor = 0
+        cursor = com.example.gl.SharedEnvTorchFire.stampTorchInstance(
+            localTemplate = template,
+            flameOriginX = 10f, flameOriginY = 1.8f, flameOriginZ = 12f,
+            groundOriginX = 10f, groundOriginY = 0.042f, groundOriginZ = 12f,
+            weight = 1.0f,
+            outBatchVerts = batch,
+            outFloatOffset = cursor
+        )
+        cursor = com.example.gl.SharedEnvTorchFire.stampTorchInstance(
+            localTemplate = template,
+            flameOriginX = 20f, flameOriginY = 1.8f, flameOriginZ = 22f,
+            groundOriginX = 20f, groundOriginY = 0.042f, groundOriginZ = 22f,
+            weight = 0.5f,
+            outBatchVerts = batch,
+            outFloatOffset = cursor
+        )
+
+        assertEquals(2 * com.example.gl.SharedEnvTorchFire.FLOATS_PER_TORCH, cursor)
+        // Both stamped torches share the exact same flicker/template offset relative to their world origin
+        val x0 = batch[0] - 10f
+        val x1 = batch[com.example.gl.SharedEnvTorchFire.FLOATS_PER_TORCH] - 20f
+        assertEquals(x0, x1, 0.0001f)
+        // Alpha scales cleanly by slot weight
+        val a0 = batch[8]
+        val a1 = batch[com.example.gl.SharedEnvTorchFire.FLOATS_PER_TORCH + 8]
+        assertEquals(a0 * 0.5f, a1, 0.0001f)
+    }
+
+    @Test
+    fun heroFogTrailTrackerRecordsWakeWhileMovingAndFillsBackInOverFadeSec() {
+        val tracker = com.example.gl.HeroFogTrailTracker()
+        val uniforms = FloatArray(com.example.gl.HeroFogTrailTracker.MAX_NODES * 4)
+
+        // Idle at spawn -> no wake nodes yet
+        assertEquals(0, tracker.update(10f, 10f, dt = 0.016f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f))
+
+        // Walking north -> drops anchor and step nodes
+        tracker.update(10f, 10.2f, dt = 0.05f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f)
+        tracker.update(10f, 10.8f, dt = 0.05f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f)
+        val countAfterMove = tracker.update(10f, 11.4f, dt = 0.05f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f)
+        assertTrue("Expected trail nodes >= 2 while moving, got $countAfterMove", countAfterMove >= 2)
+
+        tracker.packUniforms(fadeSec = 2.0f, outVec4 = uniforms)
+        assertTrue("Fresh trail life must be near 1.0", uniforms[(countAfterMove - 1) * 4 + 2] > 0.85f)
+
+        // Standing still longer than fadeSec -> trail expires so fog closes back in cleanly
+        repeat(12) {
+            tracker.update(10f, 11.4f, dt = 0.20f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f)
+        }
+        assertEquals(0, tracker.nodeCount)
     }
 }

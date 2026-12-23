@@ -197,13 +197,6 @@ fun Level1DebugPanel(
                                 onChange = { onUpdateDebugState(debugState.copy(fogLayerHeightFrac = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_clear_radius, debugState.heroClearRadiusCells),
-                                value = debugState.heroClearRadiusCells,
-                                valueRange = 0.00f..4.00f,
-                                tag = "debug_slider_hero_clear_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(heroClearRadiusCells = it)) }
-                            )
-                            DebugSliderRow(
                                 label = stringResource(R.string.debug_dist_fog_density, debugState.distFogDensity),
                                 value = debugState.distFogDensity,
                                 valueRange = 0.00f..4.00f,
@@ -233,7 +226,92 @@ fun Level1DebugPanel(
                         }
                     }
 
-                    // Section 2: 3-Slice 3D Object Collision & Soft Cutout
+                    // Section 2: Hero Fog Cutout & Movement Wake Trail
+                    Surface(
+                        color = CharcoalIron.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .testTag("debug_hero_fog_section")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.debug_hero_fog_section).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_clear_radius, debugState.heroClearRadiusCells),
+                                value = debugState.heroClearRadiusCells,
+                                valueRange = 0.00f..4.00f,
+                                tag = "debug_slider_hero_clear_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(heroClearRadiusCells = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_clear_inner_frac, debugState.heroClearInnerFrac),
+                                value = debugState.heroClearInnerFrac,
+                                valueRange = 0.00f..0.95f,
+                                tag = "debug_slider_hero_clear_inner_frac",
+                                onChange = { onUpdateDebugState(debugState.copy(heroClearInnerFrac = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_clear_min_vis, debugState.heroClearMinVisibility),
+                                value = debugState.heroClearMinVisibility,
+                                valueRange = 0.00f..0.80f,
+                                tag = "debug_slider_hero_clear_min_vis",
+                                onChange = { onUpdateDebugState(debugState.copy(heroClearMinVisibility = it)) }
+                            )
+                            DebugToggleRow(
+                                label = stringResource(R.string.debug_hero_trail_enabled),
+                                checked = debugState.heroTrailEnabled,
+                                tag = "debug_toggle_hero_trail",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(heroTrailEnabled = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_trail_radius, debugState.heroTrailRadiusM),
+                                value = debugState.heroTrailRadiusM,
+                                valueRange = 0.15f..1.50f,
+                                tag = "debug_slider_hero_trail_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(heroTrailRadiusM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_trail_fade_sec, debugState.heroTrailFadeSec),
+                                value = debugState.heroTrailFadeSec,
+                                valueRange = 0.30f..8.00f,
+                                tag = "debug_slider_hero_trail_fade",
+                                onChange = { onUpdateDebugState(debugState.copy(heroTrailFadeSec = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_trail_edge_soft, debugState.heroTrailEdgeSoftnessM),
+                                value = debugState.heroTrailEdgeSoftnessM,
+                                valueRange = 0.05f..1.50f,
+                                tag = "debug_slider_hero_trail_softness",
+                                onChange = { onUpdateDebugState(debugState.copy(heroTrailEdgeSoftnessM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_trail_min_vis, debugState.heroTrailMinVisibility),
+                                value = debugState.heroTrailMinVisibility,
+                                valueRange = 0.00f..0.60f,
+                                tag = "debug_slider_hero_trail_min_vis",
+                                onChange = { onUpdateDebugState(debugState.copy(heroTrailMinVisibility = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_hero_trail_step, debugState.heroTrailSampleStepM),
+                                value = debugState.heroTrailSampleStepM,
+                                valueRange = 0.20f..1.00f,
+                                tag = "debug_slider_hero_trail_step",
+                                onChange = { onUpdateDebugState(debugState.copy(heroTrailSampleStepM = it)) }
+                            )
+                        }
+                    }
+
+                    // Section 3: 3-Slice 3D Object Collision & Soft Cutout
                     Surface(
                         color = CharcoalIron.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(5.dp),
@@ -356,6 +434,48 @@ fun Level1DebugPanel(
                                 valueRange = 0.00f..0.80f,
                                 tag = "debug_slider_cut_min_vis",
                                 onChange = { onUpdateDebugState(debugState.copy(fogCutMinVisibility = it)) }
+                            )
+                        }
+                    }
+
+                    // Section 4: Active Env Torches in FOV (shared single-torch fire calculation)
+                    val envTorchesCount = (debugState.maxDynamicLights - 1).coerceIn(0, 7)
+                    Surface(
+                        color = CharcoalIron.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .testTag("debug_torch_fov_section")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.debug_torch_fov_section).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_max_env_torches_fov, envTorchesCount),
+                                value = envTorchesCount.toFloat(),
+                                valueRange = 0f..7f,
+                                steps = 6,
+                                tag = "debug_slider_env_torches_fov",
+                                onChange = { raw ->
+                                    val clamped = (raw + 0.5f).toInt().coerceIn(0, 7)
+                                    onUpdateDebugState(debugState.copy(maxDynamicLights = clamped + 1))
+                                }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_env_torch_radius, debugState.envTorchRadiusCells),
+                                value = debugState.envTorchRadiusCells,
+                                valueRange = 3.0f..12.0f,
+                                tag = "debug_slider_env_torch_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(envTorchRadiusCells = it)) }
                             )
                         }
                     }

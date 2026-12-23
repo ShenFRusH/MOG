@@ -31,10 +31,10 @@ object AssetLoader {
             BitmapFactory.decodeStream(stream, null, opts)
         }
         return try {
-            decode(sampleSize = sampleSize)
+            decode(ss = sampleSize)
         } catch (_: OutOfMemoryError) {
             try {
-                decode(sampleSize = (sampleSize * 2).coerceAtLeast(2))
+                decode(ss = (sampleSize * 2).coerceAtLeast(2))
             } catch (_: OutOfMemoryError) {
                 null
             } catch (_: java.io.IOException) {

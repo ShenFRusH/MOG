@@ -149,7 +149,7 @@ data class Level1Config(
     val propCullRadiusMeters: Float = 30.0f,
     val chestCullRadiusMeters: Float = 30.0f,
     val enemyCullRadiusMeters: Float = 38.0f,
-    val shadowRadiusMeters: Float = 8.0f,
+    val shadowRadiusMeters: Float = 7.2f,
     val shadowRebuildMoveThresholdMeters: Float = 0.25f,
     val terrainChunkSizeCells: Int = 16,
     val spatialChunkSizeCells: Int = 14

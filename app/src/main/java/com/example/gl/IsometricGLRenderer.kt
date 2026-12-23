@@ -53,9 +53,11 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import com.example.model.WeaponKind
 import kotlin.math.tan
 import kotlin.random.Random
@@ -178,6 +180,16 @@ class IsometricGLRenderer(
     private var lastShadowHeroX = Float.NaN
     private var lastShadowHeroZ = Float.NaN
     private var lastShadowHeroYaw = Float.NaN
+    private var lastShadowDirX = Float.NaN
+    private var lastShadowDirY = Float.NaN
+    private var lastShadowDirZ = Float.NaN
+    private val activeShadowDir = FloatArray(3).apply {
+        this[0] = ShadowMap.KEY_LIGHT_DIR[0]
+        this[1] = ShadowMap.KEY_LIGHT_DIR[1]
+        this[2] = ShadowMap.KEY_LIGHT_DIR[2]
+    }
+    private var activeShadowCasterSlot = -1
+    private var activeShadowCasterWeight = 0f
     private var lastShadowFlagsHash = 0
     private var shadowDirty = true
 
@@ -266,6 +278,9 @@ class IsometricGLRenderer(
         lastShadowHeroX = Float.NaN
         lastShadowHeroZ = Float.NaN
         lastShadowHeroYaw = Float.NaN
+        lastShadowDirX = Float.NaN
+        lastShadowDirY = Float.NaN
+        lastShadowDirZ = Float.NaN
         shadowDirty = true
         lastFrameNs = 0L
         nextFrameDeadlineNs = 0L
@@ -572,6 +587,7 @@ class IsometricGLRenderer(
             val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else 7
             val envRadM = if (isLevel1) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else 7.8f
             updateEnvTorchLightSlots(floor.braziers, renderHeroX, renderHeroZ, time, dt, envSlotsBudget, envRadM)
+            updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM)
 
             var activeLightCount = 0
             var maxActiveLightIdx = -1
@@ -590,14 +606,19 @@ class IsometricGLRenderer(
             val normalMapsFlag = if (!isLevel1 || dbg.perfNormalMapsEnabled) 1f else 0f
             perfProfiler.activeDynamicLights = activeLightCount
 
-            // Real-time directional shadow pass: always refresh while hero or nearby casters move/animate
+            // Real-time directional shadow pass: follows nearest lit brazier or moonlight at low resolution (512x512)
             perfProfiler.beginStage(PerfProfiler.STAGE_SHADOW)
             val shadowsActive = shadowMap.isAvailable && (!isLevel1 || dbg.perfShadowsEnabled)
+            val shadowDirChanged = lastShadowDirX.isNaN() ||
+                abs(activeShadowDir[0] - lastShadowDirX) > 0.005f ||
+                abs(activeShadowDir[1] - lastShadowDirY) > 0.005f ||
+                abs(activeShadowDir[2] - lastShadowDirZ) > 0.005f
             val heroMoved = lastShadowHeroX.isNaN() || lastShadowHeroZ.isNaN() || lastShadowHeroYaw.isNaN() ||
                 abs(renderHeroX - lastShadowHeroX) > 0.0005f ||
                 abs(renderHeroZ - lastShadowHeroZ) > 0.0005f ||
                 abs(angleDiffRad(renderHeroYaw, lastShadowHeroYaw)) > 0.002f
             val heroMovingOrAnimating = heroMoved ||
+                shadowDirChanged ||
                 hero.currentSpeed > 0.02f ||
                 hero.vx != 0f || hero.vz != 0f ||
                 hero.attackTimer > 0f ||
@@ -670,12 +691,18 @@ class IsometricGLRenderer(
                         interpAlpha = if (useInterp) interpAlpha else 1f,
                         includeWorldProps = true,
                         dbg = dbg,
-                        isLevel1 = isLevel1
+                        isLevel1 = isLevel1,
+                        shadowDirX = activeShadowDir[0],
+                        shadowDirY = activeShadowDir[1],
+                        shadowDirZ = activeShadowDir[2]
                     )
                     shadowDirty = false
                     lastShadowHeroX = renderHeroX
                     lastShadowHeroZ = renderHeroZ
                     lastShadowHeroYaw = renderHeroYaw
+                    lastShadowDirX = activeShadowDir[0]
+                    lastShadowDirY = activeShadowDir[1]
+                    lastShadowDirZ = activeShadowDir[2]
                     perfProfiler.recordCurrentStageDraw(lit.shadowDrawCalls, lit.shadowTriangleCount)
                 }
             }
@@ -728,7 +755,12 @@ class IsometricGLRenderer(
                     time = time,
                     shaderLightCount = shaderLightCount,
                     lightShaderOptFlag = lightShaderOptFlag,
-                    normalMapsFlag = normalMapsFlag
+                    normalMapsFlag = normalMapsFlag,
+                    shadowDirX = activeShadowDir[0],
+                    shadowDirY = activeShadowDir[1],
+                    shadowDirZ = activeShadowDir[2],
+                    shadowCasterSlot = activeShadowCasterSlot.toFloat(),
+                    shadowCasterWeight = activeShadowCasterWeight
                 )
                 // Restore unit 3 (uShadowMap) immediately because TerrainProgram binds uMud2Tex on unit 3
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
@@ -750,7 +782,12 @@ class IsometricGLRenderer(
                 minBrightness = minBrightness,
                 shaderLightCount = shaderLightCount,
                 lightShaderOptFlag = lightShaderOptFlag,
-                normalMapsFlag = normalMapsFlag
+                normalMapsFlag = normalMapsFlag,
+                shadowDirX = activeShadowDir[0],
+                shadowDirY = activeShadowDir[1],
+                shadowDirZ = activeShadowDir[2],
+                shadowCasterSlot = activeShadowCasterSlot.toFloat(),
+                shadowCasterWeight = activeShadowCasterWeight
             )
 
             var visibleCount = 0
@@ -1996,7 +2033,12 @@ class IsometricGLRenderer(
         time: Float,
         shaderLightCount: Int,
         lightShaderOptFlag: Float,
-        normalMapsFlag: Float
+        normalMapsFlag: Float,
+        shadowDirX: Float = ShadowMap.KEY_LIGHT_DIR[0],
+        shadowDirY: Float = ShadowMap.KEY_LIGHT_DIR[1],
+        shadowDirZ: Float = ShadowMap.KEY_LIGHT_DIR[2],
+        shadowCasterSlot: Float = -1f,
+        shadowCasterWeight: Float = 0f
     ) {
         GLES20.glUseProgram(terrainProgram.programId)
         GLES20.glDisable(GLES20.GL_BLEND)
@@ -2005,6 +2047,9 @@ class IsometricGLRenderer(
         GLES20.glUniformMatrix4fv(terrainProgram.uMvp, 1, false, activeVp, 0)
         GLES20.glUniformMatrix4fv(terrainProgram.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
         GLES20.glUniform3f(terrainProgram.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
+        GLES20.glUniform3f(terrainProgram.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
+        GLES20.glUniform1f(terrainProgram.uShadowCasterSlot, shadowCasterSlot)
+        GLES20.glUniform1f(terrainProgram.uShadowCasterWeight, shadowCasterWeight)
         GLES20.glUniform3f(terrainProgram.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
         GLES20.glUniform3f(terrainProgram.uFogColor, fogR, fogG, fogB)
         GLES20.glUniform3f(terrainProgram.uCameraPos, camEyeX, camEyeY, camEyeZ)
@@ -2084,9 +2129,12 @@ class IsometricGLRenderer(
         dbg: Level1RuntimeDebugState = level1DebugState,
         isLevel1: Boolean = simulation.floor.level1 != null,
         heroYaw: Float = simulation.hero.yaw,
-        interpAlpha: Float = 1f
+        interpAlpha: Float = 1f,
+        shadowDirX: Float = ShadowMap.KEY_LIGHT_DIR[0],
+        shadowDirY: Float = ShadowMap.KEY_LIGHT_DIR[1],
+        shadowDirZ: Float = ShadowMap.KEY_LIGHT_DIR[2]
     ) {
-        shadowMap.updateLightMatrix(heroX, heroY, heroZ)
+        shadowMap.updateLightMatrix(heroX, heroY, heroZ, ShadowMap.DEFAULT_HALF_EXTENT, shadowDirX, shadowDirY, shadowDirZ)
         shadowMap.begin()
         lit.activeShadowProgram = shadowMap.program
         activeVp = shadowMap.lightSpaceMatrix
@@ -2248,7 +2296,12 @@ class IsometricGLRenderer(
         minBrightness: Float = 0.0f,
         shaderLightCount: Int = LitProgram.MAX_LIGHTS,
         lightShaderOptFlag: Float = 1f,
-        normalMapsFlag: Float = 1f
+        normalMapsFlag: Float = 1f,
+        shadowDirX: Float = ShadowMap.KEY_LIGHT_DIR[0],
+        shadowDirY: Float = ShadowMap.KEY_LIGHT_DIR[1],
+        shadowDirZ: Float = ShadowMap.KEY_LIGHT_DIR[2],
+        shadowCasterSlot: Float = -1f,
+        shadowCasterWeight: Float = 0f
     ) {
         GLES20.glUseProgram(lit.programId)
         lit.resetFrameState()
@@ -2256,6 +2309,9 @@ class IsometricGLRenderer(
         GLES20.glDepthMask(true)
         GLES20.glUniformMatrix4fv(lit.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
         GLES20.glUniform3f(lit.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
+        GLES20.glUniform3f(lit.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
+        GLES20.glUniform1f(lit.uShadowCasterSlot, shadowCasterSlot)
+        GLES20.glUniform1f(lit.uShadowCasterWeight, shadowCasterWeight)
         GLES20.glUniform3f(lit.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
         GLES20.glUniform3f(lit.uFogColor, fogR, fogG, fogB)
         GLES20.glUniform3f(lit.uCameraPos, camEyeX, camEyeY, camEyeZ)
@@ -2292,7 +2348,84 @@ class IsometricGLRenderer(
             envSlotTorchIdx[i] = -1
             envSlotWeight[i] = 0f
         }
+        activeShadowDir[0] = ShadowMap.KEY_LIGHT_DIR[0]
+        activeShadowDir[1] = ShadowMap.KEY_LIGHT_DIR[1]
+        activeShadowDir[2] = ShadowMap.KEY_LIGHT_DIR[2]
+        activeShadowCasterSlot = -1
+        activeShadowCasterWeight = 0f
+        lastShadowDirX = Float.NaN
+        lastShadowDirY = Float.NaN
+        lastShadowDirZ = Float.NaN
         cutawayController.reset()
+    }
+
+    private fun updateDominantShadowLight(
+        braziers: List<BrazierLight>,
+        heroX: Float,
+        heroY: Float,
+        heroZ: Float,
+        dt: Float,
+        envRadM: Float
+    ) {
+        var bestSlot = -1
+        var bestStrength = 0f
+        var bestBrazierIdx = -1
+        val maxDist = envRadM.coerceAtLeast(1f)
+        for (s in 0 until 7) {
+            val ti = envSlotTorchIdx[s]
+            val w = envSlotWeight[s]
+            if (ti < 0 || ti >= braziers.size || w <= 0.01f) continue
+            val b = braziers[ti]
+            if (!b.lit) continue
+            val dx = b.x - heroX
+            val dz = b.z - heroZ
+            val dist = hypot(dx, dz)
+            if (dist >= maxDist) continue
+            val prox = (1f - dist / maxDist).coerceIn(0f, 1f)
+            val strength = w * prox * prox
+            if (strength > bestStrength) {
+                bestStrength = strength
+                bestSlot = s + 1
+                bestBrazierIdx = ti
+            }
+        }
+
+        var targetX = ShadowMap.KEY_LIGHT_DIR[0]
+        var targetY = ShadowMap.KEY_LIGHT_DIR[1]
+        var targetZ = ShadowMap.KEY_LIGHT_DIR[2]
+        var targetWeight = 0f
+
+        if (bestBrazierIdx >= 0 && bestStrength > 0.04f) {
+            val b = braziers[bestBrazierIdx]
+            val rawDx = b.x - heroX
+            val rawDz = b.z - heroZ
+            val hDist = hypot(rawDx, rawDz)
+            val safeH = hDist.coerceAtLeast(1.2f)
+            val vx = if (hDist > 0.001f) rawDx * (safeH / hDist) * 0.65f else 0f
+            val vz = if (hDist > 0.001f) rawDz * (safeH / hDist) * 0.65f else 0f
+            val vy = ((b.mountY + 0.6f) - (heroY + 0.7f)).coerceAtLeast(1.65f)
+            val vLen = sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.001f)
+            targetWeight = ((bestStrength - 0.04f) / 0.42f).coerceIn(0f, 0.90f)
+            targetX = targetX + (vx / vLen - targetX) * targetWeight
+            targetY = targetY + (vy / vLen - targetY) * targetWeight
+            targetZ = targetZ + (vz / vLen - targetZ) * targetWeight
+        }
+
+        val alpha = (1f - exp(-5.0f * dt.coerceIn(0.001f, 0.05f))).coerceIn(0f, 1f)
+        activeShadowDir[0] += (targetX - activeShadowDir[0]) * alpha
+        activeShadowDir[1] += (targetY - activeShadowDir[1]) * alpha
+        activeShadowDir[2] += (targetZ - activeShadowDir[2]) * alpha
+        val dLen = sqrt(
+            activeShadowDir[0] * activeShadowDir[0] +
+                activeShadowDir[1] * activeShadowDir[1] +
+                activeShadowDir[2] * activeShadowDir[2]
+        ).coerceAtLeast(0.0001f)
+        activeShadowDir[0] /= dLen
+        activeShadowDir[1] /= dLen
+        activeShadowDir[2] /= dLen
+
+        activeShadowCasterWeight += (targetWeight - activeShadowCasterWeight) * alpha
+        activeShadowCasterSlot = if (activeShadowCasterWeight > 0.02f && bestSlot >= 1) bestSlot else -1
     }
 
     private fun updateEnvTorchLightSlots(

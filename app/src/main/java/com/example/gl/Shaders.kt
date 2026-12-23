@@ -36,6 +36,9 @@ class LitProgram {
     val uCameraPos: Int
     val uHeroPos: Int
     val uKeyLightDir: Int
+    val uShadowDir: Int
+    val uShadowCasterSlot: Int
+    val uShadowCasterWeight: Int
     val uLightPos: Int
     val uLightColor: Int
     val uLightRadius: Int
@@ -124,6 +127,9 @@ class LitProgram {
         uCameraPos = GLES20.glGetUniformLocation(programId, "uCameraPos")
         uHeroPos = GLES20.glGetUniformLocation(programId, "uHeroPos")
         uKeyLightDir = GLES20.glGetUniformLocation(programId, "uKeyLightDir")
+        uShadowDir = GLES20.glGetUniformLocation(programId, "uShadowDir")
+        uShadowCasterSlot = GLES20.glGetUniformLocation(programId, "uShadowCasterSlot")
+        uShadowCasterWeight = GLES20.glGetUniformLocation(programId, "uShadowCasterWeight")
         uLightPos = GLES20.glGetUniformLocation(programId, "uLightPos")
         uLightColor = GLES20.glGetUniformLocation(programId, "uLightColor")
         uLightRadius = GLES20.glGetUniformLocation(programId, "uLightRadius")
@@ -401,6 +407,9 @@ uniform vec3 uFogColor;
 uniform vec3 uCameraPos;
 uniform vec3 uHeroPos;
 uniform vec3 uKeyLightDir;
+uniform vec3 uShadowDir;
+uniform float uShadowCasterSlot;
+uniform float uShadowCasterWeight;
 uniform vec3 uLightPos[8];
 uniform vec3 uLightColor[8];
 uniform float uLightRadius[8];
@@ -508,7 +517,7 @@ float unpackDepth(vec3 rgb) {
     return dot(rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
 }
 
-float sampleShadow(float ndlKey) {
+float sampleShadow(float ndlShadow) {
     if (uShadowStrength <= 0.001) return 1.0;
     vec3 proj = vLightSpacePos.xyz / max(vLightSpacePos.w, 0.0001) * 0.5 + 0.5;
     if (proj.z >= 0.998 || proj.z <= 0.001) return 1.0;
@@ -516,18 +525,16 @@ float sampleShadow(float ndlKey) {
     float edge = max(edgeD.x, edgeD.y);
     if (edge >= 1.0) return 1.0;
 
-    float bias = max(0.0052 * (1.0 - ndlKey), 0.0018);
+    float bias = max(0.0068 * (1.0 - ndlShadow), 0.0024);
     float current = proj.z - bias;
+    float o = uShadowTexelSize * 0.85;
     float litSum = 0.0;
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            vec2 off = vec2(float(x), float(y)) * uShadowTexelSize;
-            float closest = unpackDepth(texture2D(uShadowMap, proj.xy + off).rgb);
-            litSum += (current <= closest) ? 1.0 : 0.0;
-        }
-    }
-    float pcf = litSum / 9.0;
-    float fade = 1.0 - smoothstep(0.80, 0.98, edge);
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o,  o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o,  o)).rgb)) ? 1.0 : 0.0;
+    float pcf = litSum * 0.25;
+    float fade = 1.0 - smoothstep(0.76, 0.98, edge);
     float shadow = mix(1.0 - uShadowStrength, 1.0, pcf);
     return mix(1.0, shadow, fade);
 }
@@ -621,13 +628,14 @@ void main() {
 
     vec3 ambLin = uAmbient;
 
-    // 1. Directional moonlight/vault key light modulated by 3x3 PCF shadow map
+    // 1. Directional moonlight/vault key light modulated by shadow only when moon owns the shadow map
     vec3 keyL = normalize(uKeyLightDir);
-    float ndlKeyGeom = max(dot(geomN, keyL), 0.0);
+    vec3 shadowL = normalize(uShadowDir);
     float ndlKey = max(dot(N, keyL), 0.0);
-    float shadow = sampleShadow(ndlKeyGeom);
+    float shadow = sampleShadow(max(dot(geomN, shadowL), 0.0));
+    float moonShadow = mix(1.0, shadow, clamp(1.0 - uShadowCasterWeight, 0.0, 1.0));
 
-    vec3 keyRadiance = vec3(0.62, 0.72, 0.94) * uMoonIntensity * shadow;
+    vec3 keyRadiance = vec3(0.62, 0.72, 0.94) * uMoonIntensity * moonShadow;
     vec3 Lo = vec3(0.0);
     if (ndlKey > 0.001) {
         vec3 H = normalize(V + keyL);
@@ -657,9 +665,9 @@ void main() {
                 float s = clamp(1.0 - normD, 0.0, 1.0);
                 float att = (s * s * (3.0 - 2.0 * s)) / (1.0 + normD * normD * 1.45);
 
-                // Gently couple hero lantern (i == 0) to directional shadow for grounded depth
-                float shadowWeight = (i == 0) ? 0.38 : 0.14;
-                float ptShadow = mix(1.0, shadow, shadowWeight);
+                // Apply directional shadow only to the actual shadow-casting brazier slot (never to held torch)
+                float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
+                float ptShadow = mix(1.0, shadow, casterAmt);
 
                 vec3 lColLin = uLightColor[i];
                 vec3 radiance = lColLin * lightScale * att * ptShadow;
@@ -694,14 +702,14 @@ void main() {
     vec3 F_ibl = fresnelSchlickRoughness(ndv, F0, roughness);
     vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
 
-    vec3 irradiance = ambLin * hemiTint * (0.86 + 0.14 * shadow) + vec3(0.022, 0.030, 0.048) * fillDiff + warmBounce;
+    vec3 irradiance = ambLin * hemiTint * (0.90 + 0.10 * shadow) + vec3(0.022, 0.030, 0.048) * fillDiff + warmBounce;
     vec3 R = reflect(-V, N);
     vec3 prefiltered = sampleDungeonEnv(R, roughness, ambLin);
     float specAtten = mix(1.0, 0.30, roughness * roughness);
     float heightAo = clamp(0.78 + vWorldPos.y * 0.16, 0.78, 1.04);
     float ao = clamp(texAo * heightAo, 0.12, 1.04);
 
-    vec3 ambient = (kD_ibl * albedo * irradiance + F_ibl * prefiltered * specAtten * (0.72 + 0.28 * shadow)) * ao;
+    vec3 ambient = (kD_ibl * albedo * irradiance + F_ibl * prefiltered * specAtten * (0.76 + 0.24 * shadow)) * ao;
     vec3 color = ambient + Lo * (0.55 + 0.45 * texAo);
     // Minimum brightness floor (prevents dead-black patches under moonlight)
     color = max(color, albedo * uMinBrightness);
@@ -801,6 +809,9 @@ class TerrainProgram {
     val uCameraPos: Int
     val uHeroPos: Int
     val uKeyLightDir: Int
+    val uShadowDir: Int
+    val uShadowCasterSlot: Int
+    val uShadowCasterWeight: Int
     val uLightPos: Int
     val uLightColor: Int
     val uLightRadius: Int
@@ -847,6 +858,9 @@ class TerrainProgram {
         uCameraPos = GLES20.glGetUniformLocation(programId, "uCameraPos")
         uHeroPos = GLES20.glGetUniformLocation(programId, "uHeroPos")
         uKeyLightDir = GLES20.glGetUniformLocation(programId, "uKeyLightDir")
+        uShadowDir = GLES20.glGetUniformLocation(programId, "uShadowDir")
+        uShadowCasterSlot = GLES20.glGetUniformLocation(programId, "uShadowCasterSlot")
+        uShadowCasterWeight = GLES20.glGetUniformLocation(programId, "uShadowCasterWeight")
         uLightPos = GLES20.glGetUniformLocation(programId, "uLightPos")
         uLightColor = GLES20.glGetUniformLocation(programId, "uLightColor")
         uLightRadius = GLES20.glGetUniformLocation(programId, "uLightRadius")
@@ -922,6 +936,9 @@ uniform vec3 uFogColor;
 uniform vec3 uCameraPos;
 uniform vec3 uHeroPos;
 uniform vec3 uKeyLightDir;
+uniform vec3 uShadowDir;
+uniform float uShadowCasterSlot;
+uniform float uShadowCasterWeight;
 uniform vec3 uLightPos[8];
 uniform vec3 uLightColor[8];
 uniform float uLightRadius[8];
@@ -988,25 +1005,23 @@ float unpackDepth(vec3 rgb) {
     return dot(rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
 }
 
-float sampleShadow(float ndlKey) {
+float sampleShadow(float ndlShadow) {
     if (uShadowStrength <= 0.001) return 1.0;
     vec3 proj = vLightSpacePos.xyz / max(vLightSpacePos.w, 0.0001) * 0.5 + 0.5;
     if (proj.z >= 0.998 || proj.z <= 0.001) return 1.0;
     vec2 edgeD = abs(proj.xy - vec2(0.5)) * 2.0;
     float edge = max(edgeD.x, edgeD.y);
     if (edge >= 1.0) return 1.0;
-    float bias = max(0.0052 * (1.0 - ndlKey), 0.0018);
+    float bias = max(0.0068 * (1.0 - ndlShadow), 0.0024);
     float current = proj.z - bias;
+    float o = uShadowTexelSize * 0.85;
     float litSum = 0.0;
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            vec2 off = vec2(float(x), float(y)) * uShadowTexelSize;
-            float closest = unpackDepth(texture2D(uShadowMap, proj.xy + off).rgb);
-            litSum += (current <= closest) ? 1.0 : 0.0;
-        }
-    }
-    float pcf = litSum / 9.0;
-    float fade = 1.0 - smoothstep(0.80, 0.98, edge);
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o,  o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o,  o)).rgb)) ? 1.0 : 0.0;
+    float pcf = litSum * 0.25;
+    float fade = 1.0 - smoothstep(0.76, 0.98, edge);
     float shadow = mix(1.0 - uShadowStrength, 1.0, pcf);
     return mix(1.0, shadow, fade);
 }
@@ -1063,9 +1078,11 @@ void main() {
 
     vec3 ambLin = uAmbient;
     vec3 keyL = normalize(uKeyLightDir);
+    vec3 shadowL = normalize(uShadowDir);
     float ndlKey = max(dot(N, keyL), 0.0);
-    float shadow = sampleShadow(max(dot(geomN, keyL), 0.0));
-    vec3 keyRadiance = vec3(0.60, 0.70, 0.92) * uMoonIntensity * shadow;
+    float shadow = sampleShadow(max(dot(geomN, shadowL), 0.0));
+    float moonShadow = mix(1.0, shadow, clamp(1.0 - uShadowCasterWeight, 0.0, 1.0));
+    vec3 keyRadiance = vec3(0.60, 0.70, 0.92) * uMoonIntensity * moonShadow;
     vec3 Lo = (albedo / PI) * keyRadiance * ndlKey;
 
     float shininess = mix(52.0, 6.0, roughness);
@@ -1083,7 +1100,8 @@ void main() {
                 float normD = dist / rad;
                 float s = clamp(1.0 - normD, 0.0, 1.0);
                 float att = (s * s * (3.0 - 2.0 * s)) / (1.0 + normD * normD * 1.45);
-                float ptShadow = mix(1.0, shadow, (i == 0) ? 0.36 : 0.14);
+                float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
+                float ptShadow = mix(1.0, shadow, casterAmt);
                 vec3 lColLin = uLightColor[i] * 4.2 * att * ptShadow;
                 float ndl = max(dot(N, L), 0.0);
                 vec3 H = normalize(V + L);
@@ -1095,7 +1113,7 @@ void main() {
 
     float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 hemiTint = mix(vec3(0.76, 0.66, 0.60), vec3(0.86, 0.94, 1.12), hemi);
-    vec3 color = albedo * ambLin * hemiTint * (0.86 + 0.14 * shadow) + Lo;
+    vec3 color = albedo * ambLin * hemiTint * (0.90 + 0.10 * shadow) + Lo;
     color = max(color, albedo * uMinBrightness);
     color *= uExposure;
     color = acesFilm(color);

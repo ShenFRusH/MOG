@@ -218,25 +218,6 @@ fun GameScreen(
             )
         }
 
-        // World-space projected enemy HP bars
-        if (!isInventoryOpen) hud.enemyBars.forEach { bar ->
-            val bw = if (bar.isElite) 56.dp else 40.dp
-            val x = (bar.screenX * widthPx).roundToInt()
-            val y = (bar.screenY * heightPx).roundToInt()
-            Box(
-                modifier = Modifier.offset { IntOffset(x - (bw.roundToPx() / 2), y) }
-            ) {
-                GothicBar(
-                    fraction = bar.hpFraction,
-                    fillColor = if (bar.isElite) TorchEmber else CrimsonBright,
-                    trackColor = ObsidianVoid.copy(alpha = 0.8f),
-                    borderColor = if (bar.stunned) BrassBright else Color(0xFF2B1C18),
-                    height = if (bar.isElite) 7.dp else 5.dp,
-                    modifier = Modifier.width(bw)
-                )
-            }
-        }
-
         // World-space projected floating damage & pickup numbers
         if (!isInventoryOpen) hud.floatingTexts.forEach { ft ->
             val color = when (ft.kind) {
@@ -595,16 +576,6 @@ fun GameScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     color = BrassBright,
                                     fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                GothicBar(
-                                    fraction = hud.bossHpFrac,
-                                    fillColor = CrimsonBright,
-                                    trackColor = CharcoalIron,
-                                    borderColor = AntiqueBrass,
-                                    height = 12.dp,
-                                    label = "${hud.bossHp} / ${hud.bossMaxHp}",
-                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }

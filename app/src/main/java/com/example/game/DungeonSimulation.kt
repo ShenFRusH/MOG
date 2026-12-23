@@ -4771,27 +4771,7 @@ class DungeonSimulation(
             )
         }
 
-        val bars = if (reuseLists) enemyBarsPool[slot].also { it.clear() } else ArrayList(12)
-        for (i in floor.enemies.indices) {
-            val e = floor.enemies[i]
-            if (e.kind.isBoss) continue
-            if (e.hp >= e.maxHp && !e.aggroed) continue
-            val dx = e.x - hero.x
-            val dz = e.z - hero.z
-            if (dx * dx + dz * dz > 11.5f * 11.5f) continue
-            if (!projectInto(e.x, 1.55f * e.kind.scale, e.z, projectOutXY)) continue
-            bars.add(
-                EnemyBarItem(
-                    id = e.id,
-                    screenX = projectOutXY[0],
-                    screenY = projectOutXY[1],
-                    hpFraction = (e.hp / e.maxHp).coerceIn(0f, 1f),
-                    isElite = e.kind.isElite,
-                    stunned = e.state == EnemyAiState.STUNNED,
-                    bleeding = e.bleedTimer > 0f
-                )
-            )
-        }
+        val bars = if (reuseLists) enemyBarsPool[slot].also { it.clear() } else emptyList()
 
         val boss = floor.enemies.firstOrNull { it.kind.isBoss && it.aggroed }
             ?: floor.enemies.firstOrNull { it.kind.isBoss && hypot(it.x - hero.x, it.z - hero.z) < 12f }
@@ -4828,11 +4808,6 @@ class DungeonSimulation(
             for (i in projectedTexts.indices) {
                 val pt = projectedTexts[i]
                 sig = sig * 31L + pt.id + (pt.screenX * 100f).toInt() + (pt.screenY * 100f).toInt()
-            }
-            sig = sig * 31L + bars.size
-            for (i in bars.indices) {
-                val b = bars[i]
-                sig = sig * 31L + b.id + (b.hpFraction * 100f).toInt() + (b.screenX * 100f).toInt() + (b.screenY * 100f).toInt()
             }
             sig = sig * 31L + (hero.level1FadeAlpha * 30f).toInt()
             sig = sig * 31L + (if (hero.level1PrototypeEnded) 1 else 0)

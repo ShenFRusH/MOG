@@ -129,7 +129,15 @@ class ShadowMap(val size: Int = DEFAULT_SIZE) {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
-    fun updateLightMatrix(centerX: Float, centerY: Float, centerZ: Float, halfExtent: Float = DEFAULT_HALF_EXTENT) {
+    fun updateLightMatrix(
+        centerX: Float,
+        centerY: Float,
+        centerZ: Float,
+        halfExtent: Float = DEFAULT_HALF_EXTENT,
+        dirX: Float = KEY_LIGHT_DIR[0],
+        dirY: Float = KEY_LIGHT_DIR[1],
+        dirZ: Float = KEY_LIGHT_DIR[2]
+    ) {
         buildSnappedLightMatrix(
             outMatrix = lightSpaceMatrix,
             lightView = lightView,
@@ -139,7 +147,10 @@ class ShadowMap(val size: Int = DEFAULT_SIZE) {
             centerY = centerY,
             centerZ = centerZ,
             halfExtent = halfExtent,
-            mapSize = size
+            mapSize = size,
+            dirX = dirX,
+            dirY = dirY,
+            dirZ = dirZ
         )
     }
 
@@ -175,8 +186,8 @@ class ShadowMap(val size: Int = DEFAULT_SIZE) {
     }
 
     companion object {
-        const val DEFAULT_SIZE = 1024
-        const val DEFAULT_HALF_EXTENT = 8.6f
+        const val DEFAULT_SIZE = 512
+        const val DEFAULT_HALF_EXTENT = 7.2f
 
         /** Upper-back-left dominant key light direction (sweeps dramatic shadows forward-right across floors). */
         val KEY_LIGHT_DIR: FloatArray = normalize3(-0.46f, 0.78f, -0.44f)
@@ -195,11 +206,15 @@ class ShadowMap(val size: Int = DEFAULT_SIZE) {
             centerY: Float,
             centerZ: Float,
             halfExtent: Float,
-            mapSize: Int
+            mapSize: Int,
+            dirX: Float = KEY_LIGHT_DIR[0],
+            dirY: Float = KEY_LIGHT_DIR[1],
+            dirZ: Float = KEY_LIGHT_DIR[2]
         ) {
-            val lx = KEY_LIGHT_DIR[0]
-            val ly = KEY_LIGHT_DIR[1]
-            val lz = KEY_LIGHT_DIR[2]
+            val dLen = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ).coerceAtLeast(1e-6f)
+            val lx = dirX / dLen
+            val ly = dirY / dLen
+            val lz = dirZ / dLen
             val dist = 14.5f
             Matrix.setLookAtM(
                 lightView, 0,

@@ -649,7 +649,19 @@ class EnemySim(
     var aiHasDecision: Boolean = false,
     val aggroRadius: Float = 22f,
     val packId: Int = -1
-)
+) {
+    var prevX: Float = x
+    var prevZ: Float = z
+    var prevYaw: Float = yaw
+    var prevWalkCycle: Float = walkCycle
+
+    fun snapPrevState() {
+        prevX = x
+        prevZ = z
+        prevYaw = yaw
+        prevWalkCycle = walkCycle
+    }
+}
 
 enum class LootKind {
     GOLD,
@@ -831,6 +843,25 @@ class HeroSim(
     var autoAimTurnSpeed: Float = 0f
 ) {
     var radius: Float = 0.25f
+    var prevX: Float = x
+    var prevZ: Float = z
+    var prevYaw: Float = yaw
+    var prevWalkCycle: Float = walkCycle
+    var prevCurrentSpeed: Float = currentSpeed
+    var prevAttackTimer: Float = attackTimer
+    var prevSkillAnimTimer: Float = skillAnimTimer
+    var prevFlaskAnimTimer: Float = flaskAnimTimer
+
+    fun snapPrevState() {
+        prevX = x
+        prevZ = z
+        prevYaw = yaw
+        prevWalkCycle = walkCycle
+        prevCurrentSpeed = currentSpeed
+        prevAttackTimer = attackTimer
+        prevSkillAnimTimer = skillAnimTimer
+        prevFlaskAnimTimer = flaskAnimTimer
+    }
 }
 
 class DungeonFloor(

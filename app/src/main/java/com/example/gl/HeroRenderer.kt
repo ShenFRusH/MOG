@@ -129,7 +129,10 @@ class HeroRenderer(
         textures: TextureAtlas,
         sim: DungeonSimulation,
         pose: HeroPose,
-        groundY: Float = 0f
+        groundY: Float = 0f,
+        renderX: Float = sim.hero.x,
+        renderZ: Float = sim.hero.z,
+        renderYaw: Float = sim.hero.yaw
     ) {
         hasWeaponTrailSample = false
         hasTorchTip = false
@@ -205,8 +208,8 @@ class HeroRenderer(
 
         top = 0
         Matrix.setIdentityM(stack[0], 0)
-        translate(h.x, groundY, h.z)
-        rotY(h.yaw * (180f / PI.toFloat()) + pose.extraSpinYaw)
+        translate(renderX, groundY, renderZ)
+        rotY(renderYaw * (180f / PI.toFloat()) + pose.extraSpinYaw)
         // 1.880 * 0.92 = 1.73 world units tall
         scale(0.92f, 0.92f, 0.92f)
 

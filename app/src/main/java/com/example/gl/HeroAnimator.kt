@@ -6,6 +6,7 @@ import com.example.model.WeaponKind
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
@@ -212,24 +213,36 @@ class HeroAnimator {
     private var lastSwordStep = -1
     private val swordAnchor = SwordKeyframe()
     private val swordPrevLive = SwordKeyframe()
+    private val swordRecoveryStart = SwordKeyframe()
     private val swordIdleReturn = SwordKeyframe()
     private var swordPrevValid = false
+    private var swordRecoveryCaptured = false
 
-    fun update(sim: DungeonSimulation, dtRaw: Float): HeroPose {
+    fun update(
+        sim: DungeonSimulation,
+        dtRaw: Float,
+        renderYaw: Float = sim.hero.yaw,
+        renderWalkCycle: Float = sim.hero.walkCycle,
+        renderSpeed: Float = sim.hero.currentSpeed,
+        renderAttackTimer: Float = sim.hero.attackTimer,
+        renderSkillAnimTimer: Float = sim.hero.skillAnimTimer,
+        renderFlaskAnimTimer: Float = sim.hero.flaskAnimTimer,
+        renderTime: Float = sim.elapsedTime
+    ): HeroPose {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         val h = sim.hero
-        val t = sim.elapsedTime
+        val t = renderTime
         val wpn = sim.equippedWeapon.weaponKind ?: WeaponKind.SWORD
         val hasShield = sim.equippedOffhand != null
 
         if (!yawInitialized) {
-            lastYaw = h.yaw
+            lastYaw = renderYaw
             yawInitialized = true
         }
-        val yawDelta = normalizeRad(h.yaw - lastYaw)
-        lastYaw = h.yaw
+        val yawDelta = normalizeRad(renderYaw - lastYaw)
+        lastYaw = renderYaw
         val rawTurnRate = if (dt > 0.0005f) (yawDelta / dt).coerceIn(-12f, 12f) else 0f
-        smoothedTurnRate += (rawTurnRate - smoothedTurnRate) * (10f * dt).coerceAtMost(1f)
+        smoothedTurnRate += (rawTurnRate - smoothedTurnRate) * dampAlpha(10f, dt)
 
         if (h.hitFlash > lastHitFlash + 0.25f) {
             recoil = 1f
@@ -237,12 +250,12 @@ class HeroAnimator {
         lastHitFlash = h.hitFlash
         recoil = (recoil - dt * 4.5f).coerceAtLeast(0f)
 
-        val speedNorm = (h.currentSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
-        val targetWalk = if (h.dashTimer <= 0f && h.currentSpeed > 0.2f) speedNorm.coerceAtMost(1f) else 0f
-        walkBlend += (targetWalk - walkBlend) * (10f * dt).coerceAtMost(1f)
+        val speedNorm = (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
+        val targetWalk = if (h.dashTimer <= 0f && renderSpeed > 0.16f) speedNorm.coerceAtMost(1f) else 0f
+        walkBlend += (targetWalk - walkBlend) * dampAlpha(12f, dt)
 
         val targetDash = if (h.dashTimer > 0f) 1f else 0f
-        dashBlend += (targetDash - dashBlend) * (18f * dt).coerceAtMost(1f)
+        dashBlend += (targetDash - dashBlend) * dampAlpha(18f, dt)
 
         // 1. Idle Breathing (grounded stance — weapon LEFT, shield RIGHT)
         pose.resetToIdle()
@@ -296,8 +309,8 @@ class HeroAnimator {
         // When c > 0: left leg swings forward -> right (shield) arm swings forward, left (weapon) arm swings back.
         if (walkBlend > 0.01f) {
             val w = walkBlend
-            val c = sin(h.walkCycle)
-            val s = cos(h.walkCycle)
+            val c = sin(renderWalkCycle)
+            val s = cos(renderWalkCycle)
             val dbl = abs(c)
 
             pose.rootY = lerp(pose.rootY, (0.042f * (1f - dbl) - 0.052f), w)
@@ -369,7 +382,8 @@ class HeroAnimator {
         // 3. Weapon-Specific 3-Hit Melee Combos
         val isAttacking = h.attackTimer > 0f && h.skillAnimTimer <= 0f
         if (isAttacking) {
-            val p = (1f - (h.attackTimer / h.attackDuration.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
+            swordRecoveryCaptured = false
+            val p = (1f - (renderAttackTimer / h.attackDuration.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
             val activeStep = (h.comboStep + 2) % 3
             val anyNewStrike = !wasAttacking || h.attackTimer > lastAttackTimer + 0.04f || activeStep != lastAttackStep
             if (anyNewStrike) {
@@ -402,20 +416,27 @@ class HeroAnimator {
             // Keep swordPrevLive valid through the combo reset window so a chained tap still starts from the exact end pose
             if (h.comboResetTimer <= 0f) {
                 swordPrevValid = false
+                swordRecoveryCaptured = false
                 lastSwordStep = -1
             } else if (swordPrevValid) {
                 val blendOut = (1f - (h.comboResetTimer / sim.tuning.comboResetSec.coerceAtLeast(0.2f))).coerceIn(0f, 1f)
-                if (blendOut > 0.02f && wpn == WeaponKind.SWORD) {
-                    // Gently relax only after attack ends without snapping
-                    val k = easeInOut((blendOut * 0.55f).coerceIn(0f, 0.55f))
-                    pose.leftArmPitch = lerp(swordPrevLive.armPitch, pose.leftArmPitch, k)
-                    pose.leftArmRoll = lerp(swordPrevLive.armRoll, pose.leftArmRoll, k)
-                    pose.leftArmYaw = lerp(swordPrevLive.armYaw, pose.leftArmYaw, k)
-                    pose.leftElbowPitch = lerp(swordPrevLive.elbowPitch, pose.leftElbowPitch, k)
-                    pose.weaponPitch = lerp(swordPrevLive.weaponPitch, pose.weaponPitch, k)
-                    pose.weaponRoll = lerp(swordPrevLive.weaponRoll, pose.weaponRoll, k)
-                    pose.weaponYaw = lerp(swordPrevLive.weaponYaw, pose.weaponYaw, k)
-                    swordPrevLive.captureFrom(pose)
+                if (wpn == WeaponKind.SWORD) {
+                    if (!swordRecoveryCaptured) {
+                        swordRecoveryStart.copyFrom(swordPrevLive)
+                        swordRecoveryCaptured = true
+                    }
+                    if (blendOut > 0.01f) {
+                        // Smoothly interpolate from the fixed captured end-pose toward idle/walk without compounding drift
+                        val k = easeInOut(blendOut)
+                        pose.leftArmPitch = lerp(swordRecoveryStart.armPitch, pose.leftArmPitch, k)
+                        pose.leftArmRoll = lerp(swordRecoveryStart.armRoll, pose.leftArmRoll, k)
+                        pose.leftArmYaw = lerp(swordRecoveryStart.armYaw, pose.leftArmYaw, k)
+                        pose.leftElbowPitch = lerp(swordRecoveryStart.elbowPitch, pose.leftElbowPitch, k)
+                        pose.weaponPitch = lerp(swordRecoveryStart.weaponPitch, pose.weaponPitch, k)
+                        pose.weaponRoll = lerp(swordRecoveryStart.weaponRoll, pose.weaponRoll, k)
+                        pose.weaponYaw = lerp(swordRecoveryStart.weaponYaw, pose.weaponYaw, k)
+                        swordPrevLive.captureFrom(pose)
+                    }
                 }
             }
         }
@@ -429,7 +450,7 @@ class HeroAnimator {
                 swingSeq++
             }
             pose.swingId = swingSeq
-            val p = (1f - (h.skillAnimTimer / 0.34f)).coerceIn(0f, 1f)
+            val p = (1f - (renderSkillAnimTimer / 0.34f)).coerceIn(0f, 1f)
             when (sim.origin) {
                 HeroOrigin.MAN_AT_ARMS -> applyShieldBash(p)
                 HeroOrigin.EXECUTIONER -> applyWhirlwind(p)
@@ -441,7 +462,7 @@ class HeroAnimator {
 
         // 5. Healing Flask Drinking (right / shield arm raises canteen while left weapon relaxes)
         if (h.flaskAnimTimer > 0f && h.dashTimer <= 0f) {
-            val p = (1f - (h.flaskAnimTimer / h.flaskAnimDuration.coerceAtLeast(0.1f))).coerceIn(0f, 1f)
+            val p = (1f - (renderFlaskAnimTimer / h.flaskAnimDuration.coerceAtLeast(0.1f))).coerceIn(0f, 1f)
             applyFlaskDrink(p, hasShield)
         } else if (h.torchActive && h.dashTimer <= 0f) {
             // 5a. Offhand Torch held high in the right (+X) hand, displacing the shield
@@ -500,7 +521,7 @@ class HeroAnimator {
         // 7. Directional Dash
         if (dashBlend > 0.01f) {
             val d = dashBlend
-            val forwardDot = sin(h.yaw) * h.dashDirX + cos(h.yaw) * h.dashDirZ
+            val forwardDot = sin(renderYaw) * h.dashDirX + cos(renderYaw) * h.dashDirZ
             val isBackDash = forwardDot < -0.2f
             if (isBackDash) {
                 pose.rootY -= 0.06f * d
@@ -552,24 +573,28 @@ class HeroAnimator {
             if (!pose.holdingFlask) pose.rightArmPitch -= 8f * k
         }
 
-        // 9. Secondary Cloak Physics
+        // 9. Secondary Cloak Physics (substepped spring + frame-rate-independent exponential damping)
         val forwardDashFactor = if (h.dashTimer > 0f) {
-            val forwardDot = sin(h.yaw) * h.dashDirX + cos(h.yaw) * h.dashDirZ
+            val forwardDot = sin(renderYaw) * h.dashDirX + cos(renderYaw) * h.dashDirZ
             if (forwardDot >= -0.2f) 58f else -24f
         } else 0f
         val spinFlare = if (abs(pose.extraSpinYaw) > 10f) 46f else 0f
-        val strideSway = sin(h.walkCycle) * walkBlend
-        val strideBounce = abs(cos(h.walkCycle)) * walkBlend
+        val strideSway = sin(renderWalkCycle) * walkBlend
+        val strideBounce = abs(cos(renderWalkCycle)) * walkBlend
         val targetCloakUpper = (10f + walkBlend * 24f + forwardDashFactor + spinFlare +
             strideBounce * 3.5f + sin(t * 2.4f) * (1.8f + walkBlend * 1.2f)).coerceIn(-22f, 74f)
-        val springForce = (targetCloakUpper - cloakUpperAngle) * 34f - cloakUpperVel * 6.5f
-        cloakUpperVel += springForce * dt
-        cloakUpperAngle = (cloakUpperAngle + cloakUpperVel * dt).coerceIn(-24f, 78f)
+        val subSteps = if (dt > 0.025f) 3 else if (dt > 0.012f) 2 else 1
+        val subDt = dt / subSteps
+        for (si in 0 until subSteps) {
+            val springForce = (targetCloakUpper - cloakUpperAngle) * 34f - cloakUpperVel * 6.5f
+            cloakUpperVel += springForce * subDt
+            cloakUpperAngle = (cloakUpperAngle + cloakUpperVel * subDt).coerceIn(-24f, 78f)
+        }
         val targetLower = (cloakUpperAngle * 0.42f + 4f + strideBounce * 4.5f +
             sin(t * 2.8f - 0.7f) * (1.6f + walkBlend * 2.0f)).coerceIn(-18f, 45f)
-        cloakLowerAngle += (targetLower - cloakLowerAngle) * (9f * dt).coerceAtMost(1f)
+        cloakLowerAngle += (targetLower - cloakLowerAngle) * dampAlpha(9f, dt)
         val targetRoll = (-smoothedTurnRate * 4.5f + strideSway * 3.2f).coerceIn(-24f, 24f)
-        cloakRollAngle += (targetRoll - cloakRollAngle) * (8f * dt).coerceAtMost(1f)
+        cloakRollAngle += (targetRoll - cloakRollAngle) * dampAlpha(8f, dt)
 
         pose.cloakUpperPitch = cloakUpperAngle
         pose.cloakLowerPitch = cloakLowerAngle
@@ -1125,6 +1150,9 @@ class HeroAnimator {
         val x = 1f - t.coerceIn(0f, 1f)
         return 1f - x * x * x
     }
+
+    private fun dampAlpha(rate: Float, dt: Float): Float =
+        (1f - exp(-rate * dt)).coerceIn(0f, 1f)
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 

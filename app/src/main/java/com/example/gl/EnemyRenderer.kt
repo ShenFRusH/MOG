@@ -56,14 +56,25 @@ class EnemyRenderer(
         pop()
     }
 
-    fun draw(lit: LitProgram, vpMatrix: FloatArray, textures: TextureAtlas, e: EnemySim, time: Float, groundY: Float = 0f) {
+    fun draw(
+        lit: LitProgram,
+        vpMatrix: FloatArray,
+        textures: TextureAtlas,
+        e: EnemySim,
+        time: Float,
+        groundY: Float = 0f,
+        renderX: Float = e.x,
+        renderZ: Float = e.z,
+        renderYaw: Float = e.yaw,
+        renderWalkCycle: Float = e.walkCycle
+    ) {
         top = 0
         Matrix.setIdentityM(stack[0], 0)
-        translate(e.x, groundY, e.z)
-        rotY(e.yaw * (180f / PI.toFloat()))
+        translate(renderX, groundY, renderZ)
+        rotY(renderYaw * (180f / PI.toFloat()))
 
         if (e.kind == EnemyKind.HOUND) {
-            drawHound(lit, vpMatrix, textures, e, time)
+            drawHound(lit, vpMatrix, textures, e, time, renderWalkCycle)
             return
         }
 
@@ -71,9 +82,11 @@ class EnemyRenderer(
         scale(sc, sc, sc)
 
         val flash = e.hitFlash
-        val isMoving = e.state == EnemyAiState.CHASE && (e.vx * e.vx + e.vz * e.vz) > 0.08f
-        val walkS = if (isMoving) sin(e.walkCycle) else 0f
-        val walkC = if (isMoving) cos(e.walkCycle) else 0f
+        val speedSq = e.vx * e.vx + e.vz * e.vz
+        val moveAmp = if (e.state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
+        val isMoving = moveAmp > 0.01f
+        val walkS = if (isMoving) sin(renderWalkCycle) * moveAmp else 0f
+        val walkC = if (isMoving) cos(renderWalkCycle) * moveAmp else 0f
         val breath = sin(time * 2.4f + e.id * 1.7f) * 0.022f
 
         val wp = if (e.state == EnemyAiState.WINDUP) e.telegraphProgress.coerceIn(0f, 1f) else 0f
@@ -86,12 +99,12 @@ class EnemyRenderer(
         val staggerYaw = if (e.state == EnemyAiState.STUNNED) sin(time * 14f + e.id) * 14f else 0f
         val staggerPitch = if (e.state == EnemyAiState.STUNNED) -14f else 0f
 
-        var rootY = if (isMoving) kotlin.math.abs(walkC) * 0.032f else breath * 0.25f
-        var spinePitch = if (isMoving) 9f else 3f
-        var spineYaw = if (isMoving) walkS * 8f else 0f
+        var rootY = breath * 0.25f * (1f - moveAmp) + kotlin.math.abs(walkC) * 0.032f
+        var spinePitch = 3f + 6f * moveAmp
+        var spineYaw = walkS * 8f
 
         // Right weapon arm (+X)
-        var rArmPitch = if (isMoving) -22f + walkS * 16f else -28f + breath * 18f
+        var rArmPitch = (-28f + breath * 18f) * (1f - moveAmp) + (-22f + walkS * 16f) * moveAmp
         var rArmRoll = 12f
         var rArmYaw = 0f
         var rElbow = -42f
@@ -99,7 +112,7 @@ class EnemyRenderer(
         var wpnRoll = 0f
 
         // Left offhand arm (-X)
-        var lArmPitch = if (isMoving) -22f - walkS * 16f else -24f - breath * 14f
+        var lArmPitch = (-24f - breath * 14f) * (1f - moveAmp) + (-22f - walkS * 16f) * moveAmp
         var lArmRoll = -10f
         var lElbow = -38f
 
@@ -200,11 +213,11 @@ class EnemyRenderer(
         }
         emitScaled(lit, vpMatrix, heroMeshes.belt, heroTex.leather, 0f, 0.10f, 0f, 1.0f, 1.0f, 1.0f, 0.28f, 0.19f, 0.13f, 0.20f, flash)
 
-        // Legs (proper opposite phase)
-        val lThigh = if (isMoving) -walkS * 28f else 6f
-        val rThigh = if (isMoving) walkS * 28f else -6f
-        val lKnee = if (isMoving) (-walkC).coerceAtLeast(0f) * 32f else 6f
-        val rKnee = if (isMoving) walkC.coerceAtLeast(0f) * 32f else 6f
+        // Legs (proper opposite phase with smooth settle to idle)
+        val lThigh = 6f * (1f - moveAmp) - walkS * 28f
+        val rThigh = -6f * (1f - moveAmp) + walkS * 28f
+        val lKnee = 6f * (1f - moveAmp) + (-walkC).coerceAtLeast(0f) * 32f
+        val rKnee = 6f * (1f - moveAmp) + walkC.coerceAtLeast(0f) * 32f
         drawLeg(lit, vpMatrix, -0.112f, lThigh, lKnee, legTex, lr, lg, lb, e.kind.isBoss || e.kind.isElite, flash)
         drawLeg(lit, vpMatrix, 0.112f, rThigh, rKnee, legTex, lr, lg, lb, e.kind.isBoss || e.kind.isElite, flash)
 
@@ -421,11 +434,19 @@ class EnemyRenderer(
         pop()
     }
 
-    private fun drawHound(lit: LitProgram, vpMatrix: FloatArray, textures: TextureAtlas, e: EnemySim, time: Float) {
+    private fun drawHound(
+        lit: LitProgram,
+        vpMatrix: FloatArray,
+        textures: TextureAtlas,
+        e: EnemySim,
+        time: Float,
+        renderWalkCycle: Float = e.walkCycle
+    ) {
         val sc = 0.98f
         val flash = e.hitFlash
-        val isMoving = e.state == EnemyAiState.CHASE && (e.vx * e.vx + e.vz * e.vz) > 0.08f
-        val gallop = if (isMoving) sin(e.walkCycle * 1.4f) else 0f
+        val speedSq = e.vx * e.vx + e.vz * e.vz
+        val moveAmp = if (e.state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
+        val gallop = if (moveAmp > 0.01f) sin(renderWalkCycle * 1.4f) * moveAmp else 0f
         val wp = if (e.state == EnemyAiState.WINDUP) e.telegraphProgress.coerceIn(0f, 1f) else 0f
         val lunge = e.swingAnim.coerceIn(0f, 1f)
         val bodyY = 0.34f - wp * 0.09f + lunge * 0.10f + kotlin.math.abs(gallop) * 0.03f

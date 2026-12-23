@@ -282,12 +282,14 @@ class DungeonSimulation(
                 if (canStand(hero.x + ox, hero.z + oz, r)) {
                     hero.x += ox
                     hero.z += oz
+                    hero.snapPrevState()
                     return
                 }
             }
         }
         hero.x = floor.spawnX
         hero.z = floor.spawnZ
+        hero.snapPrevState()
     }
 
     fun startSandbox() {
@@ -393,6 +395,7 @@ class DungeonSimulation(
         hero.dashDustTimer = 0f
         shakeIntensity = 0f
         damageFlashAlpha = 0f
+        hero.snapPrevState()
     }
 
     fun startNewRun(chosenOrigin: HeroOrigin, upgrades: Map<ForgeUpgradeType, Int>) {
@@ -537,6 +540,7 @@ class DungeonSimulation(
         lastHitEnemyId = null
         anvilRestUsed = false
         anvilSharpenPurchases = 0
+        hero.snapPrevState()
     }
 
     private fun recalcStatsInternal(): ComputedHeroStats = LootAndPerks.computeHeroStats(
@@ -1031,6 +1035,10 @@ class DungeonSimulation(
 
         synchronized(lock) {
             if (paused || runEnded) return
+            hero.snapPrevState()
+            for (ei in floor.enemies.indices) {
+                floor.enemies[ei].snapPrevState()
+            }
             elapsedTime += dt
 
             if (toastTimer > 0f) {

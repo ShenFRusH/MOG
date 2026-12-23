@@ -32,6 +32,25 @@ export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'debug-preset-lighting-fog-sync',
+    version: '1.2.12',
+    scope: 'graphics',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Применены параметры освещения, тумана и радиуса факелов из отладочного меню',
+    summary:
+      'Конфигурация 1-й локации («Кладбище») обновлена по подобранному пресету: снижены яркость луны, ambient и экспозиция, уменьшена плотность и просвет у героя для статичного приземного тумана, усилен дистанционный туман и увеличен радиус света факелов.',
+    details: [
+      'Свет и экспозиция: moonIntensity = 0.63f, ambientIntensity = 0.18f, exposure = 0.88f.',
+      'Туман: fogGroundHeight = 1.12f, fogGroundDensity = 0.70f, heroClearRadiusCells = 1.01f, groundMistStrength = 0.00f, fogDriftSpeed = 0.00f, distFogDensity = 2.50f.',
+      'Факелы и cutaway: torchLitLightRadiusCells = 7.4f, envTorchLightRadiusCells = 7.0f, maxDynamicLights = 2, groundDetail = true; параметры отсечения и крыш зафиксированы в Level1Config и в юнит-тесте.',
+    ],
+    files: [
+      'Level1Config.kt',
+      'DungeonAndRpgTest.kt',
+    ],
+  },
+  {
     id: 'ccw-winding-cull-face-fix',
     version: '1.2.12',
     scope: 'meshes',

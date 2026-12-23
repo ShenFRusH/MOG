@@ -98,31 +98,31 @@ data class Level1Config(
     // Offhand Torch mechanic (light from any map torch)
     val torchPickupRadiusCells: Float = 1.5f,
     val torchSwapDurationSec: Float = 0.35f,
-    val torchLitLightRadiusCells: Float = 5.0f,
+    val torchLitLightRadiusCells: Float = 7.4f,
     val torchDimLightRadiusCells: Float = 1.8f,
-    val envTorchLightRadiusCells: Float = 5.0f,
+    val envTorchLightRadiusCells: Float = 7.0f,
     val maxDynamicLights: Int = 2,
     val lightFadeDurationSec: Float = 0.30f,
 
     // Ground fog & terrain micro-detail
-    val fogGroundHeight: Float = 1.20f,
-    val fogGroundDensity: Float = 1.57f,
-    val heroClearRadiusCells: Float = 3.30f,
-    val groundMistStrength: Float = 0.07f,
-    val fogDriftSpeed: Float = 0.0f,
+    val fogGroundHeight: Float = 1.12f,
+    val fogGroundDensity: Float = 0.70f,
+    val heroClearRadiusCells: Float = 1.01f,
+    val groundMistStrength: Float = 0.00f,
+    val fogDriftSpeed: Float = 0.00f,
     val fogColorR: Float = 0.55f,
     val fogColorG: Float = 0.62f,
     val fogColorB: Float = 0.72f,
     val groundDetail: Boolean = true,
 
-    // Moonlight & clear dusk exposure (v1.2.1 — ~50% brighter than 1.2.0)
-    val moonIntensity: Float = 0.68f,
-    val ambientIntensity: Float = 0.24f,
-    val exposure: Float = 1.18f,
+    // Moonlight & clear dusk exposure
+    val moonIntensity: Float = 0.63f,
+    val ambientIntensity: Float = 0.18f,
+    val exposure: Float = 0.88f,
     val minBrightnessFloor: Float = 0.045f,
 
     // Distance fog (silhouettes clearly readable at 15 cells = 30 m without torch)
-    val distFogDensity: Float = 2.20f,
+    val distFogDensity: Float = 2.50f,
     val fogStartTorch: Float = 26.0f,
     val fogEndTorch: Float = 48.0f,
     val fogStartDim: Float = 21.0f,

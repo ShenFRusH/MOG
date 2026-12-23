@@ -312,12 +312,12 @@ class HeroMeshSet(
                     val u1 = (c + 1).toFloat() / cols
 
                     acc.vert(px[r][c], py[r][c], pz[r][c], nx[r][c], ny[r][c], nz[r][c], u0, v0)
-                    acc.vert(px[r][cn], py[r][cn], pz[r][cn], nx[r][cn], ny[r][cn], nz[r][cn], u1, v0)
+                    acc.vert(px[r + 1][c], py[r + 1][c], pz[r + 1][c], nx[r + 1][c], ny[r + 1][c], nz[r + 1][c], u0, v1)
                     acc.vert(px[r + 1][cn], py[r + 1][cn], pz[r + 1][cn], nx[r + 1][cn], ny[r + 1][cn], nz[r + 1][cn], u1, v1)
 
                     acc.vert(px[r][c], py[r][c], pz[r][c], nx[r][c], ny[r][c], nz[r][c], u0, v0)
                     acc.vert(px[r + 1][cn], py[r + 1][cn], pz[r + 1][cn], nx[r + 1][cn], ny[r + 1][cn], nz[r + 1][cn], u1, v1)
-                    acc.vert(px[r + 1][c], py[r + 1][c], pz[r + 1][c], nx[r + 1][c], ny[r + 1][c], nz[r + 1][c], u0, v1)
+                    acc.vert(px[r][cn], py[r][cn], pz[r][cn], nx[r][cn], ny[r][cn], nz[r][cn], u1, v0)
                 }
             }
 
@@ -644,16 +644,16 @@ class HeroMeshSet(
 
                     acc.quad(
                         x1t, y0, z1t - t * 0.5f, f1, rv0,
-                        x0t, y0, z0t - t * 0.5f, f0, rv0,
-                        x0b, y1, z0b - t * 0.5f, f0, rv1,
                         x1b, y1, z1b - t * 0.5f, f1, rv1,
+                        x0b, y1, z0b - t * 0.5f, f0, rv1,
+                        x0t, y0, z0t - t * 0.5f, f0, rv0,
                         nBias, 0.12f, -1f
                     )
                     acc.quad(
                         x0t, y0, z0t + t * 0.5f, f0, rv0,
-                        x1t, y0, z1t + t * 0.5f, f1, rv0,
-                        x1b, y1, z1b + t * 0.5f, f1, rv1,
                         x0b, y1, z0b + t * 0.5f, f0, rv1,
+                        x1b, y1, z1b + t * 0.5f, f1, rv1,
+                        x1t, y0, z1t + t * 0.5f, f1, rv0,
                         -nBias, -0.10f, 1f
                     )
                 }
@@ -749,9 +749,9 @@ class HeroMeshSet(
                     val nz = (ca0 + ca1) * 0.28f
                     acc.quad(
                         x0, cy + sa0 * rad0, cz + ca0 * rad0, t0, i.toFloat() / segs,
-                        x1, cy + sa0 * rad1, cz + ca0 * rad1, t1, i.toFloat() / segs,
-                        x1, cy + sa1 * rad1, cz + ca1 * rad1, t1, (i + 1).toFloat() / segs,
                         x0, cy + sa1 * rad0, cz + ca1 * rad0, t0, (i + 1).toFloat() / segs,
+                        x1, cy + sa1 * rad1, cz + ca1 * rad1, t1, (i + 1).toFloat() / segs,
+                        x1, cy + sa0 * rad1, cz + ca0 * rad1, t1, i.toFloat() / segs,
                         nx, ny, nz
                     )
                 }
@@ -869,8 +869,8 @@ class HeroMeshSet(
                 val r1x = gx[r + 1][cols]; val r1y = gy[r + 1][cols]; val r1z = gz[r + 1][cols]
                 body.quad(l0x - th, l0y, l0z, 0f, v0, l0x + th, l0y, l0z, 1f, v0, l1x + th, l1y, l1z, 1f, v1, l1x - th, l1y, l1z, 0f, v1, 0f, 0f, -1f)
                 body.quad(r0x + th, r0y, r0z, 0f, v0, r0x - th, r0y, r0z, 1f, v0, r1x - th, r1y, r1z, 1f, v1, r1x + th, r1y, r1z, 0f, v1, 0f, 0f, 1f)
-                addCurvedRimStrip(trim, l0x, l0y, l0z, l1x, l1y, l1z, 0f, 1f, th, rimW)
-                addCurvedRimStrip(trim, r1x, r1y, r1z, r0x, r0y, r0z, 0f, -1f, th, rimW)
+                addCurvedRimStrip(trim, l1x, l1y, l1z, l0x, l0y, l0z, 0f, 1f, th, rimW)
+                addCurvedRimStrip(trim, r0x, r0y, r0z, r1x, r1y, r1z, 0f, -1f, th, rimW)
             }
             // Top & bottom curved edge rims
             for (c in 0 until cols) {
@@ -1025,9 +1025,9 @@ class HeroMeshSet(
                 // Outer edge cylinder wall
                 trim.quad(
                     xEdge + rimOut, s0 * radius, c0 * radius, t0, 0f,
-                    xEdge - rimOut, s0 * radius, c0 * radius, t0, 1f,
-                    xEdge - rimOut, s1 * radius, c1 * radius, t1, 1f,
                     xEdge + rimOut, s1 * radius, c1 * radius, t1, 0f,
+                    xEdge - rimOut, s1 * radius, c1 * radius, t1, 1f,
+                    xEdge - rimOut, s0 * radius, c0 * radius, t0, 1f,
                     0f, (s0 + s1) * 0.5f, (c0 + c1) * 0.5f
                 )
                 // Front rolled rim face
@@ -1165,11 +1165,11 @@ class HeroMeshSet(
                 val ht0 = lerpF(0.020f, 0.011f, t0); val ht1 = lerpF(0.020f, 0.011f, t1)
                 fun qf(x0a: Float, y0a: Float, x0b: Float, y0b: Float, x1a: Float, y1a: Float, x1b: Float, y1b: Float, nx: Float, ny: Float, u0: Float, u1: Float) {
                     acc.vert(x0a, y0a, z0, nx, ny, 0.04f, u0, t0)
+                    acc.vert(x1b, y1b, z1, nx, ny, 0.04f, u1, t1)
                     acc.vert(x0b, y0b, z0, nx, ny, 0.04f, u1, t0)
-                    acc.vert(x1b, y1b, z1, nx, ny, 0.04f, u1, t1)
                     acc.vert(x0a, y0a, z0, nx, ny, 0.04f, u0, t0)
-                    acc.vert(x1b, y1b, z1, nx, ny, 0.04f, u1, t1)
                     acc.vert(x1a, y1a, z1, nx, ny, 0.04f, u0, t1)
+                    acc.vert(x1b, y1b, z1, nx, ny, 0.04f, u1, t1)
                 }
                 qf(0f, ht0, hw0, 0f, 0f, ht1, hw1, 0f, 0.50f, 0.86f, 0.5f, 1.0f)
                 qf(hw0, 0f, 0f, -ht0, hw1, 0f, 0f, -ht1, 0.50f, -0.86f, 1.0f, 0.5f)
@@ -1179,8 +1179,8 @@ class HeroMeshSet(
             val hw = 0.032f; val ht = 0.011f
             fun tri(ax: Float, ay: Float, bx: Float, by: Float, nx: Float, ny: Float) {
                 acc.vert(ax, ay, zEnd, nx, ny, 0.52f, 0.5f, 0.78f)
-                acc.vert(bx, by, zEnd, nx, ny, 0.52f, 1f, 0.78f)
                 acc.vert(0f, 0f, zTip, nx, ny, 0.52f, 0.5f, 1f)
+                acc.vert(bx, by, zEnd, nx, ny, 0.52f, 1f, 0.78f)
             }
             tri(0f, ht, hw, 0f, 0.45f, 0.72f)
             tri(hw, 0f, 0f, -ht, 0.45f, -0.72f)
@@ -1202,9 +1202,9 @@ class HeroMeshSet(
                 val reach0 = 0.25f + sin(t0 * PI.toFloat()) * 0.24f
                 val reach1 = 0.25f + sin(t1 * PI.toFloat()) * 0.24f
                 val spineThick = 0.044f; val edgeThick = 0.006f
-                acc.quad(0.02f, spineThick, z0, 0.5f, t0, reach0, edgeThick, z0 + beard0, 1f, t0, reach1, edgeThick, z1 + beard1, 1f, t1, 0.02f, spineThick, z1, 0.5f, t1, 0f, 1f, 0f)
-                acc.quad(reach0, -edgeThick, z0 + beard0, 1f, t0, 0.02f, -spineThick, z0, 0.5f, t0, 0.02f, -spineThick, z1, 0.5f, t1, reach1, -edgeThick, z1 + beard1, 1f, t1, 0f, -1f, 0f)
-                acc.quad(reach0, edgeThick, z0 + beard0, 0.9f, t0, reach0, -edgeThick, z0 + beard0, 1f, t0, reach1, -edgeThick, z1 + beard1, 1f, t1, reach1, edgeThick, z1 + beard1, 0.9f, t1, 1f, 0f, 0f)
+                acc.quad(0.02f, spineThick, z0, 0.5f, t0, 0.02f, spineThick, z1, 0.5f, t1, reach1, edgeThick, z1 + beard1, 1f, t1, reach0, edgeThick, z0 + beard0, 1f, t0, 0f, 1f, 0f)
+                acc.quad(reach0, -edgeThick, z0 + beard0, 1f, t0, reach1, -edgeThick, z1 + beard1, 1f, t1, 0.02f, -spineThick, z1, 0.5f, t1, 0.02f, -spineThick, z0, 0.5f, t0, 0f, -1f, 0f)
+                acc.quad(reach0, edgeThick, z0 + beard0, 0.9f, t0, reach1, edgeThick, z1 + beard1, 0.9f, t1, reach1, -edgeThick, z1 + beard1, 1f, t1, reach0, -edgeThick, z0 + beard0, 1f, t0, 1f, 0f, 0f)
             }
             // Rear forged hammer poll
             acc.quad(-0.02f, 0.036f, -0.055f, 0.3f, 0f, -0.135f, 0.030f, -0.048f, 0.1f, 0f, -0.135f, 0.030f, 0.052f, 0.1f, 1f, -0.02f, 0.036f, 0.058f, 0.3f, 1f, 0f, 1f, 0f)
@@ -1237,9 +1237,9 @@ class HeroMeshSet(
                 val w0 = 0.042f + sin(t0 * PI.toFloat() * 0.88f) * 0.032f
                 val w1 = (0.042f + sin(t1 * PI.toFloat() * 0.88f) * 0.032f) * (if (i == segs - 1) 0.12f else 1f)
                 val sp = lerpF(0.020f, 0.008f, t0)
-                acc.quad(c0, sp, z0, 0.45f, t0, c0 + w0, 0.004f, z0, 1f, t0, c1 + w1, 0.004f, z1, 1f, t1, c1, sp, z1, 0.45f, t1, 0f, 1f, 0f)
-                acc.quad(c0 + w0, -0.004f, z0, 1f, t0, c0, -sp, z0, 0.45f, t0, c1, -sp, z1, 0.45f, t1, c1 + w1, -0.004f, z1, 1f, t1, 0f, -1f, 0f)
-                acc.quad(c0, -sp, z0, 0.30f, t0, c0, sp, z0, 0.65f, t0, c1, sp, z1, 0.65f, t1, c1, -sp, z1, 0.30f, t1, -1f, 0f, 0f)
+                acc.quad(c0, sp, z0, 0.45f, t0, c1, sp, z1, 0.45f, t1, c1 + w1, 0.004f, z1, 1f, t1, c0 + w0, 0.004f, z0, 1f, t0, 0f, 1f, 0f)
+                acc.quad(c0 + w0, -0.004f, z0, 1f, t0, c1 + w1, -0.004f, z1, 1f, t1, c1, -sp, z1, 0.45f, t1, c0, -sp, z0, 0.45f, t0, 0f, -1f, 0f)
+                acc.quad(c0, -sp, z0, 0.30f, t0, c1, -sp, z1, 0.30f, t1, c1, sp, z1, 0.65f, t1, c0, sp, z0, 0.65f, t0, -1f, 0f, 0f)
             }
             return GlMesh(acc.toArray())
         }
@@ -1250,8 +1250,8 @@ class HeroMeshSet(
             val acc = VertexAcc((cols * 18 + 30) * 8)
             fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float, nx: Float, ny: Float, nz: Float) {
                 acc.vert(ax, ay, az, nx, ny, nz, 0.4f, 0f)
-                acc.vert(bx, by, bz, nx, ny, nz, 0.9f, 0f)
                 acc.vert(cx, cy, cz, nx, ny, nz, 0.5f, 1f)
+                acc.vert(bx, by, bz, nx, ny, nz, 0.9f, 0f)
             }
             tri(0f, 0.026f, 0f, 0.058f, 0f, 0f, 0f, 0f, 0.66f, 0.5f, 0.8f, 0.35f)
             tri(0.058f, 0f, 0f, 0f, -0.026f, 0f, 0f, 0f, 0.66f, 0.5f, -0.8f, 0.35f)
@@ -1262,9 +1262,9 @@ class HeroMeshSet(
                 val z0 = -0.24f + t0 * 0.42f; val z1 = -0.24f + t1 * 0.42f
                 val r0 = 0.28f + sin(t0 * PI.toFloat()) * 0.16f
                 val r1 = 0.28f + sin(t1 * PI.toFloat()) * 0.16f
-                acc.quad(0.02f, 0.030f, z0, 0.48f, t0, r0, 0.006f, z0, 1f, t0, r1, 0.006f, z1, 1f, t1, 0.02f, 0.030f, z1, 0.48f, t1, 0f, 1f, 0f)
-                acc.quad(r0, -0.006f, z0, 1f, t0, 0.02f, -0.030f, z0, 0.48f, t0, 0.02f, -0.030f, z1, 0.48f, t1, r1, -0.006f, z1, 1f, t1, 0f, -1f, 0f)
-                acc.quad(r0, 0.006f, z0, 0.9f, t0, r0, -0.006f, z0, 1f, t0, r1, -0.006f, z1, 1f, t1, r1, 0.006f, z1, 0.9f, t1, 1f, 0f, 0f)
+                acc.quad(0.02f, 0.030f, z0, 0.48f, t0, 0.02f, 0.030f, z1, 0.48f, t1, r1, 0.006f, z1, 1f, t1, r0, 0.006f, z0, 1f, t0, 0f, 1f, 0f)
+                acc.quad(r0, -0.006f, z0, 1f, t0, r1, -0.006f, z1, 1f, t1, 0.02f, -0.030f, z1, 0.48f, t1, 0.02f, -0.030f, z0, 0.48f, t0, 0f, -1f, 0f)
+                acc.quad(r0, 0.006f, z0, 0.9f, t0, r1, 0.006f, z1, 0.9f, t1, r1, -0.006f, z1, 1f, t1, r0, -0.006f, z0, 1f, t0, 1f, 0f, 0f)
             }
             // Hooked rear fluke curving downward slightly
             tri(-0.02f, 0.024f, -0.09f, -0.02f, 0.024f, 0.09f, -0.34f, 0f, -0.06f, -0.38f, 0.92f, 0f)

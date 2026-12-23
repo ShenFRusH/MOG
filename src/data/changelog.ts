@@ -32,6 +32,29 @@ export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'ccw-winding-cull-face-fix',
+    version: '1.2.12',
+    scope: 'meshes',
+    category: 'fixes',
+    categoryLabel: 'Исправления',
+    title: 'Исправлен порядок обхода вершин (CCW) для героя, НПС, брони и оружия',
+    summary:
+      'После включения отсечения задних граней (GL_BACK) передние полигоны процедурных мешей с обходом по часовой стрелке отсекались, из-за чего герой и НПС выглядели прозрачными с видимой внутренней оболочкой. Все проблемные генераторы переведены на обход против часовой стрелки (CCW) наружу.',
+    details: [
+      'HeroMeshSet: исправлен обход в buildLoft() (тело, конечности, голова, шлемы, наплечники, флакон, булава), обеих сторонах плаща, умбонах щитов, боковых ободках изогнутых щитов, внешнем ободе круглого щита, а также на клинках меча, топора, сабли и алебарды.',
+      'EnemyMeshSet: исправлен обход в buildLoft() (гончие, капюшоны, робы, шлем-корона, палица), переднике, гребне шлема, сфере и шипах моргенштерна (включая вырожденный базис +Z-шипа), наконечнике копья и секире палача.',
+      'GarrisonArmorMeshSet: в emitSurface() инвертированы флаги обхода для внешней и внутренней стенок, верхнего/нижнего и боковых ободков брони с сохранением правильной ориентации торцевых крышек (включая сабатоны).',
+      'MeshBuilder и BatchedMeshBuilder: исправлен обход боковых граней цилиндров (buildCylinder, addCylinder) и сужающихся призм (addTaperedPrism).',
+    ],
+    files: [
+      'HeroMeshSet.kt',
+      'EnemyMeshSet.kt',
+      'GarrisonArmorMeshSet.kt',
+      'MeshBuilder.kt',
+      'BatchedMeshBuilder.kt',
+    ],
+  },
+  {
     id: 'perf-pass-17-items',
     version: '1.2.12',
     scope: 'engine',

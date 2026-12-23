@@ -222,9 +222,9 @@ class EnemyMeshSet(
                     nx /= len; ny /= len; nz /= len
                     acc.quad(
                         px[r][c], py[r][c], pz[r][c], u0, v0,
-                        px[r][cn], py[r][cn], pz[r][cn], u1, v0,
-                        px[r + 1][cn], py[r + 1][cn], pz[r + 1][cn], u1, v1,
                         px[r + 1][c], py[r + 1][c], pz[r + 1][c], u0, v1,
+                        px[r + 1][cn], py[r + 1][cn], pz[r + 1][cn], u1, v1,
+                        px[r][cn], py[r][cn], pz[r][cn], u1, v0,
                         nx, ny, nz
                     )
                 }
@@ -255,8 +255,8 @@ class EnemyMeshSet(
             val hwTop = 0.165f; val hwBot = 0.215f
             val yTop = 0.04f; val yBot = -0.58f
             val zF = 0.185f; val th = 0.022f
-            acc.quad(-hwTop, yTop, zF, 0f, 0f, hwTop, yTop, zF, 1f, 0f, hwBot, yBot, zF + 0.03f, 1f, 1f, -hwBot, yBot, zF + 0.03f, 0f, 1f, 0f, 0f, 1f)
-            acc.quad(hwTop, yTop, zF - th, 0f, 0f, -hwTop, yTop, zF - th, 1f, 0f, -hwBot, yBot, zF + 0.03f - th, 1f, 1f, hwBot, yBot, zF + 0.03f - th, 0f, 1f, 0f, 0f, -1f)
+            acc.quad(-hwTop, yTop, zF, 0f, 0f, -hwBot, yBot, zF + 0.03f, 0f, 1f, hwBot, yBot, zF + 0.03f, 1f, 1f, hwTop, yTop, zF, 1f, 0f, 0f, 0f, 1f)
+            acc.quad(hwTop, yTop, zF - th, 0f, 0f, hwBot, yBot, zF + 0.03f - th, 0f, 1f, -hwBot, yBot, zF + 0.03f - th, 1f, 1f, -hwTop, yTop, zF - th, 1f, 0f, 0f, 0f, -1f)
             return GlMesh(acc.toArray())
         }
 
@@ -271,9 +271,9 @@ class EnemyMeshSet(
                 val h0 = 0.08f + sin(t0 * PI.toFloat()) * 0.15f
                 val h1 = 0.08f + sin(t1 * PI.toFloat()) * 0.15f
                 val y0 = 0.30f; val y1 = 0.30f
-                acc.quad(-hw, y0, z0, t0, 0f, -hw, y0, z1, t1, 0f, -hw * 0.4f, y1 + h1, z1, t1, 1f, -hw * 0.4f, y0 + h0, z0, t0, 1f, -1f, 0.1f, 0f)
-                acc.quad(hw, y0, z1, t1, 0f, hw, y0, z0, t0, 0f, hw * 0.4f, y0 + h0, z0, t0, 1f, hw * 0.4f, y1 + h1, z1, t1, 1f, 1f, 0.1f, 0f)
-                acc.quad(-hw * 0.4f, y0 + h0, z0, 0f, t0, -hw * 0.4f, y1 + h1, z1, 0f, t1, hw * 0.4f, y1 + h1, z1, 1f, t1, hw * 0.4f, y0 + h0, z0, 1f, t0, 0f, 1f, 0f)
+                acc.quad(-hw, y0, z0, t0, 0f, -hw * 0.4f, y0 + h0, z0, t0, 1f, -hw * 0.4f, y1 + h1, z1, t1, 1f, -hw, y0, z1, t1, 0f, -1f, 0.1f, 0f)
+                acc.quad(hw, y0, z1, t1, 0f, hw * 0.4f, y1 + h1, z1, t1, 1f, hw * 0.4f, y0 + h0, z0, t0, 1f, hw, y0, z0, t0, 0f, 1f, 0.1f, 0f)
+                acc.quad(-hw * 0.4f, y0 + h0, z0, 0f, t0, hw * 0.4f, y0 + h0, z0, 1f, t0, hw * 0.4f, y1 + h1, z1, 1f, t1, -hw * 0.4f, y1 + h1, z1, 0f, t1, 0f, 1f, 0f)
             }
             return GlMesh(acc.toArray())
         }
@@ -293,11 +293,12 @@ class EnemyMeshSet(
                     val x01 = cos(p0) * cos(a1) * r; val y01 = sin(p0) * r; val z01 = cos(p0) * sin(a1) * r
                     val x11 = cos(p1) * cos(a1) * r; val y11 = sin(p1) * r; val z11 = cos(p1) * sin(a1) * r
                     val x10 = cos(p1) * cos(a0) * r; val y10 = sin(p1) * r; val z10 = cos(p1) * sin(a0) * r
-                    acc.quad(x00, y00, z00, 0f, 0f, x01, y01, z01, 1f, 0f, x11, y11, z11, 1f, 1f, x10, y10, z10, 0f, 1f, x00 / r, y00 / r, z00 / r)
+                    acc.quad(x00, y00, z00, 0f, 0f, x10, y10, z10, 0f, 1f, x11, y11, z11, 1f, 1f, x01, y01, z01, 1f, 0f, x00 / r, y00 / r, z00 / r)
                 }
             }
             fun spike(dx: Float, dy: Float, dz: Float) {
-                val bx = dy; val by = -dx; val bz = 0f
+                val hasXY = abs(dx) + abs(dy) > 1e-4f
+                val bx = if (hasXY) dy else 1f; val by = if (hasXY) -dx else 0f; val bz = 0f
                 val bl = sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(0.01f)
                 val ux = (bx / bl) * 0.025f; val uy = (by / bl) * 0.025f; val uz = (bz / bl) * 0.025f
                 val vx = (dy * uz - dz * uy) * 40f * 0.025f; val vy = (dz * ux - dx * uz) * 40f * 0.025f; val vz = (dx * uy - dy * ux) * 40f * 0.025f
@@ -325,8 +326,8 @@ class EnemyMeshSet(
             val acc = VertexAcc(48 * 8)
             fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float, nx: Float, ny: Float, nz: Float) {
                 acc.vert(ax, ay, az, nx, ny, nz, 0.5f, 0f)
-                acc.vert(bx, by, bz, nx, ny, nz, 1f, 0f)
                 acc.vert(cx, cy, cz, nx, ny, nz, 0.5f, 1f)
+                acc.vert(bx, by, bz, nx, ny, nz, 1f, 0f)
             }
             val hw = 0.056f; val ht = 0.020f; val midZ = 0.14f; val tipZ = 0.44f
             // Rear taper
@@ -352,9 +353,9 @@ class EnemyMeshSet(
                 val r0 = 0.28f + sin(t0 * PI.toFloat()) * 0.26f
                 val r1 = 0.28f + sin(t1 * PI.toFloat()) * 0.26f
                 val sp = 0.044f; val ed = 0.008f
-                acc.quad(0.02f, sp, z0, 0.4f, t0, r0, ed, z0, 1f, t0, r1, ed, z1, 1f, t1, 0.02f, sp, z1, 0.4f, t1, 0f, 1f, 0f)
-                acc.quad(r0, -ed, z0, 1f, t0, 0.02f, -sp, z0, 0.4f, t0, 0.02f, -sp, z1, 0.4f, t1, r1, -ed, z1, 1f, t1, 0f, -1f, 0f)
-                acc.quad(r0, ed, z0, 0.9f, t0, r0, -ed, z0, 1f, t0, r1, -ed, z1, 1f, t1, r1, ed, z1, 0.9f, t1, 1f, 0f, 0f)
+                acc.quad(0.02f, sp, z0, 0.4f, t0, 0.02f, sp, z1, 0.4f, t1, r1, ed, z1, 1f, t1, r0, ed, z0, 1f, t0, 0f, 1f, 0f)
+                acc.quad(r0, -ed, z0, 1f, t0, r1, -ed, z1, 1f, t1, 0.02f, -sp, z1, 0.4f, t1, 0.02f, -sp, z0, 0.4f, t0, 0f, -1f, 0f)
+                acc.quad(r0, ed, z0, 0.9f, t0, r1, ed, z1, 0.9f, t1, r1, -ed, z1, 1f, t1, r0, -ed, z0, 1f, t0, 1f, 0f, 0f)
             }
             return GlMesh(acc.toArray())
         }

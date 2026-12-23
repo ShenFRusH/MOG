@@ -218,13 +218,13 @@ class GarrisonArmorMeshSet(
                         px[r][c], py[r][c], pz[r][c], nx[r][c], ny[r][c], nz[r][c], u0, v0,
                         px[r][cn], py[r][cn], pz[r][cn], nx[r][cn], ny[r][cn], nz[r][cn], u1, v0,
                         px[r + 1][cn], py[r + 1][cn], pz[r + 1][cn], nx[r + 1][cn], ny[r + 1][cn], nz[r + 1][cn], u1, v1,
-                        flipNormals
+                        !flipNormals
                     )
                     tri(
                         px[r][c], py[r][c], pz[r][c], nx[r][c], ny[r][c], nz[r][c], u0, v0,
                         px[r + 1][cn], py[r + 1][cn], pz[r + 1][cn], nx[r + 1][cn], ny[r + 1][cn], nz[r + 1][cn], u1, v1,
                         px[r + 1][c], py[r + 1][c], pz[r + 1][c], nx[r + 1][c], ny[r + 1][c], nz[r + 1][c], u0, v1,
-                        flipNormals
+                        !flipNormals
                     )
                 }
             }
@@ -248,13 +248,13 @@ class GarrisonArmorMeshSet(
                             ix[r][c], iy[r][c], iz[r][c], -nx[r][c], -ny[r][c], -nz[r][c], u0, v0,
                             ix[r][cn], iy[r][cn], iz[r][cn], -nx[r][cn], -ny[r][cn], -nz[r][cn], u1, v0,
                             ix[r + 1][cn], iy[r + 1][cn], iz[r + 1][cn], -nx[r + 1][cn], -ny[r + 1][cn], -nz[r + 1][cn], u1, v1,
-                            !flipNormals
+                            flipNormals
                         )
                         tri(
                             ix[r][c], iy[r][c], iz[r][c], -nx[r][c], -ny[r][c], -nz[r][c], u0, v0,
                             ix[r + 1][cn], iy[r + 1][cn], iz[r + 1][cn], -nx[r + 1][cn], -ny[r + 1][cn], -nz[r + 1][cn], u1, v1,
                             ix[r + 1][c], iy[r + 1][c], iz[r + 1][c], -nx[r + 1][c], -ny[r + 1][c], -nz[r + 1][c], u0, v1,
-                            !flipNormals
+                            flipNormals
                         )
                     }
                 }
@@ -281,10 +281,10 @@ class GarrisonArmorMeshSet(
                     )
                 }
                 if (capBottom == null) {
-                    for (c in 0 until colSteps) emitEdgeStrip(0, c, c + 1, 0f, -1f, 0f, flipNormals)
+                    for (c in 0 until colSteps) emitEdgeStrip(0, c, c + 1, 0f, -1f, 0f, !flipNormals)
                 }
                 if (capTop == null) {
-                    for (c in 0 until colSteps) emitEdgeStrip(rows - 1, c, c + 1, 0f, 1f, 0f, !flipNormals)
+                    for (c in 0 until colSteps) emitEdgeStrip(rows - 1, c, c + 1, 0f, 1f, 0f, flipNormals)
                 }
                 if (!wrapU) {
                     val lastC = cols - 1
@@ -296,26 +296,26 @@ class GarrisonArmorMeshSet(
                             px[r][0], py[r][0], pz[r][0], nx[r][0], ny[r][0], nz[r][0], 0f, v0,
                             px[r + 1][0], py[r + 1][0], pz[r + 1][0], nx[r + 1][0], ny[r + 1][0], nz[r + 1][0], 0f, v1,
                             ix[r + 1][0], iy[r + 1][0], iz[r + 1][0], nx[r + 1][0], ny[r + 1][0], nz[r + 1][0], 0.04f, v1,
-                            flipNormals
+                            !flipNormals
                         )
                         tri(
                             px[r][0], py[r][0], pz[r][0], nx[r][0], ny[r][0], nz[r][0], 0f, v0,
                             ix[r + 1][0], iy[r + 1][0], iz[r + 1][0], nx[r + 1][0], ny[r + 1][0], nz[r + 1][0], 0.04f, v1,
                             ix[r][0], iy[r][0], iz[r][0], nx[r][0], ny[r][0], nz[r][0], 0.04f, v0,
-                            flipNormals
+                            !flipNormals
                         )
                         // c = lastC edge
                         tri(
                             px[r][lastC], py[r][lastC], pz[r][lastC], nx[r][lastC], ny[r][lastC], nz[r][lastC], 1f, v0,
                             ix[r + 1][lastC], iy[r + 1][lastC], iz[r + 1][lastC], nx[r + 1][lastC], ny[r + 1][lastC], nz[r + 1][lastC], 0.96f, v1,
                             px[r + 1][lastC], py[r + 1][lastC], pz[r + 1][lastC], nx[r + 1][lastC], ny[r + 1][lastC], nz[r + 1][lastC], 1f, v1,
-                            flipNormals
+                            !flipNormals
                         )
                         tri(
                             px[r][lastC], py[r][lastC], pz[r][lastC], nx[r][lastC], ny[r][lastC], nz[r][lastC], 1f, v0,
                             ix[r][lastC], iy[r][lastC], iz[r][lastC], nx[r][lastC], ny[r][lastC], nz[r][lastC], 0.96f, v0,
                             ix[r + 1][lastC], iy[r + 1][lastC], iz[r + 1][lastC], nx[r + 1][lastC], ny[r + 1][lastC], nz[r + 1][lastC], 0.96f, v1,
-                            flipNormals
+                            !flipNormals
                         )
                     }
                 }

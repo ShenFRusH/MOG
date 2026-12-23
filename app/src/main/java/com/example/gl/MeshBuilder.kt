@@ -725,11 +725,11 @@ object MeshBuilder {
             val u1 = (i + 1).toFloat() / segments
             // Side
             acc.vert(c0 * r, -hy, s0 * r, c0, 0f, s0, u0, 1f)
+            acc.vert(c1 * r, hy, s1 * r, c1, 0f, s1, u1, 0f)
             acc.vert(c1 * r, -hy, s1 * r, c1, 0f, s1, u1, 1f)
-            acc.vert(c1 * r, hy, s1 * r, c1, 0f, s1, u1, 0f)
             acc.vert(c0 * r, -hy, s0 * r, c0, 0f, s0, u0, 1f)
-            acc.vert(c1 * r, hy, s1 * r, c1, 0f, s1, u1, 0f)
             acc.vert(c0 * r, hy, s0 * r, c0, 0f, s0, u0, 0f)
+            acc.vert(c1 * r, hy, s1 * r, c1, 0f, s1, u1, 0f)
             // Top
             acc.vert(0f, hy, 0f, 0f, 1f, 0f, 0.5f, 0.5f)
             acc.vert(c1 * r, hy, s1 * r, 0f, 1f, 0f, 0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f)

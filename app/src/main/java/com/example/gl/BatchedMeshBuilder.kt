@@ -219,11 +219,11 @@ internal class ColorVertexAcc(initialFloats: Int = 2048) {
             val u1 = uStart + ((i + 1).toFloat() / segments) * uSpan
             // Side
             emitTransformedVert(m, c0 * rad, -hy, s0 * rad, c0, 0f, s0, u0, 1f, r, g, b)
+            emitTransformedVert(m, c1 * rad, hy, s1 * rad, c1, 0f, s1, u1, 0f, r, g, b)
             emitTransformedVert(m, c1 * rad, -hy, s1 * rad, c1, 0f, s1, u1, 1f, r, g, b)
-            emitTransformedVert(m, c1 * rad, hy, s1 * rad, c1, 0f, s1, u1, 0f, r, g, b)
             emitTransformedVert(m, c0 * rad, -hy, s0 * rad, c0, 0f, s0, u0, 1f, r, g, b)
-            emitTransformedVert(m, c1 * rad, hy, s1 * rad, c1, 0f, s1, u1, 0f, r, g, b)
             emitTransformedVert(m, c0 * rad, hy, s0 * rad, c0, 0f, s0, u0, 0f, r, g, b)
+            emitTransformedVert(m, c1 * rad, hy, s1 * rad, c1, 0f, s1, u1, 0f, r, g, b)
             // Top
             emitTransformedVert(m, 0f, hy, 0f, 0f, 1f, 0f, uStart + 0.5f * uSpan, 0.5f, r, g, b)
             emitTransformedVert(m, c1 * rad, hy, s1 * rad, 0f, 1f, 0f, uStart + (0.5f + c1 * 0.5f) * uSpan, 0.5f + s1 * 0.5f, r, g, b)
@@ -271,15 +271,15 @@ internal class ColorVertexAcc(initialFloats: Int = 2048) {
             val um = (u0 + u1) * 0.5f
             if (pointed) {
                 emitTransformedVert(m, c0 * rBottom, 0f, s0 * rBottom, c0, slope, s0, u0, 1f, r0, g0, b0)
-                emitTransformedVert(m, c1 * rBottom, 0f, s1 * rBottom, c1, slope, s1, u1, 1f, r0, g0, b0)
                 emitTransformedVert(m, 0f, height, 0f, (c0 + c1) * 0.5f, 0.85f, (s0 + s1) * 0.5f, um, 0f, r1, g1, b1)
+                emitTransformedVert(m, c1 * rBottom, 0f, s1 * rBottom, c1, slope, s1, u1, 1f, r0, g0, b0)
             } else {
                 emitTransformedVert(m, c0 * rBottom, 0f, s0 * rBottom, c0, slope, s0, u0, 1f, r0, g0, b0)
+                emitTransformedVert(m, c1 * rTop, height, s1 * rTop, c1, slope, s1, u1, 0f, r1, g1, b1)
                 emitTransformedVert(m, c1 * rBottom, 0f, s1 * rBottom, c1, slope, s1, u1, 1f, r0, g0, b0)
-                emitTransformedVert(m, c1 * rTop, height, s1 * rTop, c1, slope, s1, u1, 0f, r1, g1, b1)
                 emitTransformedVert(m, c0 * rBottom, 0f, s0 * rBottom, c0, slope, s0, u0, 1f, r0, g0, b0)
-                emitTransformedVert(m, c1 * rTop, height, s1 * rTop, c1, slope, s1, u1, 0f, r1, g1, b1)
                 emitTransformedVert(m, c0 * rTop, height, s0 * rTop, c0, slope, s0, u0, 0f, r1, g1, b1)
+                emitTransformedVert(m, c1 * rTop, height, s1 * rTop, c1, slope, s1, u1, 0f, r1, g1, b1)
             }
         }
     }

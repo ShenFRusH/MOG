@@ -19,21 +19,22 @@ object AssetLoader {
     fun loadBitmap(
         context: Context,
         assetPath: String,
-        opaqueRgb565: Boolean
+        opaqueRgb565: Boolean,
+        sampleSize: Int = 1
     ): Bitmap? {
-        fun decode(sampleSize: Int): Bitmap? = context.assets.open(assetPath).use { stream ->
+        fun decode(ss: Int): Bitmap? = context.assets.open(assetPath).use { stream ->
             val opts = BitmapFactory.Options().apply {
                 inScaled = false
-                inSampleSize = sampleSize
+                inSampleSize = ss.coerceAtLeast(1)
                 inPreferredConfig = if (opaqueRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeStream(stream, null, opts)
         }
         return try {
-            decode(sampleSize = 1)
+            decode(sampleSize = sampleSize)
         } catch (_: OutOfMemoryError) {
             try {
-                decode(sampleSize = 2)
+                decode(sampleSize = (sampleSize * 2).coerceAtLeast(2))
             } catch (_: OutOfMemoryError) {
                 null
             } catch (_: java.io.IOException) {
@@ -53,9 +54,10 @@ object AssetLoader {
         repeat: Boolean = true,
         alpha: Boolean = false,
         mipmap: Boolean = true,
-        fallbackColor: Int = Color.rgb(64, 64, 64)
+        fallbackColor: Int = Color.rgb(64, 64, 64),
+        sampleSize: Int = 1
     ): Int {
-        val bmp = loadBitmap(context, assetPath, opaqueRgb565 = !alpha)
+        val bmp = loadBitmap(context, assetPath, opaqueRgb565 = !alpha, sampleSize = sampleSize)
             ?: GlTextureHelper.createSolidBitmap(16, fallbackColor)
         return track(GlTextureHelper.upload2D(bmp, repeat = repeat, mipmap = mipmap))
     }
@@ -81,7 +83,8 @@ object AssetLoader {
             mipmap = true,
             fallbackColor = fallbackColor
         )
-        val normalBmp = loadBitmap(context, normalAsset, opaqueRgb565 = false)
+        // Downsample normal maps 2x at decode time (4x less VRAM & bandwidth on 1.1-1.8 MB PNGs)
+        val normalBmp = loadBitmap(context, normalAsset, opaqueRgb565 = false, sampleSize = 2)
             ?: GlTextureHelper.createSolidBitmap(16, Color.rgb(128, 128, 255))
         val normalId = track(GlTextureHelper.upload2D(normalBmp, repeat = repeat, mipmap = true))
         lit.registerMaterial(

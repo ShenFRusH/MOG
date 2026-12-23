@@ -109,7 +109,7 @@ data class Level1Config(
     val fogGroundDensity: Float = 1.57f,
     val heroClearRadiusCells: Float = 3.30f,
     val groundMistStrength: Float = 0.07f,
-    val fogDriftSpeed: Float = 0.26f,
+    val fogDriftSpeed: Float = 0.0f,
     val fogColorR: Float = 0.55f,
     val fogColorG: Float = 0.62f,
     val fogColorB: Float = 0.72f,

@@ -2386,11 +2386,36 @@ class DungeonSimulation(
         }
 
         // First pass: timers, staggered AI decisions, pathfinding requests (budgeted below)
+        val sleepDistSq = 28f * 28f
         for (i in 0 until enemyCount) {
             val e = floor.enemies[i]
-            e.hitFlash = (e.hitFlash - dt * 5.5f).coerceAtLeast(0f)
-            e.swingAnim = (e.swingAnim - dt * 4.5f).coerceAtLeast(0f)
-            e.attackCooldown = (e.attackCooldown - dt).coerceAtLeast(0f)
+            val dx = hero.x - e.x
+            val dz = hero.z - e.z
+            val distSq = dx * dx + dz * dz
+            val baseAggro = if (floor.level1 != null) {
+                e.aggroRadius
+            } else if (e.kind.isBoss) 11.5f else 8.6f
+            val aggroRange = (baseAggro * tuning.enemyAggroFactor)
+                .coerceAtMost(LEVEL1_CONFIG.enemyMaxAggroRadiusCells * floor.cellSizeMeters)
+
+            // Sleep distant idle non-boss enemies: skip timers, animations, AI, and physics
+            if (distSq > sleepDistSq &&
+                distSq > aggroRange * aggroRange &&
+                e.state == EnemyAiState.IDLE &&
+                !e.aggroed &&
+                !e.kind.isBoss &&
+                e.bleedTimer <= 0f &&
+                e.hitFlash <= 0f &&
+                e.swingAnim <= 0f &&
+                e.attackCooldown <= 0f &&
+                e.vx == 0f && e.vz == 0f
+            ) {
+                continue
+            }
+
+            if (e.hitFlash > 0f) e.hitFlash = (e.hitFlash - dt * 5.5f).coerceAtLeast(0f)
+            if (e.swingAnim > 0f) e.swingAnim = (e.swingAnim - dt * 4.5f).coerceAtLeast(0f)
+            if (e.attackCooldown > 0f) e.attackCooldown = (e.attackCooldown - dt).coerceAtLeast(0f)
 
             // Bleed DoT
             if (e.bleedTimer > 0f) {
@@ -2414,16 +2439,6 @@ class DungeonSimulation(
                 summons.add(DungeonGenerator.spawnEnemy(nextId++, EnemyKind.LOOTER, e.x - 2.0f, e.z + 1.0f, floor.floorNumber, rng, tuning).also { it.aggroed = true })
             }
 
-            val dx = hero.x - e.x
-            val dz = hero.z - e.z
-            val distSq = dx * dx + dz * dz
-            val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.001f)
-            val baseAggro = if (floor.level1 != null) {
-                e.aggroRadius
-            } else if (e.kind.isBoss) 11.5f else 8.6f
-            val aggroRange = (baseAggro * tuning.enemyAggroFactor)
-                .coerceAtMost(LEVEL1_CONFIG.enemyMaxAggroRadiusCells * floor.cellSizeMeters)
-
             val runAiThisStep = !useStagger || !e.aiHasDecision || ((tick + i) % aiInterval == 0)
 
             when (e.state) {
@@ -2435,12 +2450,16 @@ class DungeonSimulation(
                     if (e.stateTimer <= 0f) e.state = EnemyAiState.CHASE
                 }
                 EnemyAiState.IDLE -> {
-                    e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
-                    e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
+                    if (e.vx != 0f || e.vz != 0f) {
+                        e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
+                        e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
+                        if (kotlin.math.abs(e.vx) < 0.002f) e.vx = 0f
+                        if (kotlin.math.abs(e.vz) < 0.002f) e.vz = 0f
+                    }
                     if (runAiThisStep) {
                         lastStepAiUpdates++
                         e.aiHasDecision = true
-                        if (e.aggroed || dist <= aggroRange) {
+                        if (e.aggroed || distSq <= aggroRange * aggroRange) {
                             val newlyAggroed = !e.aggroed
                             e.aggroed = true
                             e.state = EnemyAiState.CHASE
@@ -2462,6 +2481,7 @@ class DungeonSimulation(
                     }
                 }
                 EnemyAiState.CHASE -> {
+                    val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.001f)
                     e.telegraphActive = false
                     val desiredRange = e.kind.attackRange
                     val dirX = dx / dist
@@ -2567,13 +2587,22 @@ class DungeonSimulation(
             }
         }
 
-        // Second pass: movement, physics, separation, collision (ALWAYS every sim step)
+        // Second pass: movement, physics, separation, collision (sleeping distant idle enemies skipped)
         for (i in 0 until enemyCount) {
             val e = floor.enemies[i]
+            val dx = hero.x - e.x
+            val dz = hero.z - e.z
+            val distSq = dx * dx + dz * dz
+            if (distSq > sleepDistSq &&
+                e.state == EnemyAiState.IDLE &&
+                !e.aggroed &&
+                !e.kind.isBoss &&
+                e.vx == 0f && e.vz == 0f
+            ) {
+                continue
+            }
             if (e.state == EnemyAiState.CHASE) {
-                val dx = hero.x - e.x
-                val dz = hero.z - e.z
-                val dist = hypot(dx, dz).coerceAtLeast(0.001f)
+                val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.001f)
                 val dirX = dx / dist
                 val dirZ = dz / dist
                 val desiredRange = e.kind.attackRange
@@ -2614,24 +2643,30 @@ class DungeonSimulation(
                 }
             }
 
-            // Soft separation from other enemies
+            // Soft separation from other enemies (squared-distance fast reject, sqrt only on overlap)
+            val er = e.kind.radius
             for (j in 0 until enemyCount) {
                 if (i == j) continue
                 val other = floor.enemies[j]
                 val sx = e.x - other.x
                 val sz = e.z - other.z
-                val sd = hypot(sx, sz)
-                val minD = e.kind.radius + other.kind.radius + 0.08f
-                if (sd in 0.001f..minD) {
+                val minD = er + other.kind.radius + 0.08f
+                val sdSq = sx * sx + sz * sz
+                if (sdSq < minD * minD && sdSq > 0.000001f) {
+                    val sd = kotlin.math.sqrt(sdSq)
                     val push = (minD - sd) * 5.5f * dt
                     e.vx += (sx / sd) * push * 6f
                     e.vz += (sz / sd) * push * 6f
                 }
             }
 
-            moveEnemyWithCollision(e, e.vx * dt, e.vz * dt)
-            val spd = hypot(e.vx, e.vz)
-            if (spd > 0.3f) e.walkCycle += dt * spd * 2.4f
+            if (e.vx != 0f || e.vz != 0f) {
+                moveEnemyWithCollision(e, e.vx * dt, e.vz * dt)
+                val spdSq = e.vx * e.vx + e.vz * e.vz
+                if (spdSq > 0.09f) {
+                    e.walkCycle += dt * kotlin.math.sqrt(spdSq) * 2.4f
+                }
+            }
         }
 
         if (summons.isNotEmpty()) floor.enemies.addAll(summons)
@@ -3112,10 +3147,42 @@ class DungeonSimulation(
             val cs = floor.cellSizeMeters
             val ptx = kotlin.math.floor(p.x / cs).toInt()
             val ptz = kotlin.math.floor(p.z / cs).toInt()
-            val brazierHit = floor.braziers.any { it.mountY <= 1.05f && hypot(p.x - it.x, p.z - it.z) <= 0.30f }
-            val hitObstacle = floor.obstacles.firstOrNull { it.overlapsCircle(p.x, p.z, 0.12f) && it.effectiveHeight >= 0.55f }
-            val hitChest = floor.chests.any {
-                overlapsRotatedBox(p.x, p.z, 0.12f, it.x, it.z, it.yaw, LEVEL1_CONFIG.chestHalfWidth, LEVEL1_CONFIG.chestHalfDepth)
+            var brazierHit = false
+            val braziers = floor.braziers
+            for (bi in braziers.indices) {
+                val b = braziers[bi]
+                if (b.mountY <= 1.05f) {
+                    val bdx = p.x - b.x
+                    val bdz = p.z - b.z
+                    if (bdx * bdx + bdz * bdz <= 0.09f) {
+                        brazierHit = true
+                        break
+                    }
+                }
+            }
+            var hitObstacle: ObstacleSim? = null
+            if (!brazierHit) {
+                val obstacles = floor.obstacles
+                for (oi in obstacles.indices) {
+                    val o = obstacles[oi]
+                    if (o.effectiveHeight >= 0.55f && o.overlapsCircle(p.x, p.z, 0.12f)) {
+                        hitObstacle = o
+                        break
+                    }
+                }
+            }
+            var hitChest = false
+            if (!brazierHit && hitObstacle == null) {
+                val chests = floor.chests
+                val chw = LEVEL1_CONFIG.chestHalfWidth
+                val chd = LEVEL1_CONFIG.chestHalfDepth
+                for (ci in chests.indices) {
+                    val c = chests[ci]
+                    if (overlapsRotatedBox(p.x, p.z, 0.12f, c.x, c.z, c.yaw, chw, chd)) {
+                        hitChest = true
+                        break
+                    }
+                }
             }
             if (p.life <= 0f || !floor.isWalkable(ptx, ptz) || brazierHit || hitObstacle != null || hitChest) {
                 val len = hypot(p.vx, p.vz).coerceAtLeast(0.01f)
@@ -4635,34 +4702,80 @@ class DungeonSimulation(
     }
 
     private fun computeInteractPromptInternal(): InteractPrompt? {
-        // Priority 1: Gear drop
-        val nearGear = lootDrops
-            .filter { it.kind == LootKind.GEAR && it.item != null }
-            .minByOrNull { hypot(it.x - hero.x, it.z - hero.z) }
-        if (nearGear != null && hypot(nearGear.x - hero.x, nearGear.z - hero.z) <= 1.65f) {
+        val hx = hero.x
+        val hz = hero.z
+        // Priority 1: Gear drop (zero-alloc indexed scan with distSq)
+        var nearGear: LootDropSim? = null
+        var nearGearDistSq = 1.65f * 1.65f
+        for (i in lootDrops.indices) {
+            val d = lootDrops[i]
+            if (d.kind == LootKind.GEAR && d.item != null) {
+                val dx = d.x - hx
+                val dz = d.z - hz
+                val dSq = dx * dx + dz * dz
+                if (dSq <= nearGearDistSq) {
+                    nearGearDistSq = dSq
+                    nearGear = d
+                }
+            }
+        }
+        if (nearGear != null) {
             return InteractPrompt.PickupGear(nearGear.id, nearGear.item!!)
         }
         // Priority 2: Light hero's own torch from any lit map torch on Level 1 (within 1.5 cells)
         if (floor.level1 != null && !hero.hasTorch) {
             val lightRad = LEVEL1_CONFIG.torchPickupRadiusMeters
-            val nearTorch = floor.braziers
-                .filter { it.lit }
-                .minByOrNull { hypot(it.x - hero.x, it.z - hero.z) }
-            if (nearTorch != null && hypot(nearTorch.x - hero.x, nearTorch.z - hero.z) <= lightRad) {
+            var nearTorch: BrazierLight? = null
+            var nearTorchDistSq = lightRad * lightRad
+            val braziers = floor.braziers
+            for (i in braziers.indices) {
+                val b = braziers[i]
+                if (!b.lit) continue
+                val dx = b.x - hx
+                val dz = b.z - hz
+                val dSq = dx * dx + dz * dz
+                if (dSq <= nearTorchDistSq) {
+                    nearTorchDistSq = dSq
+                    nearTorch = b
+                }
+            }
+            if (nearTorch != null) {
                 return InteractPrompt.LightTorch(nearTorch.x, nearTorch.z)
             }
         }
         // Priority 3: Chests (yard or storehouse)
-        val nearChest = floor.chests
-            .filter { !it.opened }
-            .minByOrNull { hypot(it.x - hero.x, it.z - hero.z) }
-        if (nearChest != null && hypot(nearChest.x - hero.x, nearChest.z - hero.z) <= 1.75f) {
+        var nearChest: ChestSim? = null
+        var nearChestDistSq = 1.75f * 1.75f
+        val chests = floor.chests
+        for (i in chests.indices) {
+            val c = chests[i]
+            if (c.opened) continue
+            val dx = c.x - hx
+            val dz = c.z - hz
+            val dSq = dx * dx + dz * dz
+            if (dSq <= nearChestDistSq) {
+                nearChestDistSq = dSq
+                nearChest = c
+            }
+        }
+        if (nearChest != null) {
             return InteractPrompt.OpenChest(nearChest.id, nearChest.guaranteedNextLevel)
         }
         // Priority 4: Stairs down (legacy dungeon floors only; Level 1 triggers automatically at crypt stair bottom)
-        if (floor.level1 == null && hypot(floor.stairsX - hero.x, floor.stairsZ - hero.z) <= 1.65f) {
-            val bossAlive = floor.enemies.any { it.kind.isBoss }
-            return InteractPrompt.DescendStairs(floor.floorNumber + 1, lockedByBoss = bossAlive)
+        if (floor.level1 == null) {
+            val sdx = floor.stairsX - hx
+            val sdz = floor.stairsZ - hz
+            if (sdx * sdx + sdz * sdz <= 1.65f * 1.65f) {
+                var bossAlive = false
+                val enemies = floor.enemies
+                for (i in enemies.indices) {
+                    if (enemies[i].kind.isBoss) {
+                        bossAlive = true
+                        break
+                    }
+                }
+                return InteractPrompt.DescendStairs(floor.floorNumber + 1, lockedByBoss = bossAlive)
+            }
         }
         return null
     }

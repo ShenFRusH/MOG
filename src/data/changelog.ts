@@ -32,6 +32,55 @@ export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'perf-pass-17-items',
+    version: '1.2.12',
+    scope: 'engine',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Комплексная оптимизация рендера, плоского пола и симуляции',
+    summary:
+      'Внедрены пункты 1, 2, 4, 5, 7, 9, 10, 11, 12, 13, 16, 17, 18, 19 и 20: плоский статичный пол с одной текстурой от (0, 0), frustum и back-face culling, сортировка батчей, снижение VRAM нормалей в 4 раза, спящий ИИ/физика вне зоны и удаление аллокаций. Пункты 14 (EBO/VAO/ES 3.0) и 15 (аппаратный depth FBO) подготовлены без рискованной переписки без GPU-теста.',
+    details: [
+      '#1 Frustum Culling: добавлены zero-alloc extractFrustumPlanes и isSphereInFrustum в PerfMath.kt; применены к статическим батчам, факелам, деревьям, препятствиям, пропсам, сундукам и врагам.',
+      '#2 GL_CULL_FACE: включено отсечение задних граней (GL_BACK) для непрозрачного мира и актёров с безопасным выключением для двухсторонних стен, деревьев, тумана и спрайтов.',
+      '#4–#5 Плоский статичный пол: terrainZ() = 0f, terrainNormalXyz() = (0, 0, 1); ландшафт заменён на 4 плоских квада (8 треугольников) вокруг спуска в склеп с UV, привязанным к (0, 0). Шейдер TerrainProgram упрощён до одной текстуры земли без splatting, шума и нормалей; в TerrainGlMesh.drawTerrain добавлены проверки aNormal/aWeights >= 0.',
+      '#7 Чанкованный и редкий поиск факелов: updateEnvTorchLightSlots сканирует только чанки brazierChunks в радиусе и пропускает перебор, пока герой не сдвинулся и слоты не затухают.',
+      '#9–#10 Упрощение LitProgram и GroundFogProgram: pow(2.2)/pow(1/2.2) заменены на умножение/sqrt; normal mapping (dFdx/dFdy) ограничен радиусом 20 м от камеры; наземный туман сведён к 1 статичному слою без discard и fallback valueNoise.',
+      '#11 VRAM и фильтрация: normal-карты загружаются с sampleSize = 2 (в 4 раза меньше памяти и трафика), максимальная анизотропия снижена с 8× до 4×.',
+      '#12–#13 Однопроходный кэш врагов и сортировка батчей: видимые враги и их интерполяция считаются 1 раз за кадр и переиспользуются в тенях, актёрах и телеграфах; StaticBatchChunk отсортирован по состоянию GL и textureId.',
+      '#14–#15 Подготовка: добавлен runtime-зонд GlTextureHelper.supportsDepthTexture (GL_OES_depth_texture / GL_ANGLE_depth_texture); полная миграция на ES 3.0 VAO/EBO и GL_DEPTH_COMPONENT FBO оставлена на этап с проверкой на устройстве.',
+      '#16–#19 Симуляция: дальние спокойные враги (> 28 м, вне aggro, не боссы) уходят в спячку без таймеров, ИИ, разделения, физики и walkCycle; hypot() в O(N²) separation и преследовании заменён на distSq; убраны аллокации .filter/.minByOrNull/.any в updateProjectiles и computeInteractPromptInternal.',
+      '#20 Хойстинг и единый центр отсечения: linearizeLightColors() вызывается 1 раз за кадр вместо 2; отсечение по чанкам и дистанции везде использует интерполированные renderHeroX/renderHeroZ.',
+    ],
+    files: [
+      'PerfMath.kt',
+      'StaticBatchChunk.kt',
+      'AssetLoader.kt',
+      'PbrMapGenerator.kt',
+      'SimEntities.kt',
+      'MeshBuilder.kt',
+      'Shaders.kt',
+      'IsometricGLRenderer.kt',
+      'DungeonSimulation.kt',
+    ],
+  },
+  {
+    id: 'static-fog-optimization',
+    version: '1.2.12',
+    scope: 'cemetery',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Статичный туман без анимации шума на каждом кадре',
+    summary:
+      'Наземный туман и дымка в шейдере земли переведены в статичный режим. Убраны 2 лишних вычисления valueNoise() на каждый пиксель земли и временной сдвиг UV в GroundFogProgram.',
+    details: [
+      'В Level1Config.kt значение fogDriftSpeed по умолчанию снижено с 0.26f до 0.0f.',
+      'В TerrainProgram (Shaders.kt) дымка земли теперь переиспользует уже вычисленные nMacro и nDetail вместо двух дополнительных вызовов valueNoise().',
+      'В GroundFogProgram (Shaders.kt) и IsometricGLRenderer.kt убран сдвиг координат шума по времени (uTime/uDriftSpeed передаются как 0f).',
+    ],
+    files: ['Level1Config.kt', 'Shaders.kt', 'IsometricGLRenderer.kt'],
+  },
+  {
     id: 'updater-signature-mismatch-fix',
     version: '1.2.12',
     scope: 'updater',

@@ -386,12 +386,17 @@ internal object GlTextureHelper {
     var maxAnisotropy: Float = 1f
         private set
 
+    @Volatile
+    var supportsDepthTexture: Boolean = false
+        private set
+
     fun refreshAnisotropy() {
         val exts = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
+        supportsDepthTexture = exts.contains("GL_OES_depth_texture") || exts.contains("GL_ANGLE_depth_texture")
         if (exts.contains("GL_EXT_texture_filter_anisotropic")) {
             val out = FloatArray(1)
             GLES20.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, out, 0)
-            maxAnisotropy = out[0].coerceIn(1f, 8f)
+            maxAnisotropy = out[0].coerceIn(1f, 4f)
         } else {
             maxAnisotropy = 1f
         }

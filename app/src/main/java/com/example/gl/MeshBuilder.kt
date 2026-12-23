@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -125,14 +126,22 @@ class TerrainGlMesh(data: FloatArray) {
     fun drawTerrain(prog: TerrainProgram) {
         if (vertexCount == 0) return
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glEnableVertexAttribArray(prog.aPos)
-        GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 48, 0)
-        GLES20.glEnableVertexAttribArray(prog.aNormal)
-        GLES20.glVertexAttribPointer(prog.aNormal, 3, GLES20.GL_FLOAT, false, 48, 12)
-        GLES20.glEnableVertexAttribArray(prog.aUv)
-        GLES20.glVertexAttribPointer(prog.aUv, 2, GLES20.GL_FLOAT, false, 48, 24)
-        GLES20.glEnableVertexAttribArray(prog.aWeights)
-        GLES20.glVertexAttribPointer(prog.aWeights, 4, GLES20.GL_FLOAT, false, 48, 32)
+        if (prog.aPos >= 0) {
+            GLES20.glEnableVertexAttribArray(prog.aPos)
+            GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 48, 0)
+        }
+        if (prog.aNormal >= 0) {
+            GLES20.glEnableVertexAttribArray(prog.aNormal)
+            GLES20.glVertexAttribPointer(prog.aNormal, 3, GLES20.GL_FLOAT, false, 48, 12)
+        }
+        if (prog.aUv >= 0) {
+            GLES20.glEnableVertexAttribArray(prog.aUv)
+            GLES20.glVertexAttribPointer(prog.aUv, 2, GLES20.GL_FLOAT, false, 48, 24)
+        }
+        if (prog.aWeights >= 0) {
+            GLES20.glEnableVertexAttribArray(prog.aWeights)
+            GLES20.glVertexAttribPointer(prog.aWeights, 4, GLES20.GL_FLOAT, false, 48, 32)
+        }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
     }
 
@@ -329,73 +338,54 @@ object MeshBuilder {
         val holeMinX = crypt.doorX - stairHalfW
         val holeMaxX = crypt.doorX + stairHalfW
 
-        fun emitTerrainVert(acc: TerrainVertexAcc, sx: Int, sy: Int) {
-            val wx = sx * step - skirt
-            val wy = sy * step - skirt
-            val wz = level1.heightGrid[sy * wCount + sx]
-            val (nx, ny, nz) = level1.terrainNormalXyz(wx, wy)
-            val wi = (sy * wCount + sx) * 4
-            // X/Y/+Z -> GL (x, zUp, y)
-            acc.vert(
-                wx, wz, wy,
-                nx, nz, ny,
-                wx * uvScale, wy * uvScale,
-                level1.splatWeights[wi],
-                level1.splatWeights[wi + 1],
-                level1.splatWeights[wi + 2],
-                level1.splatWeights[wi + 3]
+        val minX = -skirt
+        val minY = -skirt
+        val maxX = level1.mapMetersW + skirt
+        val maxY = level1.mapMetersH + skirt
+        val hMinX = holeMinX.coerceIn(minX, maxX)
+        val hMaxX = holeMaxX.coerceIn(minX, maxX)
+        val hMinY = stairMinY.coerceIn(minY, maxY)
+        val hMaxY = stairMaxY.coerceIn(minY, maxY)
+
+        fun emitFlatVert(acc: TerrainVertexAcc, wx: Float, wy: Float) {
+            // Flat floor at y = 0, upward GL normal (0, 1, 0), UV strictly anchored to origin (0, 0)
+            acc.vert(wx, 0f, wy, 0f, 1f, 0f, wx * uvScale, wy * uvScale, 1f, 0f, 0f, 0f)
+        }
+
+        fun emitFlatQuad(acc: TerrainVertexAcc, x0: Float, x1: Float, y0: Float, y1: Float): Int {
+            if (x1 <= x0 + 0.001f || y1 <= y0 + 0.001f) return 0
+            // CCW when viewed from +Y: (x0,0,y0) -> (x0,0,y1) -> (x1,0,y1)
+            emitFlatVert(acc, x0, y0)
+            emitFlatVert(acc, x0, y1)
+            emitFlatVert(acc, x1, y1)
+            emitFlatVert(acc, x0, y0)
+            emitFlatVert(acc, x1, y1)
+            emitFlatVert(acc, x1, y0)
+            return 2
+        }
+
+        val terrain = TerrainVertexAcc(288)
+        var totalFlatTris = 0
+        if (hMaxX > hMinX + 0.001f && hMaxY > hMinY + 0.001f) {
+            totalFlatTris += emitFlatQuad(terrain, minX, maxX, minY, hMinY)
+            totalFlatTris += emitFlatQuad(terrain, minX, maxX, hMaxY, maxY)
+            totalFlatTris += emitFlatQuad(terrain, minX, hMinX, hMinY, hMaxY)
+            totalFlatTris += emitFlatQuad(terrain, hMaxX, maxX, hMinY, hMaxY)
+        } else {
+            totalFlatTris += emitFlatQuad(terrain, minX, maxX, minY, maxY)
+        }
+        val flatArray = terrain.toArray()
+        val halfW = (maxX - minX) * 0.5f
+        val halfH = (maxY - minY) * 0.5f
+        val terrainChunks = listOf(
+            TerrainChunk(
+                mesh = TerrainGlMesh(flatArray),
+                centerX = (minX + maxX) * 0.5f,
+                centerZ = (minY + maxY) * 0.5f,
+                boundingRadius = hypot(halfW, halfH),
+                triCount = totalFlatTris
             )
-        }
-
-        fun fillTerrainRange(acc: TerrainVertexAcc, sx0: Int, sx1: Int, sy0: Int, sy1: Int): Int {
-            var tris = 0
-            for (sy in sy0 until sy1) {
-                val cy = (sy + 0.5f) * step - skirt
-                for (sx in sx0 until sx1) {
-                    val cx = (sx + 0.5f) * step - skirt
-                    if (cx in holeMinX..holeMaxX && cy in stairMinY..stairMaxY) {
-                        continue
-                    }
-                    emitTerrainVert(acc, sx, sy)
-                    emitTerrainVert(acc, sx, sy + 1)
-                    emitTerrainVert(acc, sx + 1, sy + 1)
-                    emitTerrainVert(acc, sx, sy)
-                    emitTerrainVert(acc, sx + 1, sy + 1)
-                    emitTerrainVert(acc, sx + 1, sy)
-                    tris += 2
-                }
-            }
-            return tris
-        }
-
-        val terrain = TerrainVertexAcc(wCount * hCount * 72)
-        fillTerrainRange(terrain, 0, wCount - 1, 0, hCount - 1)
-
-        val chunkBounds = TerrainChunkUtils.computeTerrainChunkGrid(
-            heightSamplesW = wCount,
-            heightSamplesH = hCount,
-            stepMeters = step,
-            skirtMeters = skirt,
-            chunkSizeCells = LEVEL1_CONFIG.terrainChunkSizeCells,
-            samplesPerCell = level1.samplesPerCell
         )
-        val terrainChunks = ArrayList<TerrainChunk>(chunkBounds.size)
-        for (b in chunkBounds) {
-            val quadCount = (b.maxSx - b.minSx) * (b.maxSy - b.minSy)
-            val cAcc = TerrainVertexAcc((quadCount * 72).coerceAtLeast(128))
-            val triCount = fillTerrainRange(cAcc, b.minSx, b.maxSx, b.minSy, b.maxSy)
-            if (triCount > 0) {
-                terrainChunks.add(
-                    TerrainChunk(
-                        mesh = TerrainGlMesh(cAcc.toArray()),
-                        centerX = b.centerX,
-                        centerZ = b.centerZ,
-                        boundingRadius = b.boundingRadius,
-                        triCount = triCount
-                    )
-                )
-            }
-        }
 
         val spatialGrid = Level1SpatialGrid(
             gridWidthCells = level1.gridWidth,

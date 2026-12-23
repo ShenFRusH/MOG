@@ -24,7 +24,7 @@ export function App() {
   const [activeCategory, setActiveCategory] = useState<'all' | ChangeCategory>('all');
   const [query, setQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({
-    'updater-signature-mismatch-fix': true,
+    'perf-pass-17-items': true,
   });
 
   const filteredEntries = useMemo(() => {

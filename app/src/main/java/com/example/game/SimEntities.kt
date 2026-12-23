@@ -527,34 +527,11 @@ data class Level1Data(
     val mapMetersW: Float get() = gridWidth * cellSize
     val mapMetersH: Float get() = gridHeight * cellSize
 
-    /** Bilinear ground elevation +Z(x, y) in meters. */
-    fun terrainZ(wx: Float, wy: Float): Float {
-        val fx = ((wx + skirtMeters) / sampleStepMeters).coerceIn(0f, (heightSamplesW - 1.001f))
-        val fy = ((wy + skirtMeters) / sampleStepMeters).coerceIn(0f, (heightSamplesH - 1.001f))
-        val ix = fx.toInt()
-        val iy = fy.toInt()
-        val tx = fx - ix
-        val ty = fy - iy
-        val i00 = iy * heightSamplesW + ix
-        val i10 = i00 + 1
-        val i01 = i00 + heightSamplesW
-        val i11 = i01 + 1
-        val h0 = heightGrid[i00] * (1f - tx) + heightGrid[i10] * tx
-        val h1 = heightGrid[i01] * (1f - tx) + heightGrid[i11] * tx
-        return h0 * (1f - ty) + h1 * ty
-    }
+    /** Flat ground elevation (0 m). */
+    fun terrainZ(wx: Float, wy: Float): Float = 0f
 
-    /** Surface normal in X/Y/+Z coordinates from finite differences on the heightmap. */
-    fun terrainNormalXyz(wx: Float, wy: Float): Triple<Float, Float, Float> {
-        val eps = sampleStepMeters * 0.5f
-        val dhdx = (terrainZ(wx + eps, wy) - terrainZ(wx - eps, wy)) / (2f * eps)
-        val dhdy = (terrainZ(wx, wy + eps) - terrainZ(wx, wy - eps)) / (2f * eps)
-        val nx = -dhdx
-        val ny = -dhdy
-        val nz = 1f
-        val inv = 1f / sqrt(nx * nx + ny * ny + nz * nz)
-        return Triple(nx * inv, ny * inv, nz * inv)
-    }
+    /** Constant upward surface normal in X/Y/+Z coordinates for the flat floor. */
+    fun terrainNormalXyz(wx: Float, wy: Float): Triple<Float, Float, Float> = Triple(0f, 0f, 1f)
 
     /** Maximum slope angle in degrees across the playable grid area. */
     fun maxPlayableSlopeDegrees(): Float {

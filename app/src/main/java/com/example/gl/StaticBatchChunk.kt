@@ -291,6 +291,14 @@ internal fun buildStaticBatchChunks(
                     )
                 )
             }
+            draws.sortWith(
+                compareBy<StaticBatchDraw>(
+                    { it.isCuttable },
+                    { it.alphaCutoff > 0.001f },
+                    { it.texId },
+                    { it.spec }
+                )
+            )
             chunks.add(
                 StaticBatchChunk(
                     centerX = grid.chunkCenterX(cx),

@@ -176,6 +176,19 @@ class IsometricGLRenderer(
     private val chunkBoundsScratch = IntArray(4)
     private val fogOffsetsScratch = FloatArray(3)
     private val fogWeightsScratch = FloatArray(3)
+    private val frustumPlanes = FloatArray(24)
+    private var visibleEnemyIndices = IntArray(128)
+    private var visibleEnemyX = FloatArray(128)
+    private var visibleEnemyZ = FloatArray(128)
+    private var visibleEnemyYaw = FloatArray(128)
+    private var visibleEnemyWalk = FloatArray(128)
+    private var visibleEnemyCount = 0
+    private var lastTorchScanX = Float.NaN
+    private var lastTorchScanZ = Float.NaN
+    private var lastTorchScanTime = -1f
+    private var lastTorchBudget = -1
+    private var lastTorchBrazierCount = -1
+    private var torchSlotsFading = false
 
     private var lastShadowHeroX = Float.NaN
     private var lastShadowHeroZ = Float.NaN
@@ -239,6 +252,8 @@ class IsometricGLRenderer(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_BACK)
         GLES20.glClearColor(0.035f, 0.027f, 0.027f, 1f)
 
         GlTextureHelper.refreshAnisotropy()
@@ -499,6 +514,7 @@ class IsometricGLRenderer(
             )
             Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
             activeVp = vpMatrix
+            PerfMath.extractFrustumPlanes(vpMatrix, frustumPlanes)
 
             if (l1 != null && !greyboxMode) {
                 cutawayController.update(
@@ -586,7 +602,7 @@ class IsometricGLRenderer(
 
             val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else 7
             val envRadM = if (isLevel1) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else 7.8f
-            updateEnvTorchLightSlots(floor.braziers, renderHeroX, renderHeroZ, time, dt, envSlotsBudget, envRadM)
+            updateEnvTorchLightSlots(floor.braziers, renderHeroX, renderHeroZ, time, dt, envSlotsBudget, envRadM, cemeteryMeshes?.spatialGrid)
             updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM)
 
             var activeLightCount = 0
@@ -602,9 +618,54 @@ class IsometricGLRenderer(
             } else {
                 LitProgram.MAX_LIGHTS
             }
+            linearizeLightColors(shaderLightCount)
             val lightShaderOptFlag = if (!isLevel1 || dbg.perfLightShaderOpt) 1f else 0f
             val normalMapsFlag = if (!isLevel1 || dbg.perfNormalMapsEnabled) 1f else 0f
             perfProfiler.activeDynamicLights = activeLightCount
+
+            // Single-pass enemy visibility & animation interpolation cache (frustum + distance + shadow radius)
+            visibleEnemyCount = 0
+            val enemiesForVis = floor.enemies
+            val enemyCap = enemiesForVis.size
+            if (enemyCap > visibleEnemyIndices.size) {
+                val newCap = enemyCap.coerceAtLeast(visibleEnemyIndices.size * 2)
+                visibleEnemyIndices = IntArray(newCap)
+                visibleEnemyX = FloatArray(newCap)
+                visibleEnemyZ = FloatArray(newCap)
+                visibleEnemyYaw = FloatArray(newCap)
+                visibleEnemyWalk = FloatArray(newCap)
+            }
+            if (!isLevel1 || dbg.perfEnemiesEnabled) {
+                val enemyCull = if (isLevel1) LEVEL1_CONFIG.enemyCullRadiusMeters else 16.5f
+                val enemyCullSq = enemyCull * enemyCull
+                val shadowCheckRad = LEVEL1_CONFIG.shadowRadiusMeters + 1.5f
+                val shadowCheckRadSq = shadowCheckRad * shadowCheckRad
+                for (ei in enemiesForVis.indices) {
+                    val e = enemiesForVis[ei]
+                    val dxRaw = e.x - renderHeroX
+                    val dzRaw = e.z - renderHeroZ
+                    val dSqRaw = dxRaw * dxRaw + dzRaw * dzRaw
+                    val inShadowRad = dSqRaw <= shadowCheckRadSq
+                    if (dSqRaw > enemyCullSq + 4f && !inShadowRad && !e.telegraphActive) continue
+                    val edx = e.x - e.prevX
+                    val edz = e.z - e.prevZ
+                    val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+                    val ex = e.prevX + edx * eAlpha
+                    val ez = e.prevZ + edz * eAlpha
+                    val dx = ex - renderHeroX
+                    val dz = ez - renderHeroZ
+                    val dSq = dx * dx + dz * dz
+                    if (dSq > enemyCullSq && !inShadowRad && !e.telegraphActive) continue
+                    val cullR = (if (e.telegraphActive) maxOf(e.kind.scale * 1.6f, e.telegraphRadius + 1.0f) else e.kind.scale * 1.6f)
+                    if (!inShadowRad && !PerfMath.isSphereInFrustum(frustumPlanes, ex, 1.0f, ez, cullR)) continue
+                    val idx = visibleEnemyCount++
+                    visibleEnemyIndices[idx] = ei
+                    visibleEnemyX[idx] = ex
+                    visibleEnemyZ[idx] = ez
+                    visibleEnemyYaw[idx] = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
+                    visibleEnemyWalk[idx] = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+                }
+            }
 
             // Real-time directional shadow pass: follows nearest lit brazier or moonlight at low resolution (512x512)
             perfProfiler.beginStage(PerfProfiler.STAGE_SHADOW)
@@ -657,8 +718,8 @@ class IsometricGLRenderer(
                     val sRad = LEVEL1_CONFIG.shadowRadiusMeters + 1.5f
                     val sRadSq = sRad * sRad
                     val enemies = floor.enemies
-                    for (ei in enemies.indices) {
-                        val e = enemies[ei]
+                    for (vi in 0 until visibleEnemyCount) {
+                        val e = enemies[visibleEnemyIndices[vi]]
                         val dx = e.x - renderHeroX
                         val dz = e.z - renderHeroZ
                         if (dx * dx + dz * dz <= sRadSq && (
@@ -712,6 +773,8 @@ class IsometricGLRenderer(
             val clearR = if (isLevel1) 0.09f else biome.fogR
             val clearG = if (isLevel1) 0.11f else biome.fogG
             val clearB = if (isLevel1) 0.15f else biome.fogB
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            GLES20.glCullFace(GLES20.GL_BACK)
             GLES20.glClearColor(clearR, clearG, clearB, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
@@ -751,7 +814,7 @@ class IsometricGLRenderer(
                     fogGroundDensity = dbg.effectiveGroundFogDensity(),
                     groundMistStrength = dbg.groundMistStrength,
                     heroClearRadiusMeters = dbg.heroClearRadiusCells * LEVEL1_CONFIG.cellSizeMeters,
-                    fogDriftSpeed = dbg.fogDriftSpeed,
+                    fogDriftSpeed = 0f,
                     time = time,
                     shaderLightCount = shaderLightCount,
                     lightShaderOptFlag = lightShaderOptFlag,
@@ -762,10 +825,6 @@ class IsometricGLRenderer(
                     shadowCasterSlot = activeShadowCasterSlot.toFloat(),
                     shadowCasterWeight = activeShadowCasterWeight
                 )
-                // Restore unit 3 (uShadowMap) immediately because TerrainProgram binds uMud2Tex on unit 3
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowMap.depthTexId)
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             }
 
             // Begin lit PBR pass
@@ -787,7 +846,8 @@ class IsometricGLRenderer(
                 shadowDirY = activeShadowDir[1],
                 shadowDirZ = activeShadowDir[2],
                 shadowCasterSlot = activeShadowCasterSlot.toFloat(),
-                shadowCasterWeight = activeShadowCasterWeight
+                shadowCasterWeight = activeShadowCasterWeight,
+                lightsAlreadyLinearized = true
             )
 
             var visibleCount = 0
@@ -834,6 +894,7 @@ class IsometricGLRenderer(
                 lit.setCutMode(2, cutawayController.storeRoofHide)
                 drawStaticLit(cm.storeRoofMesh, textures.weatheredWood, 0.62f, 0.56f, 0.50f, 0.05f)
                 lit.setCutMode(0)
+                GLES20.glEnable(GLES20.GL_CULL_FACE)
 
                 // Step C: Static world chunk batches (indestructible stones, graves, iron fences, pillars, gate, boulders, stumps, logs, torch poles, bushes)
                 val grid = cm.spatialGrid
@@ -841,27 +902,38 @@ class IsometricGLRenderer(
                     val batchRad = LEVEL1_CONFIG.obstacleCullRadiusMeters
                     val batchRadSq = batchRad * batchRad
                     val batches = cm.staticBatches
+                    var cullDisabled = false
                     for (ci in batches.indices) {
                         val ch = batches[ci]
-                        val cdx = ch.centerX - hero.x
-                        val cdz = ch.centerZ - hero.z
+                        val cdx = ch.centerX - renderHeroX
+                        val cdz = ch.centerZ - renderHeroZ
                         val maxR = batchRad + ch.boundingRadius
-                        if (cdx * cdx + cdz * cdz > maxR * maxR && cdx * cdx + cdz * cdz > batchRadSq) continue
+                        val cdSq = cdx * cdx + cdz * cdz
+                        if (cdSq > maxR * maxR && cdSq > batchRadSq) continue
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, ch.centerX, 1.5f, ch.centerZ, ch.boundingRadius + 3.5f)) continue
                         val draws = ch.draws
                         for (di in draws.indices) {
                             val dr = draws[di]
                             if (dr.isFence && !dbg.perfFencesEnabled) continue
                             if (dr.isTree && !dbg.perfTreesEnabled) continue
                             if (dr.isCuttable) {
-                                GLES20.glDisable(GLES20.GL_CULL_FACE)
+                                if (!cullDisabled) {
+                                    GLES20.glDisable(GLES20.GL_CULL_FACE)
+                                    cullDisabled = true
+                                }
                                 lit.setCutMode(1)
                             } else {
+                                if (cullDisabled) {
+                                    GLES20.glEnable(GLES20.GL_CULL_FACE)
+                                    cullDisabled = false
+                                }
                                 lit.setCutMode(0)
                             }
                             lit.drawBatched(dr.mesh, identityMatrix, activeVp, dr.texId, 1f, 1f, 1f, dr.spec, 0f, alphaCutoff = dr.alphaCutoff)
                             visibleCount++
                         }
                     }
+                    if (cullDisabled) GLES20.glEnable(GLES20.GL_CULL_FACE)
                     lit.setCutMode(0)
                 }
 
@@ -869,7 +941,7 @@ class IsometricGLRenderer(
                 val torchCull = LEVEL1_CONFIG.torchCullRadiusMeters
                 val torchCullSq = torchCull * torchCull
                 if (dbg.perfChunkCulling) {
-                    grid.chunkRangeForRadius(hero.x, hero.z, torchCull, chunkBoundsScratch)
+                    grid.chunkRangeForRadius(renderHeroX, renderHeroZ, torchCull, chunkBoundsScratch)
                     val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                     val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                     for (cy in minCy..maxCy) {
@@ -878,11 +950,12 @@ class IsometricGLRenderer(
                             for (bi in bucket.indices) {
                                 val b = floor.braziers[bucket[bi]]
                                 if (dbg.perfStaticBatching && b.isFreeStanding) continue
-                                val dx = b.x - hero.x
-                                val dz = b.z - hero.z
+                                val dx = b.x - renderHeroX
+                                val dz = b.z - renderHeroZ
                                 if (dx * dx + dz * dz > torchCullSq) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
                                 if (b.isFreeStanding) {
-                                    envRenderer.drawStandingTorch(lit, vpMatrix, b, floor.terrainHeightAtSim(b.x, b.z))
+                                    envRenderer.drawStandingTorch(lit, vpMatrix, b, 0f)
                                 } else {
                                     envRenderer.drawWallTorch(lit, vpMatrix, b)
                                 }
@@ -895,11 +968,12 @@ class IsometricGLRenderer(
                     for (bi in braziers.indices) {
                         val b = braziers[bi]
                         if (dbg.perfStaticBatching && b.isFreeStanding) continue
-                        val dx = b.x - hero.x
-                        val dz = b.z - hero.z
+                        val dx = b.x - renderHeroX
+                        val dz = b.z - renderHeroZ
                         if (dx * dx + dz * dz > torchCullSq) continue
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
                         if (b.isFreeStanding) {
-                            envRenderer.drawStandingTorch(lit, vpMatrix, b, floor.terrainHeightAtSim(b.x, b.z))
+                            envRenderer.drawStandingTorch(lit, vpMatrix, b, 0f)
                         } else {
                             envRenderer.drawWallTorch(lit, vpMatrix, b)
                         }
@@ -914,7 +988,7 @@ class IsometricGLRenderer(
                     GLES20.glDisable(GLES20.GL_CULL_FACE)
                     lit.setCutMode(1)
                     if (dbg.perfChunkCulling) {
-                        grid.chunkRangeForRadius(hero.x, hero.z, treeCull, chunkBoundsScratch)
+                        grid.chunkRangeForRadius(renderHeroX, renderHeroZ, treeCull, chunkBoundsScratch)
                         val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                         val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                         for (cy in minCy..maxCy) {
@@ -922,9 +996,10 @@ class IsometricGLRenderer(
                                 val bucket = grid.treeChunks[cy * grid.chunkCols + cx]
                                 for (ti in bucket.indices) {
                                     val t = l1.trees[bucket[ti]]
-                                    val dx = t.x - hero.x
-                                    val dz = t.y - hero.z
+                                    val dx = t.x - renderHeroX
+                                    val dz = t.y - renderHeroZ
                                     if (dx * dx + dz * dz > treeCullSq) continue
+                                    if (!PerfMath.isSphereInFrustum(frustumPlanes, t.x, 3.0f, t.y, 4.5f * t.scale)) continue
                                     drawLevel1Tree(cm, t, dbg.perfMergedTrees)
                                     visibleCount++
                                 }
@@ -934,20 +1009,22 @@ class IsometricGLRenderer(
                         val trees = l1.trees
                         for (ti in trees.indices) {
                             val t = trees[ti]
-                            val dx = t.x - hero.x
-                            val dz = t.y - hero.z
+                            val dx = t.x - renderHeroX
+                            val dz = t.y - renderHeroZ
                             if (dx * dx + dz * dz > treeCullSq) continue
+                            if (!PerfMath.isSphereInFrustum(frustumPlanes, t.x, 3.0f, t.y, 4.5f * t.scale)) continue
                             drawLevel1Tree(cm, t, dbg.perfMergedTrees)
                             visibleCount++
                         }
                     }
                     lit.setCutMode(0)
+                    GLES20.glEnable(GLES20.GL_CULL_FACE)
                 }
 
                 // Dry bushes (only when static batching is OFF)
                 if (!dbg.perfStaticBatching) {
                     if (dbg.perfChunkCulling) {
-                        grid.chunkRangeForRadius(hero.x, hero.z, treeCull, chunkBoundsScratch)
+                        grid.chunkRangeForRadius(renderHeroX, renderHeroZ, treeCull, chunkBoundsScratch)
                         val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                         val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                         for (cy in minCy..maxCy) {
@@ -956,8 +1033,8 @@ class IsometricGLRenderer(
                                 for (ni in bucket.indices) {
                                     val np = l1.natureProps[bucket[ni]]
                                     if (np.kind != NaturePropKind.DRY_BUSH) continue
-                                    val dx = np.x - hero.x
-                                    val dz = np.y - hero.z
+                                    val dx = np.x - renderHeroX
+                                    val dz = np.y - renderHeroZ
                                     if (dx * dx + dz * dz > treeCullSq) continue
                                     drawLevel1Bush(cm, np)
                                     visibleCount++
@@ -969,8 +1046,8 @@ class IsometricGLRenderer(
                         for (ni in nps.indices) {
                             val np = nps[ni]
                             if (np.kind != NaturePropKind.DRY_BUSH) continue
-                            val dx = np.x - hero.x
-                            val dz = np.y - hero.z
+                            val dx = np.x - renderHeroX
+                            val dz = np.y - renderHeroZ
                             if (dx * dx + dz * dz > treeCullSq) continue
                             drawLevel1Bush(cm, np)
                             visibleCount++
@@ -984,7 +1061,7 @@ class IsometricGLRenderer(
                 val obsCull = LEVEL1_CONFIG.obstacleCullRadiusMeters
                 val obsCullSq = obsCull * obsCull
                 if (dbg.perfChunkCulling) {
-                    grid.chunkRangeForRadius(hero.x, hero.z, obsCull, chunkBoundsScratch)
+                    grid.chunkRangeForRadius(renderHeroX, renderHeroZ, obsCull, chunkBoundsScratch)
                     val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                     val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                     for (cy in minCy..maxCy) {
@@ -994,10 +1071,11 @@ class IsometricGLRenderer(
                                 val o = floor.obstacles[bucket[oi]]
                                 if (dbg.perfStaticBatching && isStaticBatchableObstacle(o.kind)) continue
                                 if (!dbg.perfFencesEnabled && (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE)) continue
-                                val dx = o.x - hero.x
-                                val dz = o.z - hero.z
+                                val dx = o.x - renderHeroX
+                                val dz = o.z - renderHeroZ
                                 if (dx * dx + dz * dz > obsCullSq) continue
-                                drawLevel1SingleObstacle(cm, o, floor.terrainHeightAtSim(o.x, o.z), time, dbg.perfMergedFence)
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
+                                drawLevel1SingleObstacle(cm, o, 0f, time, dbg.perfMergedFence)
                                 visibleCount++
                             }
                         }
@@ -1008,22 +1086,24 @@ class IsometricGLRenderer(
                         val o = obs[oi]
                         if (dbg.perfStaticBatching && isStaticBatchableObstacle(o.kind)) continue
                         if (!dbg.perfFencesEnabled && (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE)) continue
-                        val dx = o.x - hero.x
-                        val dz = o.z - hero.z
+                        val dx = o.x - renderHeroX
+                        val dz = o.z - renderHeroZ
                         if (dx * dx + dz * dz > obsCullSq) continue
-                        drawLevel1SingleObstacle(cm, o, floor.terrainHeightAtSim(o.x, o.z), time, dbg.perfMergedFence)
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
+                        drawLevel1SingleObstacle(cm, o, 0f, time, dbg.perfMergedFence)
                         visibleCount++
                     }
                 }
 
-                // Reset cutaway before props/chests
+                // Reset cutaway and culling before props/chests
                 lit.setCutMode(0)
+                GLES20.glEnable(GLES20.GL_CULL_FACE)
 
                 // Breakable props (crates — always individual destructibles)
                 val propCull = LEVEL1_CONFIG.propCullRadiusMeters
                 val propCullSq = propCull * propCull
                 if (dbg.perfChunkCulling) {
-                    grid.chunkRangeForRadius(hero.x, hero.z, propCull, chunkBoundsScratch)
+                    grid.chunkRangeForRadius(renderHeroX, renderHeroZ, propCull, chunkBoundsScratch)
                     val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                     val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                     for (cy in minCy..maxCy) {
@@ -1031,10 +1111,11 @@ class IsometricGLRenderer(
                             val bucket = grid.propChunks[cy * grid.chunkCols + cx]
                             for (pi in bucket.indices) {
                                 val p = floor.props[bucket[pi]]
-                                val dx = p.x - hero.x
-                                val dz = p.z - hero.z
+                                val dx = p.x - renderHeroX
+                                val dz = p.z - renderHeroZ
                                 if (dx * dx + dz * dz > propCullSq) continue
-                                drawLevel1CrateOrDebris(p, floor.terrainHeightAtSim(p.x, p.z))
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
+                                drawLevel1CrateOrDebris(p, 0f)
                                 visibleCount++
                             }
                         }
@@ -1043,10 +1124,11 @@ class IsometricGLRenderer(
                     val props = floor.props
                     for (pi in props.indices) {
                         val p = props[pi]
-                        val dx = p.x - hero.x
-                        val dz = p.z - hero.z
+                        val dx = p.x - renderHeroX
+                        val dz = p.z - renderHeroZ
                         if (dx * dx + dz * dz > propCullSq) continue
-                        drawLevel1CrateOrDebris(p, floor.terrainHeightAtSim(p.x, p.z))
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
+                        drawLevel1CrateOrDebris(p, 0f)
                         visibleCount++
                     }
                 }
@@ -1055,7 +1137,7 @@ class IsometricGLRenderer(
                 val chestCull = LEVEL1_CONFIG.chestCullRadiusMeters
                 val chestCullSq = chestCull * chestCull
                 if (dbg.perfChunkCulling) {
-                    grid.chunkRangeForRadius(hero.x, hero.z, chestCull, chunkBoundsScratch)
+                    grid.chunkRangeForRadius(renderHeroX, renderHeroZ, chestCull, chunkBoundsScratch)
                     val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                     val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                     for (cy in minCy..maxCy) {
@@ -1063,10 +1145,11 @@ class IsometricGLRenderer(
                             val bucket = grid.chestChunks[cy * grid.chunkCols + cx]
                             for (ci in bucket.indices) {
                                 val c = floor.chests[bucket[ci]]
-                                val dx = c.x - hero.x
-                                val dz = c.z - hero.z
+                                val dx = c.x - renderHeroX
+                                val dz = c.z - renderHeroZ
                                 if (dx * dx + dz * dz > chestCullSq) continue
-                                envRenderer.drawChest(lit, vpMatrix, c, floor.terrainHeightAtSim(c.x, c.z))
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, c.x, 0.5f, c.z, 1.4f)) continue
+                                envRenderer.drawChest(lit, vpMatrix, c, 0f)
                                 visibleCount++
                             }
                         }
@@ -1075,10 +1158,11 @@ class IsometricGLRenderer(
                     val chests = floor.chests
                     for (ci in chests.indices) {
                         val c = chests[ci]
-                        val dx = c.x - hero.x
-                        val dz = c.z - hero.z
+                        val dx = c.x - renderHeroX
+                        val dz = c.z - renderHeroZ
                         if (dx * dx + dz * dz > chestCullSq) continue
-                        envRenderer.drawChest(lit, vpMatrix, c, floor.terrainHeightAtSim(c.x, c.z))
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, c.x, 0.5f, c.z, 1.4f)) continue
+                        envRenderer.drawChest(lit, vpMatrix, c, 0f)
                         visibleCount++
                     }
                 }
@@ -1194,34 +1278,30 @@ class IsometricGLRenderer(
             drawHero(heroPose, dt, heroGroundY, renderHeroX, renderHeroZ, renderHeroYaw)
             visibleCount++
 
-            // Articulated Enemies & Bosses (strictly untouched by cutaway and always uOpacity = 1.0)
+            // Articulated Enemies & Bosses (reuses single-pass frustum + distance visibility cache)
             if (!isLevel1 || dbg.perfEnemiesEnabled) {
                 val enemyCull = if (isLevel1) LEVEL1_CONFIG.enemyCullRadiusMeters else 16.5f
                 val enemyCullSq = enemyCull * enemyCull
                 val enemies = floor.enemies
-                for (ei in enemies.indices) {
-                    val e = enemies[ei]
-                    val edx = e.x - e.prevX
-                    val edz = e.z - e.prevZ
-                    val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
-                    val ex = e.prevX + edx * eAlpha
-                    val ez = e.prevZ + edz * eAlpha
-                    val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
-                    val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+                for (vi in 0 until visibleEnemyCount) {
+                    val e = enemies[visibleEnemyIndices[vi]]
+                    val ex = visibleEnemyX[vi]
+                    val ez = visibleEnemyZ[vi]
                     val dx = ex - renderHeroX
                     val dz = ez - renderHeroZ
                     if (dx * dx + dz * dz > enemyCullSq) continue
+                    if (!PerfMath.isSphereInFrustum(frustumPlanes, ex, 1.0f, ez, e.kind.scale * 1.5f)) continue
                     enemyRenderer.draw(
                         lit = lit,
                         vpMatrix = vpMatrix,
                         textures = textures,
                         e = e,
                         time = time,
-                        groundY = floor.terrainHeightAtSim(ex, ez),
+                        groundY = 0f,
                         renderX = ex,
                         renderZ = ez,
-                        renderYaw = eYaw,
-                        renderWalkCycle = eWalk
+                        renderYaw = visibleEnemyYaw[vi],
+                        renderWalkCycle = visibleEnemyWalk[vi]
                     )
                     visibleCount++
                 }
@@ -1261,10 +1341,11 @@ class IsometricGLRenderer(
                 lit.triangleCount - litActorsStartTri
             )
 
-            // Disable color attribute before non-lit shader programs
+            // Disable color attribute and back-face culling before fog/sprites/billboards
             if (lit.aColor >= 0) GLES20.glDisableVertexAttribArray(lit.aColor)
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
 
-            // Stage: Low-lying ground fog pass (Step B: 2 layers + noise texture + culled chunks)
+            // Stage: Low-lying static ground fog pass (1 single layer over flat floor)
             perfProfiler.beginStage(PerfProfiler.STAGE_FOG)
             val effFogDensity = dbg.effectiveGroundFogDensity()
             if (l1 != null && cm != null && effFogDensity > 0.005f) {
@@ -1273,33 +1354,21 @@ class IsometricGLRenderer(
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
                 GLES20.glUniformMatrix4fv(groundFogProgram.uMvp, 1, false, activeVp, 0)
-                GLES20.glUniform1f(groundFogProgram.uTime, time)
+                GLES20.glUniform1f(groundFogProgram.uTime, 0f)
                 GLES20.glUniform3f(groundFogProgram.uHeroPos, renderHeroX, heroGroundY, renderHeroZ)
                 GLES20.glUniform1f(groundFogProgram.uFogStart, fogStart)
                 GLES20.glUniform1f(groundFogProgram.uFogEnd, fogEnd)
                 GLES20.glUniform1f(groundFogProgram.uHeroClearRadius, dbg.heroClearRadiusCells * LEVEL1_CONFIG.cellSizeMeters)
-                GLES20.glUniform1f(groundFogProgram.uDriftSpeed, dbg.fogDriftSpeed)
+                GLES20.glUniform1f(groundFogProgram.uDriftSpeed, 0f)
                 GLES20.glUniform3f(groundFogProgram.uFogTint, LEVEL1_CONFIG.fogColorR, LEVEL1_CONFIG.fogColorG, LEVEL1_CONFIG.fogColorB)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.groundNoiseTex)
                 GLES20.glUniform1i(groundFogProgram.uNoiseTex, 0)
-                GLES20.glUniform1f(groundFogProgram.uUseNoiseTex, if (dbg.perfFogOptimized) 1f else 0f)
+                GLES20.glUniform1f(groundFogProgram.uUseNoiseTex, 1f)
 
                 val fh = dbg.fogGroundHeight
-                val layerCount: Int
-                if (effProfile.fogSingleLayer && dbg.perfEcoFogSingleLayer) {
-                    layerCount = 1
-                    fogOffsetsScratch[0] = fh * 0.35f; fogWeightsScratch[0] = 1.00f
-                } else if (dbg.perfFogOptimized) {
-                    layerCount = 2
-                    fogOffsetsScratch[0] = fh * 0.18f; fogWeightsScratch[0] = 1.00f
-                    fogOffsetsScratch[1] = fh * 0.72f; fogWeightsScratch[1] = 0.50f
-                } else {
-                    layerCount = 3
-                    fogOffsetsScratch[0] = fh * 0.15f; fogWeightsScratch[0] = 1.00f
-                    fogOffsetsScratch[1] = fh * 0.50f; fogWeightsScratch[1] = 0.65f
-                    fogOffsetsScratch[2] = fh * 0.95f; fogWeightsScratch[2] = 0.30f
-                }
+                val layerCount = 1
+                fogOffsetsScratch[0] = fh * 0.35f; fogWeightsScratch[0] = 1.00f
 
                 if (dbg.perfTerrainChunks) {
                     val chunks = cm.terrainChunks
@@ -1308,8 +1377,8 @@ class IsometricGLRenderer(
                         GLES20.glUniform1f(groundFogProgram.uDensity, effFogDensity * fogWeightsScratch[li])
                         for (ci in chunks.indices) {
                             val ch = chunks[ci]
-                            val dx = ch.centerX - hero.x
-                            val dz = ch.centerZ - hero.z
+                            val dx = ch.centerX - renderHeroX
+                            val dz = ch.centerZ - renderHeroZ
                             val maxR = fogEnd + ch.boundingRadius
                             if (dx * dx + dz * dz > maxR * maxR) continue
                             ch.mesh.drawPositionsOnly(groundFogProgram.aPos)
@@ -1348,13 +1417,11 @@ class IsometricGLRenderer(
             drawGroundSprite(renderHeroX, heroGroundY + 0.02f, renderHeroZ, 0.95f, 0.95f, 0f, textures.radialGlow, 0f, 0f, 0f, if (isLevel1) 0.28f else 0.34f)
             if (!isLevel1) {
                 val enemyCullSq = 16f * 16f
-                for (ei in floor.enemies.indices) {
-                    val e = floor.enemies[ei]
-                    val edx = e.x - e.prevX
-                    val edz = e.z - e.prevZ
-                    val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
-                    val ex = e.prevX + edx * eAlpha
-                    val ez = e.prevZ + edz * eAlpha
+                val enemies = floor.enemies
+                for (vi in 0 until visibleEnemyCount) {
+                    val e = enemies[visibleEnemyIndices[vi]]
+                    val ex = visibleEnemyX[vi]
+                    val ez = visibleEnemyZ[vi]
                     val dx = ex - renderHeroX; val dz = ez - renderHeroZ
                     if (dx * dx + dz * dz > enemyCullSq) continue
                     val s = e.kind.scale * 0.95f
@@ -1390,19 +1457,17 @@ class IsometricGLRenderer(
                 }
             }
 
-            // Enemy ground telegraphs (matched exactly to attack hitbox shape)
+            // Enemy ground telegraphs (reuses single-pass visible enemy cache)
             if (!isLevel1 || dbg.perfEnemiesEnabled) {
-                for (ei in floor.enemies.indices) {
-                    val e = floor.enemies[ei]
+                val enemies = floor.enemies
+                for (vi in 0 until visibleEnemyCount) {
+                    val e = enemies[visibleEnemyIndices[vi]]
                     if (!e.telegraphActive) continue
                     val p = e.telegraphProgress.coerceIn(0f, 1f)
                     val yaw = atan2(e.aimDirX, e.aimDirZ)
-                    val edx = e.x - e.prevX
-                    val edz = e.z - e.prevZ
-                    val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
-                    val ex = e.prevX + edx * eAlpha
-                    val ez = e.prevZ + edz * eAlpha
-                    val ey = floor.terrainHeightAtSim(ex, ez)
+                    val ex = visibleEnemyX[vi]
+                    val ez = visibleEnemyZ[vi]
+                    val ey = 0f
                     when {
                         e.telegraphIsCircle -> {
                             val outer = e.telegraphRadius * 2f
@@ -1471,20 +1536,20 @@ class IsometricGLRenderer(
             val torchFlameCullSq = torchFlameCull * torchFlameCull
             if (l1 != null && cm != null && dbg.perfChunkCulling) {
                 val grid = cm.spatialGrid
-                grid.chunkRangeForRadius(hero.x, hero.z, torchFlameCull, chunkBoundsScratch)
+                grid.chunkRangeForRadius(renderHeroX, renderHeroZ, torchFlameCull, chunkBoundsScratch)
                 val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
                 val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
                 for (cy in minCy..maxCy) {
                     for (cx in minCx..maxCx) {
                         val bucket = grid.brazierChunks[cy * grid.chunkCols + cx]
                         for (bi in bucket.indices) {
-                            drawTorchFlameSprites(floor.braziers[bucket[bi]], floor, hero.x, hero.z, torchFlameCullSq, time, camBillboardYaw)
+                            drawTorchFlameSprites(floor.braziers[bucket[bi]], floor, renderHeroX, renderHeroZ, torchFlameCullSq, time, camBillboardYaw)
                         }
                     }
                 }
             } else {
                 for (bi in floor.braziers.indices) {
-                    drawTorchFlameSprites(floor.braziers[bi], floor, hero.x, hero.z, torchFlameCullSq, time, camBillboardYaw)
+                    drawTorchFlameSprites(floor.braziers[bi], floor, renderHeroX, renderHeroZ, torchFlameCullSq, time, camBillboardYaw)
                 }
             }
 
@@ -1684,9 +1749,11 @@ class IsometricGLRenderer(
             val texId = if (o.kind == ObstacleKind.WOOD_FENCE) textures.woodFenceAtlasTex else textures.ironFenceAtlasTex
             val spec = if (o.kind == ObstacleKind.WOOD_FENCE) 0.08f else 0.56f
             lit.drawBatched(cm.fenceCache.getOrBuild(o, textures), modelMatrix, activeVp, texId, 1f, 1f, 1f, spec, 0f)
+            if (cuttable) GLES20.glEnable(GLES20.GL_CULL_FACE)
             return
         }
         envRenderer.drawLevel1Obstacle(lit, vpMatrix, o, groundY, time)
+        if (cuttable) GLES20.glEnable(GLES20.GL_CULL_FACE)
     }
 
     private fun drawLevel1CrateOrDebris(p: PropSim, py: Float) {
@@ -2052,15 +2119,12 @@ class IsometricGLRenderer(
         GLES20.glUniform1f(terrainProgram.uShadowCasterWeight, shadowCasterWeight)
         GLES20.glUniform3f(terrainProgram.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
         GLES20.glUniform3f(terrainProgram.uFogColor, fogR, fogG, fogB)
-        GLES20.glUniform3f(terrainProgram.uCameraPos, camEyeX, camEyeY, camEyeZ)
         GLES20.glUniform3f(terrainProgram.uHeroPos, heroX, heroY, heroZ)
         GLES20.glUniform3fv(terrainProgram.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
-        linearizeLightColors(shaderLightCount)
         GLES20.glUniform3fv(terrainProgram.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
         GLES20.glUniform1fv(terrainProgram.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
         GLES20.glUniform1i(terrainProgram.uLightCount, shaderLightCount)
         GLES20.glUniform1f(terrainProgram.uLightShaderOpt, lightShaderOptFlag)
-        GLES20.glUniform1f(terrainProgram.uNormalMapsEnabled, normalMapsFlag)
         GLES20.glUniform1f(terrainProgram.uFogStart, fogStart)
         GLES20.glUniform1f(terrainProgram.uFogEnd, fogEnd)
         GLES20.glUniform1f(terrainProgram.uShadowStrength, shadowStrength)
@@ -2068,37 +2132,13 @@ class IsometricGLRenderer(
         GLES20.glUniform1f(terrainProgram.uMoonIntensity, moonIntensity)
         GLES20.glUniform1f(terrainProgram.uExposure, exposure)
         GLES20.glUniform1f(terrainProgram.uMinBrightness, minBrightness)
-        GLES20.glUniform1f(terrainProgram.uGroundDetail, if (groundDetail) 1f else 0f)
-        GLES20.glUniform1f(terrainProgram.uFogGroundDensity, fogGroundDensity)
-        GLES20.glUniform1f(terrainProgram.uGroundMistStrength, groundMistStrength)
-        GLES20.glUniform1f(terrainProgram.uHeroClearRadius, heroClearRadiusMeters)
-        GLES20.glUniform1f(terrainProgram.uFogDriftSpeed, fogDriftSpeed)
-        GLES20.glUniform1f(terrainProgram.uTime, time)
 
         GLES20.glUniform1i(terrainProgram.uMudTex, 0)
-        GLES20.glUniform1i(terrainProgram.uGrassTex, 1)
-        GLES20.glUniform1i(terrainProgram.uLeavesTex, 2)
-        GLES20.glUniform1i(terrainProgram.uMud2Tex, 3)
-        GLES20.glUniform1i(terrainProgram.uMudNorm, 4)
-        GLES20.glUniform1i(terrainProgram.uGrassNorm, 5)
-        GLES20.glUniform1i(terrainProgram.uLeavesNorm, 6)
-        GLES20.glUniform1i(terrainProgram.uShadowMap, 7)
+        GLES20.glUniform1i(terrainProgram.uShadowMap, 3)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.dirtMud01)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.autumnGrass01)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.fallenLeaves01)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.dirtMud02)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.dirtMud01Normal)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.autumnGrass01Normal)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE6)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.fallenLeaves01Normal)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowMap.depthTexId)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
@@ -2301,7 +2341,8 @@ class IsometricGLRenderer(
         shadowDirY: Float = ShadowMap.KEY_LIGHT_DIR[1],
         shadowDirZ: Float = ShadowMap.KEY_LIGHT_DIR[2],
         shadowCasterSlot: Float = -1f,
-        shadowCasterWeight: Float = 0f
+        shadowCasterWeight: Float = 0f,
+        lightsAlreadyLinearized: Boolean = false
     ) {
         GLES20.glUseProgram(lit.programId)
         lit.resetFrameState()
@@ -2317,7 +2358,9 @@ class IsometricGLRenderer(
         GLES20.glUniform3f(lit.uCameraPos, camEyeX, camEyeY, camEyeZ)
         GLES20.glUniform3f(lit.uHeroPos, heroX, heroY, heroZ)
         GLES20.glUniform3fv(lit.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
-        linearizeLightColors(shaderLightCount)
+        if (!lightsAlreadyLinearized) {
+            linearizeLightColors(shaderLightCount)
+        }
         GLES20.glUniform3fv(lit.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
         GLES20.glUniform1fv(lit.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
         GLES20.glUniform1i(lit.uLightCount, shaderLightCount)
@@ -2356,6 +2399,12 @@ class IsometricGLRenderer(
         lastShadowDirX = Float.NaN
         lastShadowDirY = Float.NaN
         lastShadowDirZ = Float.NaN
+        lastTorchScanX = Float.NaN
+        lastTorchScanZ = Float.NaN
+        lastTorchScanTime = -1f
+        lastTorchBudget = -1
+        lastTorchBrazierCount = -1
+        torchSlotsFading = false
         cutawayController.reset()
     }
 
@@ -2435,84 +2484,154 @@ class IsometricGLRenderer(
         time: Float,
         dt: Float,
         budget: Int,
-        envRadM: Float
+        envRadM: Float,
+        spatialGrid: Level1SpatialGrid? = null
     ) {
         val fadeRate = dt / LEVEL1_CONFIG.lightFadeDurationSec.coerceAtLeast(0.05f)
-        for (k in 0 until 7) {
-            desiredTorchIdx[k] = -1
-            desiredTorchDist[k] = Float.MAX_VALUE
+        val movedSq = if (lastTorchScanX.isNaN() || lastTorchScanZ.isNaN()) {
+            Float.MAX_VALUE
+        } else {
+            val mdx = heroX - lastTorchScanX
+            val mdz = heroZ - lastTorchScanZ
+            mdx * mdx + mdz * mdz
         }
-        if (budget > 0) {
-            for (bi in braziers.indices) {
-                val b = braziers[bi]
-                if (!b.lit) continue
-                val dx = b.x - heroX
-                val dz = b.z - heroZ
-                val dSq = dx * dx + dz * dz
-                var insertAt = -1
+        val needRescan = movedSq > 0.0025f ||
+            budget != lastTorchBudget ||
+            braziers.size != lastTorchBrazierCount ||
+            torchSlotsFading ||
+            lastTorchScanTime < 0f ||
+            (time - lastTorchScanTime) >= 0.25f
+
+        if (needRescan) {
+            lastTorchScanX = heroX
+            lastTorchScanZ = heroZ
+            lastTorchScanTime = time
+            lastTorchBudget = budget
+            lastTorchBrazierCount = braziers.size
+            for (k in 0 until 7) {
+                desiredTorchIdx[k] = -1
+                desiredTorchDist[k] = Float.MAX_VALUE
+            }
+            if (budget > 0) {
+                val scanRad = envRadM + 8f
+                val scanRadSq = scanRad * scanRad
+                if (spatialGrid != null) {
+                    spatialGrid.chunkRangeForRadius(heroX, heroZ, scanRad, chunkBoundsScratch)
+                    val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+                    val minCy = chunkBoundsScratch[2]; val maxCy = chunkBoundsScratch[3]
+                    for (cy in minCy..maxCy) {
+                        for (cx in minCx..maxCx) {
+                            val bucket = spatialGrid.brazierChunks[cy * spatialGrid.chunkCols + cx]
+                            for (i in bucket.indices) {
+                                val bi = bucket[i]
+                                val b = braziers[bi]
+                                if (!b.lit) continue
+                                val dx = b.x - heroX
+                                val dz = b.z - heroZ
+                                val dSq = dx * dx + dz * dz
+                                if (dSq > scanRadSq) continue
+                                var insertAt = -1
+                                for (k in 0 until budget) {
+                                    if (dSq < desiredTorchDist[k]) {
+                                        insertAt = k
+                                        break
+                                    }
+                                }
+                                if (insertAt >= 0) {
+                                    for (k in budget - 1 downTo insertAt + 1) {
+                                        desiredTorchDist[k] = desiredTorchDist[k - 1]
+                                        desiredTorchIdx[k] = desiredTorchIdx[k - 1]
+                                    }
+                                    desiredTorchDist[insertAt] = dSq
+                                    desiredTorchIdx[insertAt] = bi
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    for (bi in braziers.indices) {
+                        val b = braziers[bi]
+                        if (!b.lit) continue
+                        val dx = b.x - heroX
+                        val dz = b.z - heroZ
+                        val dSq = dx * dx + dz * dz
+                        var insertAt = -1
+                        for (k in 0 until budget) {
+                            if (dSq < desiredTorchDist[k]) {
+                                insertAt = k
+                                break
+                            }
+                        }
+                        if (insertAt >= 0) {
+                            for (k in budget - 1 downTo insertAt + 1) {
+                                desiredTorchDist[k] = desiredTorchDist[k - 1]
+                                desiredTorchIdx[k] = desiredTorchIdx[k - 1]
+                            }
+                            desiredTorchDist[insertAt] = dSq
+                            desiredTorchIdx[insertAt] = bi
+                        }
+                    }
+                }
+            }
+
+            // Smoothly ramp existing slots toward 1 if still desired, else down to 0
+            var anyFading = false
+            for (s in 0 until 7) {
+                val idx = envSlotTorchIdx[s]
+                if (idx < 0 || idx >= braziers.size || !braziers[idx].lit) {
+                    envSlotTorchIdx[s] = -1
+                    envSlotWeight[s] = 0f
+                    continue
+                }
+                var stillWanted = false
                 for (k in 0 until budget) {
-                    if (dSq < desiredTorchDist[k]) {
-                        insertAt = k
+                    if (desiredTorchIdx[k] == idx) {
+                        stillWanted = true
                         break
                     }
                 }
-                if (insertAt >= 0) {
-                    for (k in budget - 1 downTo insertAt + 1) {
-                        desiredTorchDist[k] = desiredTorchDist[k - 1]
-                        desiredTorchIdx[k] = desiredTorchIdx[k - 1]
+                if (stillWanted) {
+                    val nw = (envSlotWeight[s] + fadeRate).coerceAtMost(1f)
+                    envSlotWeight[s] = nw
+                    if (nw < 0.999f) anyFading = true
+                } else {
+                    val nw = (envSlotWeight[s] - fadeRate).coerceAtLeast(0f)
+                    envSlotWeight[s] = nw
+                    if (nw <= 0.001f) {
+                        envSlotTorchIdx[s] = -1
+                    } else {
+                        anyFading = true
                     }
-                    desiredTorchDist[insertAt] = dSq
-                    desiredTorchIdx[insertAt] = bi
                 }
             }
-        }
 
-        // Smoothly ramp existing slots toward 1 if still desired, else down to 0
-        for (s in 0 until 7) {
-            val idx = envSlotTorchIdx[s]
-            if (idx < 0 || idx >= braziers.size || !braziers[idx].lit) {
-                envSlotTorchIdx[s] = -1
-                envSlotWeight[s] = 0f
-                continue
-            }
-            var stillWanted = false
+            // Fill empty slots with newly desired torches
             for (k in 0 until budget) {
-                if (desiredTorchIdx[k] == idx) {
-                    stillWanted = true
-                    break
+                val want = desiredTorchIdx[k]
+                if (want < 0) continue
+                var alreadyAssigned = false
+                for (s in 0 until 7) {
+                    if (envSlotTorchIdx[s] == want) {
+                        alreadyAssigned = true
+                        break
+                    }
+                }
+                if (alreadyAssigned) continue
+                var freeSlot = -1
+                for (s in 0 until 7) {
+                    if (envSlotTorchIdx[s] < 0) {
+                        freeSlot = s
+                        break
+                    }
+                }
+                if (freeSlot >= 0) {
+                    envSlotTorchIdx[freeSlot] = want
+                    val nw = fadeRate.coerceAtMost(1f)
+                    envSlotWeight[freeSlot] = nw
+                    if (nw < 0.999f) anyFading = true
                 }
             }
-            if (stillWanted) {
-                envSlotWeight[s] = (envSlotWeight[s] + fadeRate).coerceAtMost(1f)
-            } else {
-                envSlotWeight[s] = (envSlotWeight[s] - fadeRate).coerceAtLeast(0f)
-                if (envSlotWeight[s] <= 0.001f) envSlotTorchIdx[s] = -1
-            }
-        }
-
-        // Fill empty slots with newly desired torches
-        for (k in 0 until budget) {
-            val want = desiredTorchIdx[k]
-            if (want < 0) continue
-            var alreadyAssigned = false
-            for (s in 0 until 7) {
-                if (envSlotTorchIdx[s] == want) {
-                    alreadyAssigned = true
-                    break
-                }
-            }
-            if (alreadyAssigned) continue
-            var freeSlot = -1
-            for (s in 0 until 7) {
-                if (envSlotTorchIdx[s] < 0) {
-                    freeSlot = s
-                    break
-                }
-            }
-            if (freeSlot >= 0) {
-                envSlotTorchIdx[freeSlot] = want
-                envSlotWeight[freeSlot] = fadeRate.coerceAtMost(1f)
-            }
+            torchSlotsFading = anyFading
         }
 
         // Upload slots 1..7 into uniform arrays

@@ -580,14 +580,16 @@ void main() {
     vec4 texel = texture2D(uTex, vUv);
     if (uAlphaCutoff > 0.001 && texel.a < uAlphaCutoff) discard;
     vec3 albedoSrgb = clamp(texel.rgb * uTint * vColor, 0.0, 1.0);
-    vec3 albedo = pow(max(albedoSrgb, vec3(0.0001)), vec3(2.2));
+    vec3 albedo = albedoSrgb * albedoSrgb;
 
     vec3 geomN = normalize(vNormal);
     if (uCutMode > 0.5 && !gl_FrontFacing) {
         geomN = -geomN;
     }
+    vec3 toCam = uCameraPos - vWorldPos;
+    float camDistSq = dot(toCam, toCam);
     vec3 N = geomN;
-    if (uNormalMapsEnabled > 0.5 && uNormalScale > 0.001) {
+    if (uNormalMapsEnabled > 0.5 && uNormalScale > 0.001 && camDistSq < 400.0) {
         vec3 mapN = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
         mapN.xy *= uNormalScale;
         N = perturbNormal(geomN, vWorldPos, vUv, normalize(mapN));
@@ -619,7 +621,7 @@ void main() {
         albedo *= (1.0 - damp * 0.16);
     }
 
-    vec3 V = normalize(uCameraPos - vWorldPos);
+    vec3 V = toCam * inversesqrt(max(camDistSq, 0.00001));
     float ndv = max(dot(N, V), 0.001);
 
     // Lift metallic F0 floor slightly so dark forged steel keeps authentic metallic glint
@@ -717,7 +719,7 @@ void main() {
 
     // ACES filmic tone mapping & linear -> sRGB
     color = acesFilm(color);
-    color = pow(max(color, vec3(0.0001)), vec3(1.0 / 2.2));
+    color = sqrt(max(color, vec3(0.0)));
 
     // Restrained warm impact flash
     color = mix(color, vec3(0.86, 0.78, 0.70), clamp(uHitFlash * 0.50, 0.0, 0.50));
@@ -912,8 +914,7 @@ class TerrainProgram {
             }
         """
 
-        private const val FRAGMENT_SRC = "#extension GL_OES_standard_derivatives : enable\n" +
-            """
+        private const val FRAGMENT_SRC = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -923,17 +924,10 @@ precision mediump float;
 const float PI = 3.14159265;
 
 uniform sampler2D uMudTex;
-uniform sampler2D uGrassTex;
-uniform sampler2D uLeavesTex;
-uniform sampler2D uMud2Tex;
-uniform sampler2D uMudNorm;
-uniform sampler2D uGrassNorm;
-uniform sampler2D uLeavesNorm;
 uniform sampler2D uShadowMap;
 
 uniform vec3 uAmbient;
 uniform vec3 uFogColor;
-uniform vec3 uCameraPos;
 uniform vec3 uHeroPos;
 uniform vec3 uKeyLightDir;
 uniform vec3 uShadowDir;
@@ -944,7 +938,6 @@ uniform vec3 uLightColor[8];
 uniform float uLightRadius[8];
 uniform int uLightCount;
 uniform float uLightShaderOpt;
-uniform float uNormalMapsEnabled;
 uniform float uFogStart;
 uniform float uFogEnd;
 uniform float uShadowStrength;
@@ -952,54 +945,10 @@ uniform float uShadowTexelSize;
 uniform float uMoonIntensity;
 uniform float uExposure;
 uniform float uMinBrightness;
-uniform float uGroundDetail;
-uniform float uFogGroundDensity;
-uniform float uGroundMistStrength;
-uniform float uHeroClearRadius;
-uniform float uFogDriftSpeed;
-uniform float uTime;
 
 varying vec3 vWorldPos;
-varying vec3 vNormal;
 varying vec2 vUv;
-varying vec4 vWeights;
 varying vec4 vLightSpacePos;
-
-float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-        u.y
-    );
-}
-
-vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 mapN) {
-#ifdef GL_OES_standard_derivatives
-    vec3 dp1 = dFdx(p);
-    vec3 dp2 = dFdy(p);
-    vec2 duv1 = dFdx(uv);
-    vec2 duv2 = dFdy(uv);
-    vec3 dp2perp = cross(dp2, N);
-    vec3 dp1perp = cross(N, dp1);
-    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-    float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 0.0000001));
-    mat3 TBN = mat3(T * invmax, B * invmax, N);
-    vec3 pn = TBN * mapN;
-    return pn / max(length(pn), 0.0001);
-#else
-    return N;
-#endif
-}
 
 float unpackDepth(vec3 rgb) {
     return dot(rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
@@ -1031,62 +980,16 @@ vec3 acesFilm(vec3 x) {
 }
 
 void main() {
-    float nMacro = valueNoise(vWorldPos.xz * 0.42);
-    float nDetail = valueNoise(vWorldPos.xz * 1.45 + vec2(11.3, 27.9));
-    vec4 w = max(vWeights, vec4(0.0));
-    // Organic breakup on grass/leaves/mud edges using world noise
-    w.x *= mix(0.82, 1.18, nDetail);
-    w.y *= mix(0.76, 1.24, nMacro);
-    w.z *= mix(0.72, 1.28, nDetail * 0.6 + nMacro * 0.4);
-    w.w *= mix(0.80, 1.20, nMacro);
-    float wSum = max(w.x + w.y + w.z + w.w, 0.0001);
-    w /= wSum;
+    // Ultra-cheap flat static floor: single repeating texture anchored to origin (0, 0)
+    vec3 albedoSrgb = texture2D(uMudTex, vUv).rgb;
+    vec3 albedo = albedoSrgb * albedoSrgb;
 
-    vec3 cMud = texture2D(uMudTex, vUv).rgb;
-    vec3 cGrass = texture2D(uGrassTex, vUv).rgb;
-    vec3 cLeaves = texture2D(uLeavesTex, vUv).rgb;
-    vec3 cMud2 = texture2D(uMud2Tex, vUv * 0.85 + vec2(0.17, 0.31)).rgb;
-
-    vec3 albedoSrgb = cMud * w.x + cGrass * w.y + cLeaves * w.z + cMud2 * w.w;
-    albedoSrgb *= mix(0.86, 1.10, nMacro);
-    vec3 albedo = pow(max(albedoSrgb, vec3(0.0001)), vec3(2.2));
-
-    vec3 nMud = texture2D(uMudNorm, vUv).xyz * 2.0 - 1.0;
-    vec3 nGrass = texture2D(uGrassNorm, vUv).xyz * 2.0 - 1.0;
-    vec3 nLeaves = texture2D(uLeavesNorm, vUv).xyz * 2.0 - 1.0;
-    // Wet mud puddles dampen fine normal bumps for a slick surface
-    vec3 nMud2 = vec3(nMud.xy * 0.28, 1.0);
-    vec3 mapN = normalize(nMud * w.x + nGrass * w.y + nLeaves * w.z + nMud2 * w.w);
-
-    if (uGroundDetail > 0.5) {
-        // Micro-normal layer tiled at 0.5m (vUv tiles at 4m -> * 8.0) + noise variation + stronger normal contrast
-        vec2 microUv = vUv * 8.0;
-        vec3 nMicro = texture2D(uMudNorm, microUv).xyz * 2.0 - 1.0;
-        float nFine = valueNoise(vWorldPos.xz * 3.8 + vec2(5.1, 19.7));
-        float wetDamp = clamp(1.0 - w.w * 0.72, 0.25, 1.0);
-        albedo *= mix(0.84, 1.16, nFine);
-        mapN.xy = (mapN.xy * 1.38 + nMicro.xy * 0.48) * wetDamp;
-        mapN = normalize(vec3(mapN.xy, max(mapN.z, 0.25)));
-    }
-
-    vec3 geomN = normalize(vNormal);
-    vec3 N = (uNormalMapsEnabled > 0.5) ? perturbNormal(geomN, vWorldPos, vUv, mapN) : geomN;
-
-    float roughness = clamp(0.72 * w.x + 0.88 * w.y + 0.78 * w.z + 0.22 * w.w, 0.14, 0.94);
-    vec3 V = normalize(uCameraPos - vWorldPos);
-    float ndv = max(dot(N, V), 0.001);
-
-    vec3 ambLin = uAmbient;
     vec3 keyL = normalize(uKeyLightDir);
     vec3 shadowL = normalize(uShadowDir);
-    float ndlKey = max(dot(N, keyL), 0.0);
-    float shadow = sampleShadow(max(dot(geomN, shadowL), 0.0));
+    float ndlKey = max(keyL.y, 0.0);
+    float shadow = sampleShadow(max(shadowL.y, 0.0));
     float moonShadow = mix(1.0, shadow, clamp(1.0 - uShadowCasterWeight, 0.0, 1.0));
-    vec3 keyRadiance = vec3(0.60, 0.70, 0.92) * uMoonIntensity * moonShadow;
-    vec3 Lo = (albedo / PI) * keyRadiance * ndlKey;
-
-    float shininess = mix(52.0, 6.0, roughness);
-    float specBoost = (1.0 - roughness) * 0.42;
+    vec3 Lo = (albedo / PI) * (vec3(0.60, 0.70, 0.92) * uMoonIntensity * moonShadow * ndlKey);
 
     for (int i = 0; i < 8; i++) {
         if (uLightShaderOpt > 0.5 && i >= uLightCount) break;
@@ -1096,42 +999,25 @@ void main() {
             float distSq = dot(toL, toL);
             if (distSq < rad * rad) {
                 float dist = sqrt(distSq);
-                vec3 L = toL / max(dist, 0.001);
+                float invDist = 1.0 / max(dist, 0.001);
+                float ndl = max(toL.y * invDist, 0.0);
                 float normD = dist / rad;
                 float s = clamp(1.0 - normD, 0.0, 1.0);
                 float att = (s * s * (3.0 - 2.0 * s)) / (1.0 + normD * normD * 1.45);
                 float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
                 float ptShadow = mix(1.0, shadow, casterAmt);
-                vec3 lColLin = uLightColor[i] * 4.2 * att * ptShadow;
-                float ndl = max(dot(N, L), 0.0);
-                vec3 H = normalize(V + L);
-                float spec = pow(max(dot(N, H), 0.0), shininess) * specBoost;
-                Lo += (albedo / PI * ndl + vec3(spec) * ndl) * lColLin;
+                Lo += (albedo / PI) * (uLightColor[i] * 4.2 * att * ptShadow * ndl);
             }
         }
     }
 
-    float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 hemiTint = mix(vec3(0.76, 0.66, 0.60), vec3(0.86, 0.94, 1.12), hemi);
-    vec3 color = albedo * ambLin * hemiTint * (0.90 + 0.10 * shadow) + Lo;
+    vec3 color = albedo * uAmbient * vec3(0.86, 0.94, 1.12) * (0.90 + 0.10 * shadow) + Lo;
     color = max(color, albedo * uMinBrightness);
     color *= uExposure;
     color = acesFilm(color);
-    color = pow(max(color, vec3(0.0001)), vec3(1.0 / 2.2));
+    color = sqrt(max(color, vec3(0.0)));
 
     float heroDist = length(vWorldPos.xz - uHeroPos.xz);
-    float heroClear = (uHeroClearRadius > 0.01) ? smoothstep(uHeroClearRadius * 0.22, uHeroClearRadius, heroDist) : 1.0;
-
-    // Dense drifting cold blue-grey ground mist seam (v1.2.3: strength 0.9, clamp 0.6, clears around hero)
-    if (uFogGroundDensity > 0.001 && uGroundMistStrength > 0.001) {
-        float t = uTime * uFogDriftSpeed;
-        vec2 fUv = vWorldPos.xz * 0.13 + vec2(t * 0.032, -t * 0.021);
-        float fn1 = valueNoise(fUv);
-        float fn2 = valueNoise(fUv * 2.1 - vec2(t * 0.024, t * 0.017));
-        float gMist = clamp((fn1 * 0.62 + fn2 * 0.38) * uFogGroundDensity * uGroundMistStrength * heroClear, 0.0, 0.60);
-        color = mix(color, vec3(0.55, 0.62, 0.72), gMist);
-    }
-
     float fogFactor = clamp((heroDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
     fogFactor = fogFactor * fogFactor * (3.0 - 2.0 * fogFactor);
     color = mix(color, uFogColor, fogFactor);
@@ -1229,21 +1115,15 @@ class GroundFogProgram {
             }
 
             void main() {
-                float t = uTime * uDriftSpeed;
-                vec2 p1 = vWorldPos.xz * 0.12 + vec2(t * 0.038, -t * 0.025);
-                vec2 p2 = vWorldPos.xz * 0.27 - vec2(t * 0.022, t * 0.019);
-                float n;
-                if (uUseNoiseTex > 0.5) {
-                    n = texture2D(uNoiseTex, p1 * 0.22).r * 0.62 + texture2D(uNoiseTex, p2 * 0.22).r * 0.38;
-                } else {
-                    n = valueNoise(p1) * 0.62 + valueNoise(p2) * 0.38;
-                }
+                // Static world-anchored ground fog using precomputed noise texture (no discard / no time drift)
+                vec2 p1 = vWorldPos.xz * 0.0264;
+                vec2 p2 = vWorldPos.xz * 0.0594 + vec2(0.0814, -0.1166);
+                float n = texture2D(uNoiseTex, p1).r * 0.62 + texture2D(uNoiseTex, p2).r * 0.38;
                 float wispy = smoothstep(0.12, 0.70, n);
                 float dist = length(vWorldPos.xz - uHeroPos.xz);
                 float heroClear = (uHeroClearRadius > 0.01) ? smoothstep(uHeroClearRadius * 0.22, uHeroClearRadius, dist) : 1.0;
                 float farFade = 1.0 - smoothstep(uFogStart * 0.85, uFogEnd * 0.95, dist);
                 float alpha = clamp(wispy * uDensity * farFade * heroClear, 0.0, 0.75);
-                if (alpha < 0.008) discard;
                 gl_FragColor = vec4(uFogTint, alpha);
             }
         """

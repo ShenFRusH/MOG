@@ -120,7 +120,8 @@ class DungeonSimulation(
 
     private var rng = Random(System.currentTimeMillis())
     private var nextId = 1000
-    private var runEnded = false
+    var runEnded = false
+        private set
 
     var origin: HeroOrigin = HeroOrigin.MAN_AT_ARMS
         private set

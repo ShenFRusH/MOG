@@ -220,8 +220,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     fun openUpdateDialog() {
         _updateDialogOpen.value = true
         val current = _updateState.value
-        if (current is UpdateUiState.Idle && _updateRepoSlug.value.isNotBlank()) {
-            checkForUpdates(_updateRepoSlug.value)
+        val repo = _updateRepoSlug.value
+        if (repo.isNotBlank() && (current is UpdateUiState.Idle || current is UpdateUiState.Error)) {
+            checkForUpdates(repo)
         }
     }
 
@@ -246,6 +247,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         if (slug.isBlank()) return
         silentCheckStarted = true
         viewModelScope.launch {
+            AppUpdateManager.cleanupUpdateCache(getApplication())
             val result = AppUpdateManager.checkLatestRelease(slug, BuildConfig.VERSION_NAME)
             if (result is UpdateCheckResult.UpdateAvailable) {
                 _availableUpdateVersion.value = result.release.effectiveVersion
@@ -275,13 +277,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
                     _updateState.value = UpdateUiState.UpToDate(result.currentVersion)
                 }
                 is UpdateCheckResult.Error -> {
-                    _updateState.value = UpdateUiState.Error(result.kind)
+                    _updateState.value = UpdateUiState.Error(result.kind, detail = result.detail)
                 }
             }
         }
     }
 
-    fun startUpdateDownload(release: GitHubRelease) {
+    fun startUpdateDownload(release: GitHubRelease, launcherContext: Context = getApplication()) {
         updateJob?.cancel()
         _updateState.value = UpdateUiState.Downloading(release, 0L, release.apkSizeBytes)
         updateJob = viewModelScope.launch {
@@ -292,7 +294,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
             result.onSuccess { file ->
                 if (AppUpdateManager.canInstallPackages(app)) {
                     _updateState.value = UpdateUiState.ReadyToInstall(release, file.absolutePath)
-                    launchInstaller(file, release)
+                    launchInstaller(file, release, launcherContext)
                 } else {
                     _updateState.value = UpdateUiState.NeedsInstallPermission(release, file.absolutePath)
                 }
@@ -303,7 +305,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
                     is com.example.update.InsufficientSpaceException -> UpdateErrorKind.InsufficientSpace
                     else -> UpdateErrorKind.Download
                 }
-                _updateState.value = UpdateUiState.Error(kind, release)
+                val detail = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
+                _updateState.value = UpdateUiState.Error(kind, release, detail)
             }
         }
     }
@@ -317,25 +320,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         }
     }
 
-    fun onReturnedFromInstallPermission() {
+    fun onReturnedFromInstallPermission(launcherContext: Context = getApplication()) {
         val current = _updateState.value as? UpdateUiState.NeedsInstallPermission ?: return
         val app = getApplication<Application>()
         if (AppUpdateManager.canInstallPackages(app)) {
             val file = File(current.apkPath)
             if (file.exists()) {
                 _updateState.value = UpdateUiState.ReadyToInstall(current.release, current.apkPath)
-                launchInstaller(file, current.release)
+                launchInstaller(file, current.release, launcherContext)
             } else {
                 _updateState.value = UpdateUiState.UpdateAvailable(current.release)
             }
         }
     }
 
-    fun launchPendingInstall() {
+    fun launchPendingInstall(launcherContext: Context = getApplication()) {
         val current = _updateState.value
         val (release, path) = when (current) {
             is UpdateUiState.ReadyToInstall -> current.release to current.apkPath
             is UpdateUiState.NeedsInstallPermission -> current.release to current.apkPath
+            is UpdateUiState.Error -> if (current.kind == UpdateErrorKind.Installer && current.lastRelease != null) {
+                val fallbackApk = File(File(getApplication<Application>().cacheDir, "updates"), "ironvow-update.apk")
+                if (!fallbackApk.exists()) {
+                    _updateState.value = UpdateUiState.UpdateAvailable(current.lastRelease)
+                    return
+                }
+                current.lastRelease to fallbackApk.absolutePath
+            } else {
+                return
+            }
             else -> return
         }
         val app = getApplication<Application>()
@@ -348,15 +361,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
             _updateState.value = UpdateUiState.NeedsInstallPermission(release, path)
             return
         }
-        launchInstaller(file, release)
+        launchInstaller(file, release, launcherContext)
     }
 
-    private fun launchInstaller(apkFile: File, release: GitHubRelease) {
-        val app = getApplication<Application>()
-        try {
-            app.startActivity(AppUpdateManager.buildInstallApkIntent(app, apkFile))
-        } catch (_: Exception) {
-            _updateState.value = UpdateUiState.Error(UpdateErrorKind.Installer, release)
+    private fun launchInstaller(apkFile: File, release: GitHubRelease, launcherContext: Context) {
+        val launchRes = AppUpdateManager.launchApkInstaller(launcherContext, apkFile)
+        if (launchRes.isFailure) {
+            val err = launchRes.exceptionOrNull()
+            val detail = err?.message?.takeIf { it.isNotBlank() } ?: err?.javaClass?.simpleName
+            _updateState.value = UpdateUiState.Error(UpdateErrorKind.Installer, release, detail)
         }
     }
 

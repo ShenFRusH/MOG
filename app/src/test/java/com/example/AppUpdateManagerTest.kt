@@ -265,4 +265,51 @@ class AppUpdateManagerTest {
         assertNull(AppUpdateManager.extractExpectedCertSha256("Без подписи"))
         assertNull(AppUpdateManager.extractExpectedCertSha256("SHA-256: 12:34"))
     }
+
+    @Test
+    fun parseAtomXmlAndHtmlAssetsAndAllowedHostsWorkReliably() {
+        val atomXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/ShenFRusH/MOG/releases/tag/v1.2.6"/>
+                <title>Сборка 1.2.6 (cemetery)</title>
+                <content type="html">&lt;p&gt;Автосборка #14. Подпись SHA-256: 1D:BA:83:FD:6C:89:9B:B9:46:2F:D5:AF:E4:94:4E:4C:52:87:0E:C5:B7:66:9E:86:41:58:68:43:92:F7:EF:00.&lt;/p&gt;</content>
+              </entry>
+              <entry>
+                <link rel="alternate" type="text/html" href="https://github.com/ShenFRusH/MOG/releases/tag/v1.2.8"/>
+                <title>Сборка 1.2.8 (cemetery)</title>
+                <content type="html">&lt;p&gt;Автосборка #16. Подпись SHA-256: D4:BB:8C:D0:D9:63:F5:1C:D6:F7:B8:A7:3F:13:15:C2:28:F4:A8:7D:54:91:29:4D:DB:15:05:55:89:FA:A5:35.&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val parsedAtom = AppUpdateManager.parseLatestReleaseFromAtomXml(atomXml, "ShenFRusH/MOG")
+        assertNotNull(parsedAtom)
+        assertEquals("v1.2.8", parsedAtom!!.tagName)
+        assertEquals("1.2.8", parsedAtom.effectiveVersion)
+        assertEquals(
+            "D4BB8CD0D963F51CD6F7B8A73F1315C228F4A87D5491294DDB15055589FAA535",
+            AppUpdateManager.extractExpectedCertSha256(parsedAtom.notes)
+        )
+
+        val html = """
+            <div class="Box">
+              <a href="/ShenFRusH/MOG/releases/download/v1.2.8/IronVow-v1.2.8.apk" rel="nofollow">
+                <span>IronVow-v1.2.8.apk</span>
+              </a>
+            </div>
+        """.trimIndent()
+        val asset = AppUpdateManager.parseApkAssetFromHtml(html)
+        assertNotNull(asset)
+        assertEquals("IronVow-v1.2.8.apk", asset!!.first)
+        assertEquals("https://github.com/ShenFRusH/MOG/releases/download/v1.2.8/IronVow-v1.2.8.apk", asset.second)
+
+        assertTrue(AppUpdateManager.isAllowedDownloadHost("github.com"))
+        assertTrue(AppUpdateManager.isAllowedDownloadHost("release-assets.githubusercontent.com"))
+        assertTrue(AppUpdateManager.isAllowedDownloadHost("objects.githubusercontent.com"))
+        assertTrue(AppUpdateManager.isAllowedDownloadHost("github-production-release-asset-2e65be.s3.amazonaws.com"))
+        assertTrue(AppUpdateManager.isAllowedDownloadHost("mycdn.blob.core.windows.net"))
+        assertEquals(false, AppUpdateManager.isAllowedDownloadHost("evil.example.com"))
+        assertEquals(false, AppUpdateManager.isAllowedDownloadHost(""))
+    }
 }

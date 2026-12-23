@@ -32,6 +32,56 @@ export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'static-fog-collision-soft-cutout',
+    version: '1.2.12',
+    scope: 'cemetery',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Коллизия приземного тумана и мягкая вырезка вокруг статических объектов',
+    summary:
+      'При загрузке 1-й локации единожды просчитывается маска коллизий тумана 512×512 (256 КБ VRAM) вокруг зданий, надгробий, валунов, деревьев, пней, поваленных стволов, колонн и оград с плавным smoothstep-смягчением контура и нулевой нагрузкой на CPU в кадре.',
+    details: [
+      'StaticFogMaskBuilder.kt: однократный расчёт signed-distance полей (включая точные subBoxes надгробий и повёрнутые OBB) при генерации мешей локации. Разрушаемые объекты (деревянные заборы, двери, ящики) не вырезаются, чтобы после поломки не оставались дыры в тумане.',
+      'GlTextureHelper.uploadLuminanceMask & CemeteryMeshSet: маска загружается как одноканальная текстура GL_LUMINANCE (GL_LINEAR, GL_CLAMP_TO_EDGE) и освобождается в dispose().',
+      'GroundFogProgram (Shaders.kt) & IsometricGLRenderer.kt: фрагментный шейдер тумана читает запечённую маску по мировым координатам и смягчает границу с лёгким органичным размытием шумом без лишних расчётов в кадре.',
+    ],
+    files: [
+      'StaticFogMaskBuilder.kt',
+      'PbrMapGenerator.kt',
+      'MeshBuilder.kt',
+      'Shaders.kt',
+      'IsometricGLRenderer.kt',
+      'StaticFogMaskBuilderTest.kt',
+    ],
+  },
+  {
+    id: 'updater-rewrite-and-persistent-key',
+    version: '1.2.12',
+    scope: 'updater',
+    category: 'fixes',
+    categoryLabel: 'Исправления',
+    title: 'Переписана с нуля система обновлений через меню и закреплён ключ подписи',
+    summary:
+      'Добавлен постоянный debug.keystore.base64 (отключено его игнорирование в .gitignore), резервный веб-канал проверки релизов без лимитов GitHub API, расширен белый список CDN, добавлена проверка ZIP-заголовка/пакета и кнопка обновления в главном меню и настройках.',
+    details: [
+      'Ключ подписи: сгенерирован постоянный PKCS12-ключ в debug.keystore.base64 и разрешён в .gitignore (!debug.keystore.base64), чтобы все сборки CI имели единый SHA-256.',
+      'AppUpdateManager.kt: при лимите или сбое api.github.com проверка автоматически переключается на releases.atom + expanded_assets HTML; при скачивании выставляется Accept-Encoding: identity, расширены домены GitHub CDN/S3/Azure, проверяются заголовок PK\\x03\\x04 и applicationId.',
+      'Меню, настройки и MIUI: кнопка «Обновление» всегда доступна в MainMenuScreen и SettingsScreen; UpdateDialog отслеживает ON_RESUME для автоматического продолжения после выдачи прав и показывает детальную причину любой ошибки.',
+    ],
+    files: [
+      'debug.keystore.base64',
+      '.gitignore',
+      'AppUpdateManager.kt',
+      'GameViewModel.kt',
+      'UpdateDialog.kt',
+      'MainMenuScreen.kt',
+      'SettingsScreen.kt',
+      'MainActivity.kt',
+      'strings.xml',
+      'AppUpdateManagerTest.kt',
+    ],
+  },
+  {
     id: 'debug-preset-lighting-fog-sync',
     version: '1.2.12',
     scope: 'graphics',

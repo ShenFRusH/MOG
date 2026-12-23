@@ -144,17 +144,21 @@ fun MainMenuScreen(
                     tag = "menu_settings_button"
                 )
 
-                if (availableUpdateVersion != null) {
-                    Spacer(Modifier.height(10.dp))
-                    IronSecondaryButton(
-                        text = stringResource(R.string.camp_update_available_badge, availableUpdateVersion),
-                        onClick = onOpenUpdate,
-                        icon = Icons.Filled.Download,
-                        borderColor = BrassBright,
-                        modifier = Modifier.fillMaxWidth(),
-                        tag = "menu_update_button"
-                    )
+                Spacer(Modifier.height(10.dp))
+
+                val updateText = if (availableUpdateVersion != null) {
+                    stringResource(R.string.camp_update_available_badge, availableUpdateVersion)
+                } else {
+                    stringResource(R.string.menu_update_button)
                 }
+                IronSecondaryButton(
+                    text = updateText,
+                    onClick = onOpenUpdate,
+                    icon = Icons.Filled.Download,
+                    borderColor = if (availableUpdateVersion != null) BrassBright else AntiqueBrass.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth(),
+                    tag = "menu_update_button"
+                )
 
                 Spacer(Modifier.height(28.dp))
 

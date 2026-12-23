@@ -16,7 +16,7 @@
 local.properties
 .env
 debug.keystore
-debug.keystore.base64
+!debug.keystore.base64
 *.apk
 *.aab
 *.jks

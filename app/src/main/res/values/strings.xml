@@ -164,12 +164,17 @@
 
     <!-- In-App GitHub Updater -->
     <string name="camp_update_button">Обновить</string>
+    <string name="menu_update_button">Обновление</string>
     <string name="camp_update_available_badge">Доступна v%1$s</string>
+    <string name="settings_update_section">Обновление игры</string>
+    <string name="settings_update_version">Установленная версия: v%1$s</string>
+    <string name="settings_update_button">Проверить обновления</string>
+    <string name="settings_update_available">Доступна v%1$s — установить</string>
     <string name="update_title">Обновление игры</string>
     <string name="update_current_version">Текущая версия: %1$s</string>
     <string name="update_repo_label">Репозиторий GitHub (владелец/репозиторий)</string>
     <string name="update_repo_placeholder">ShenFRusH/MOG</string>
-    <string name="update_repo_hint">APK из раздела Releases (включая пререлизы) должен быть подписан тем же ключом, чтобы сохранения не пропали.</string>
+    <string name="update_repo_hint">Релизы проверяются через GitHub (с резервным веб-каналом). Для установки поверх текущей версии подпись APK должна совпадать.</string>
     <string name="update_check_button">Проверить</string>
     <string name="update_checking">Проверка обновлений на GitHub…</string>
     <string name="update_up_to_date">Установлена последняя версия (%1$s).</string>
@@ -192,10 +197,11 @@
     <string name="update_err_no_releases">В репозитории пока нет опубликованных сборок (релизов или пререлизов).</string>
     <string name="update_err_no_apk">В последней сборке нет прикреплённого APK-файла.</string>
     <string name="update_err_network">Не удалось связаться с GitHub. Проверьте интернет.</string>
-    <string name="update_err_download">Не удалось скачать APK. Попробуйте ещё раз.</string>
-    <string name="update_err_signature_mismatch">Подпись нового APK не совпадает с установленной версией — Android не обновит игру поверх без потери данных. Убедитесь, что в GitHub Actions задан секрет DEBUG_KEYSTORE_BASE64, либо откройте релиз и переустановите APK вручную.</string>
+    <string name="update_err_download">Не удалось скачать APK. Попробуйте ещё раз или скачайте через браузер.</string>
+    <string name="update_err_signature_mismatch">Подпись нового APK отличается от установленной версии (прежние сборки были подписаны временными ключами). Нажмите «Открыть релиз», скачайте APK и переустановите игру один раз с удалением старой — дальше все обновления из меню будут ставиться автоматически.</string>
     <string name="update_err_insufficient_space">Недостаточно свободного места для загрузки обновления.</string>
     <string name="update_open_release_button">Открыть релиз</string>
+    <string name="update_open_browser_button">В браузере</string>
     <string name="update_err_rate_limit">Превышен лимит запросов GitHub. Попробуйте позже.</string>
     <string name="update_err_installer">Не удалось открыть системный установщик Android.</string>
     <string name="update_no_notes">Описание изменений не указано.</string>

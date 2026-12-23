@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -33,8 +34,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +47,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.AntiqueBrass
@@ -67,19 +73,37 @@ fun UpdateDialog(
     repoSlug: String,
     state: UpdateUiState,
     onCheck: (String) -> Unit,
-    onDownload: (GitHubRelease) -> Unit,
+    onDownload: (GitHubRelease, Context) -> Unit,
     onCancelDownload: () -> Unit,
-    onReturnedFromPermission: () -> Unit,
-    onInstallNow: () -> Unit,
+    onReturnedFromPermission: (Context) -> Unit,
+    onInstallNow: (Context) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var repoInput by rememberSaveable(repoSlug) { mutableStateOf(repoSlug) }
+    val latestState by rememberUpdatedState(state)
+    val latestReturned by rememberUpdatedState(onReturnedFromPermission)
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        onReturnedFromPermission()
+        latestReturned(context)
+    }
+
+    // On MIUI / HyperOS / Samsung OneUI the Settings permission screen may resume the host
+    // Activity slightly before the launcher callback or without returning a result payload.
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                latestState is UpdateUiState.NeedsInstallPermission &&
+                AppUpdateManager.canInstallPackages(context)
+            ) {
+                latestReturned(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     AlertDialog(
@@ -269,21 +293,41 @@ fun UpdateDialog(
                             UpdateErrorKind.InsufficientSpace -> R.string.update_err_insufficient_space
                             UpdateErrorKind.Installer -> R.string.update_err_installer
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Surface(
+                            color = CharcoalIron.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, CrimsonBright.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.ErrorOutline,
-                                contentDescription = null,
-                                tint = CrimsonBright,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = stringResource(msgRes),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CrimsonBright
-                            )
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = CrimsonBright,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(msgRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CrimsonBright
+                                    )
+                                }
+                                val detail = state.detail?.trim()?.takeIf { it.isNotEmpty() }
+                                if (detail != null) {
+                                    Text(
+                                        text = detail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AshLinen.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -294,7 +338,7 @@ fun UpdateDialog(
                 is UpdateUiState.UpdateAvailable -> {
                     IronPrimaryButton(
                         text = stringResource(R.string.update_download_button),
-                        onClick = { onDownload(state.release) },
+                        onClick = { onDownload(state.release, context) },
                         icon = Icons.Filled.Download,
                         tag = "update_download_button"
                     )
@@ -303,7 +347,11 @@ fun UpdateDialog(
                     IronPrimaryButton(
                         text = stringResource(R.string.update_open_settings_button),
                         onClick = {
-                            permissionLauncher.launch(AppUpdateManager.buildInstallPermissionIntent(context))
+                            try {
+                                permissionLauncher.launch(AppUpdateManager.buildInstallPermissionIntent(context))
+                            } catch (_: Exception) {
+                                onReturnedFromPermission(context)
+                            }
                         },
                         icon = Icons.Filled.Security,
                         tag = "update_open_settings_button"
@@ -312,7 +360,7 @@ fun UpdateDialog(
                 is UpdateUiState.ReadyToInstall -> {
                     IronPrimaryButton(
                         text = stringResource(R.string.update_install_button),
-                        onClick = onInstallNow,
+                        onClick = { onInstallNow(context) },
                         icon = Icons.Filled.InstallMobile,
                         tag = "update_install_button"
                     )
@@ -350,14 +398,14 @@ fun UpdateDialog(
                     ) {
                         IronPrimaryButton(
                             text = stringResource(R.string.update_retry_button),
-                            onClick = { onDownload(lastRelease) },
+                            onClick = { onDownload(lastRelease, context) },
                             icon = Icons.Filled.Refresh,
                             tag = "update_retry_button"
                         )
                     } else if (state.kind == UpdateErrorKind.Installer && lastRelease != null) {
                         IronPrimaryButton(
                             text = stringResource(R.string.update_install_button),
-                            onClick = onInstallNow,
+                            onClick = { onInstallNow(context) },
                             icon = Icons.Filled.InstallMobile,
                             tag = "update_install_button"
                         )
@@ -391,18 +439,45 @@ fun UpdateDialog(
                     Text(stringResource(R.string.update_cancel_button), color = CrimsonBright)
                 }
             } else {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("update_close_button")
-                ) {
-                    val labelRes = if (state is UpdateUiState.UpdateAvailable) {
-                        R.string.update_later_button
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val errorRelease = (state as? UpdateUiState.Error)?.lastRelease
+                    val openBrowserIntent = if (state is UpdateUiState.Error &&
+                        errorRelease != null &&
+                        state.kind != UpdateErrorKind.SignatureMismatch
+                    ) {
+                        AppUpdateManager.buildOpenReleaseIntent(errorRelease)
                     } else {
-                        R.string.update_close_button
+                        null
                     }
-                    Text(stringResource(labelRes), color = AshLinen)
+                    if (openBrowserIntent != null) {
+                        TextButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(openBrowserIntent)
+                                } catch (_: Exception) {
+                                    // Ignore if no browser is available
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("update_open_browser_button")
+                        ) {
+                            Text(stringResource(R.string.update_open_browser_button), color = BrassBright)
+                        }
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("update_close_button")
+                    ) {
+                        val labelRes = if (state is UpdateUiState.UpdateAvailable) {
+                            R.string.update_later_button
+                        } else {
+                            R.string.update_close_button
+                        }
+                        Text(stringResource(labelRes), color = AshLinen)
+                    }
                 }
             }
         }
@@ -450,9 +525,14 @@ private fun ReleaseNotesCard(release: GitHubRelease) {
                     }
                 }
             }
-            if (release.apkSizeBytes > 0L) {
+            if (!release.apkName.isNullOrBlank()) {
+                val sizeSuffix = if (release.apkSizeBytes > 0L) {
+                    " · ${AppUpdateManager.formatBytes(release.apkSizeBytes)}"
+                } else {
+                    ""
+                }
                 Text(
-                    text = "${release.apkName ?: "APK"} · ${AppUpdateManager.formatBytes(release.apkSizeBytes)}",
+                    text = "${release.apkName}$sizeSuffix",
                     style = MaterialTheme.typography.labelSmall,
                     color = AntiqueBrass
                 )

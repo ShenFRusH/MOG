@@ -189,7 +189,12 @@ class CemeteryMeshSet(
     val storeWallEast: GlMesh,
     val storeFloorMesh: GlMesh,
     val storeRoofMesh: GlMesh,
-    val stepsMesh: GlMesh
+    val stepsMesh: GlMesh,
+    var fogMaskTexId: Int = 0,
+    val fogMaskOriginX: Float = 0f,
+    val fogMaskOriginZ: Float = 0f,
+    val fogMaskInvSizeX: Float = 1f,
+    val fogMaskInvSizeZ: Float = 1f
 ) {
     fun dispose() {
         terrainMesh.dispose()
@@ -210,6 +215,10 @@ class CemeteryMeshSet(
         storeFloorMesh.dispose()
         storeRoofMesh.dispose()
         stepsMesh.dispose()
+        if (fogMaskTexId != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(fogMaskTexId), 0)
+            fogMaskTexId = 0
+        }
     }
 }
 
@@ -414,6 +423,13 @@ object MeshBuilder {
         val storeRoof = VertexAcc(1024)
         buildStorehouseGeometry(level1.storehouse, sN, sS, sW, sE, sFloor, storeRoof)
 
+        val bakedFogMask = StaticFogMaskBuilder.bake(level1, floor)
+        val fogMaskTexId = GlTextureHelper.uploadLuminanceMask(
+            bakedFogMask.texels,
+            bakedFogMask.width,
+            bakedFogMask.height
+        )
+
         return CemeteryMeshSet(
             terrainMesh = TerrainGlMesh(terrain.toArray()),
             terrainChunks = terrainChunks,
@@ -433,7 +449,12 @@ object MeshBuilder {
             storeWallEast = GlMesh(sE.toArray()),
             storeFloorMesh = GlMesh(sFloor.toArray()),
             storeRoofMesh = GlMesh(storeRoof.toArray()),
-            stepsMesh = GlMesh(steps.toArray())
+            stepsMesh = GlMesh(steps.toArray()),
+            fogMaskTexId = fogMaskTexId,
+            fogMaskOriginX = bakedFogMask.originX,
+            fogMaskOriginZ = bakedFogMask.originZ,
+            fogMaskInvSizeX = 1f / bakedFogMask.spanX,
+            fogMaskInvSizeZ = 1f / bakedFogMask.spanZ
         )
     }
 

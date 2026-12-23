@@ -136,7 +136,9 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 debugLevel1Enabled = BuildConfig.DEBUG && debugLevel1Enabled,
                 onToggleDebugLevel1 = viewModel::setDebugLevel1Enabled,
                 qualityMode = qualityMode,
-                onUpdateQualityMode = viewModel::updateQualityMode
+                onUpdateQualityMode = viewModel::updateQualityMode,
+                availableUpdateVersion = availableUpdateVersion,
+                onOpenUpdate = viewModel::openUpdateDialog
             )
             ScreenRoute.GAME -> {
                 val hud by viewModel.hud.collectAsStateWithLifecycle()
@@ -210,10 +212,10 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 repoSlug = updateRepoSlug,
                 state = updateState,
                 onCheck = viewModel::saveAndCheckUpdates,
-                onDownload = viewModel::startUpdateDownload,
+                onDownload = { release, ctx -> viewModel.startUpdateDownload(release, ctx) },
                 onCancelDownload = viewModel::cancelUpdateDownload,
-                onReturnedFromPermission = viewModel::onReturnedFromInstallPermission,
-                onInstallNow = viewModel::launchPendingInstall,
+                onReturnedFromPermission = { ctx -> viewModel.onReturnedFromInstallPermission(ctx) },
+                onInstallNow = { ctx -> viewModel.launchPendingInstall(ctx) },
                 onDismiss = viewModel::closeUpdateDialog
             )
         }

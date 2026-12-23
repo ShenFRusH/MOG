@@ -1365,6 +1365,17 @@ class IsometricGLRenderer(
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.groundNoiseTex)
                 GLES20.glUniform1i(groundFogProgram.uNoiseTex, 0)
                 GLES20.glUniform1f(groundFogProgram.uUseNoiseTex, 1f)
+                if (cm.fogMaskTexId != 0) {
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cm.fogMaskTexId)
+                    GLES20.glUniform1i(groundFogProgram.uStaticMaskTex, 1)
+                    GLES20.glUniform2f(groundFogProgram.uMaskOrigin, cm.fogMaskOriginX, cm.fogMaskOriginZ)
+                    GLES20.glUniform2f(groundFogProgram.uMaskInvSize, cm.fogMaskInvSizeX, cm.fogMaskInvSizeZ)
+                    GLES20.glUniform1f(groundFogProgram.uUseStaticMask, 1f)
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                } else {
+                    GLES20.glUniform1f(groundFogProgram.uUseStaticMask, 0f)
+                }
 
                 val fh = dbg.fogGroundHeight
                 val layerCount = 1

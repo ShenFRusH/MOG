@@ -39,6 +39,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppSettingsEntity
 import com.example.ui.components.GothicPanel
@@ -63,7 +66,9 @@ fun SettingsScreen(
     debugLevel1Enabled: Boolean = false,
     onToggleDebugLevel1: (Boolean) -> Unit = {},
     qualityMode: QualityMode = QualityMode.MAX,
-    onUpdateQualityMode: (QualityMode) -> Unit = {}
+    onUpdateQualityMode: (QualityMode) -> Unit = {},
+    availableUpdateVersion: String? = null,
+    onOpenUpdate: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     var confirmReset by remember { mutableStateOf(false) }
@@ -279,6 +284,34 @@ fun SettingsScreen(
                             text = stringResource(R.string.settings_debug_level1_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = AshLinen
+                        )
+                    }
+
+                    GothicPanel(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(R.string.settings_update_section),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = AntiqueBrass
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.settings_update_version, BuildConfig.VERSION_NAME),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AshLinen
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        val updateBtnLabel = if (availableUpdateVersion != null) {
+                            stringResource(R.string.settings_update_available, availableUpdateVersion)
+                        } else {
+                            stringResource(R.string.settings_update_button)
+                        }
+                        IronSecondaryButton(
+                            text = updateBtnLabel,
+                            onClick = onOpenUpdate,
+                            icon = Icons.Filled.Download,
+                            borderColor = if (availableUpdateVersion != null) BrassBright else AntiqueBrass.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth(),
+                            tag = "settings_update_button"
                         )
                     }
                 }

@@ -1046,6 +1046,10 @@ class GroundFogProgram {
     val uFogTint: Int
     val uNoiseTex: Int
     val uUseNoiseTex: Int
+    val uStaticMaskTex: Int
+    val uMaskOrigin: Int
+    val uMaskInvSize: Int
+    val uUseStaticMask: Int
 
     init {
         val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
@@ -1064,6 +1068,10 @@ class GroundFogProgram {
         uFogTint = GLES20.glGetUniformLocation(programId, "uFogTint")
         uNoiseTex = GLES20.glGetUniformLocation(programId, "uNoiseTex")
         uUseNoiseTex = GLES20.glGetUniformLocation(programId, "uUseNoiseTex")
+        uStaticMaskTex = GLES20.glGetUniformLocation(programId, "uStaticMaskTex")
+        uMaskOrigin = GLES20.glGetUniformLocation(programId, "uMaskOrigin")
+        uMaskInvSize = GLES20.glGetUniformLocation(programId, "uMaskInvSize")
+        uUseStaticMask = GLES20.glGetUniformLocation(programId, "uUseStaticMask")
     }
 
     fun dispose() {
@@ -1084,7 +1092,11 @@ class GroundFogProgram {
         """
 
         private const val FRAGMENT_SRC = """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             uniform float uTime;
             uniform float uDensity;
             uniform vec3 uHeroPos;
@@ -1095,27 +1107,14 @@ class GroundFogProgram {
             uniform vec3 uFogTint;
             uniform sampler2D uNoiseTex;
             uniform float uUseNoiseTex;
+            uniform sampler2D uStaticMaskTex;
+            uniform vec2 uMaskOrigin;
+            uniform vec2 uMaskInvSize;
+            uniform float uUseStaticMask;
             varying vec3 vWorldPos;
 
-            float hash21(vec2 p) {
-                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-                p3 += dot(p3, p3.yzx + 33.33);
-                return fract((p3.x + p3.y) * p3.z);
-            }
-
-            float valueNoise(vec2 p) {
-                vec2 i = floor(p);
-                vec2 f = fract(p);
-                vec2 u = f * f * (3.0 - 2.0 * f);
-                return mix(
-                    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-                    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-                    u.y
-                );
-            }
-
             void main() {
-                // Static world-anchored ground fog using precomputed noise texture (no discard / no time drift)
+                // Static world-anchored ground fog using precomputed noise texture + baked static obstacle cutout mask
                 vec2 p1 = vWorldPos.xz * 0.0264;
                 vec2 p2 = vWorldPos.xz * 0.0594 + vec2(0.0814, -0.1166);
                 float n = texture2D(uNoiseTex, p1).r * 0.62 + texture2D(uNoiseTex, p2).r * 0.38;
@@ -1123,7 +1122,16 @@ class GroundFogProgram {
                 float dist = length(vWorldPos.xz - uHeroPos.xz);
                 float heroClear = (uHeroClearRadius > 0.01) ? smoothstep(uHeroClearRadius * 0.22, uHeroClearRadius, dist) : 1.0;
                 float farFade = 1.0 - smoothstep(uFogStart * 0.85, uFogEnd * 0.95, dist);
-                float alpha = clamp(wispy * uDensity * farFade * heroClear, 0.0, 0.75);
+
+                float staticCut = 1.0;
+                if (uUseStaticMask > 0.5) {
+                    vec2 maskUv = clamp((vWorldPos.xz - uMaskOrigin) * uMaskInvSize, vec2(0.0), vec2(1.0));
+                    float rawMask = texture2D(uStaticMaskTex, maskUv).r;
+                    float featherHalo = rawMask * (1.0 - rawMask) * 4.0;
+                    staticCut = smoothstep(0.02, 0.98, clamp(rawMask + (n - 0.5) * 0.26 * featherHalo, 0.0, 1.0));
+                }
+
+                float alpha = clamp(wispy * uDensity * farFade * heroClear * staticCut, 0.0, 0.75);
                 gl_FragColor = vec4(uFogTint, alpha);
             }
         """

@@ -14,12 +14,12 @@ class AppUpdateManagerTest {
 
     @Test
     fun normalizeRepoSlugHandlesPlainAndFullUrls() {
-        assertEquals("ShenFRusH/Dangeon", AppUpdateManager.DEFAULT_REPO_SLUG)
-        assertEquals("ShenFRusH/Dangeon", AppUpdateManager.normalizeRepoSlug("https://github.com/ShenFRusH/Dangeon"))
-        assertEquals(
-            "ShenFRusH/Dangeon",
-            AppUpdateManager.loadRepoSlug(androidx.test.core.app.ApplicationProvider.getApplicationContext())
-        )
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals("ShenFRusH/MOG", AppUpdateManager.DEFAULT_REPO_SLUG)
+        assertEquals("ShenFRusH/MOG", AppUpdateManager.normalizeRepoSlug("https://github.com/ShenFRusH/MOG"))
+        assertEquals("ShenFRusH/MOG", AppUpdateManager.loadRepoSlug(ctx))
+        AppUpdateManager.saveRepoSlug(ctx, "ShenFRusH/Dangeon")
+        assertEquals("ShenFRusH/MOG", AppUpdateManager.loadRepoSlug(ctx))
         assertEquals("owner/ironvow", AppUpdateManager.normalizeRepoSlug("owner/ironvow"))
         assertEquals("owner/ironvow", AppUpdateManager.normalizeRepoSlug("  https://github.com/owner/ironvow/  "))
         assertEquals("owner/ironvow", AppUpdateManager.normalizeRepoSlug("https://github.com/owner/ironvow.git"))

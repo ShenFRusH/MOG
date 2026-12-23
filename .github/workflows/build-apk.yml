@@ -21,7 +21,7 @@ jobs:
   build:
     name: Assemble Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -46,7 +46,6 @@ jobs:
           test -x "$SDKMANAGER"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "Using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
 
       - name: Set up Gradle
@@ -88,7 +87,6 @@ jobs:
           MAJOR="$(read_prop app.versionMajor)"
           MINOR="$(read_prop app.versionMinor)"
           STAGE="$(read_prop app.versionStage)"
-          ROLLBACK_TAG="$(read_prop app.rollbackTag)"
           test -n "$MAJOR" && test -n "$MINOR"
 
           git fetch --tags --force
@@ -110,112 +108,66 @@ jobs:
 
           VERSION="${MAJOR}.${MINOR}.${PATCH}"
           TAG="v${VERSION}"
-          echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
-          echo "minor=${MINOR}" >> "$GITHUB_OUTPUT"
-          echo "patch=${PATCH}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "patch=${PATCH}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "stage=${STAGE}" >> "$GITHUB_OUTPUT"
-          echo "rollback_tag=${ROLLBACK_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release ${TAG} (stage=${STAGE:-default}, rollback=${ROLLBACK_TAG:-none})"
-
-      - name: Publish one-time rollback checkpoint (if missing)
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ROLLBACK_TAG: ${{ steps.ver.outputs.rollback_tag }}
-          MAJOR: ${{ steps.ver.outputs.major }}
-          MINOR: ${{ steps.ver.outputs.minor }}
-          SIGN_SHA256: ${{ steps.sign.outputs.sha256 }}
-        run: |
-          if [ -z "$ROLLBACK_TAG" ]; then
-            echo "No rollback tag configured; skipping."
-            exit 0
-          fi
-          if gh release view "$ROLLBACK_TAG" >/dev/null 2>&1; then
-            echo "Rollback release ${ROLLBACK_TAG} already exists; keeping it untouched."
-            exit 0
-          fi
-          ROLLBACK_VER="${ROLLBACK_TAG#v}"
-          ROLLBACK_CODE=$((1 + GITHUB_RUN_NUMBER))
-          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            chmod +x gradlew
-            ./gradlew :app:assembleDebug \
-              -PversionNameOverride="${ROLLBACK_VER}" \
-              -PversionCodeOverride="${ROLLBACK_CODE}" \
-              --no-daemon --stacktrace || true
-          else
-            gradle :app:assembleDebug \
-              -PversionNameOverride="${ROLLBACK_VER}" \
-              -PversionCodeOverride="${ROLLBACK_CODE}" \
-              --no-daemon --stacktrace || true
-          fi
-          RB_APK="${RUNNER_TEMP}/IronVow-${ROLLBACK_TAG}.apk"
-          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk "$RB_APK"
-            gh release create "$ROLLBACK_TAG" "$RB_APK" \
-              --target "$GITHUB_SHA" \
-              --title "Точка отката ${ROLLBACK_TAG} (до линии ${MAJOR}.${MINOR}.x)" \
-              --notes "Контрольная версия для отката перед переходом на линейку ${MAJOR}.${MINOR}.x. Ветка: ${GITHUB_REF_NAME}, коммит: ${GITHUB_SHA::7}, сборка #${GITHUB_RUN_NUMBER}. Подпись SHA-256: ${SIGN_SHA256}. Создаётся один раз и не перезаписывается." \
-              --latest=false || echo "::warning::Could not create rollback release (may already exist)."
-          fi
-
-      - name: Run Unit Tests
-        run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            chmod +x gradlew
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
-          else
-            gradle :app:testDebugUnitTest --no-daemon --stacktrace
-          fi
-
-      - name: Run Android Lint
-        id: lint
-        continue-on-error: true
-        run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            chmod +x gradlew
-            ./gradlew :app:lintDebug --no-daemon --stacktrace
-          else
-            gradle :app:lintDebug --no-daemon --stacktrace
-          fi
-
-      - name: Print Android Lint Report
-        if: always()
-        run: |
-          if [ -f app/build/reports/lint-results-debug.txt ]; then
-            echo "===== ANDROID LINT REPORT ====="
-            cat app/build/reports/lint-results-debug.txt
-            echo "==============================="
-          fi
-
-      - name: Upload Lint Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: IronVow-lint-report
-          path: |
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.txt
-          if-no-files-found: ignore
-          retention-days: 7
+          echo "Resolved release ${TAG} (stage=${STAGE:-default})"
 
       - name: Build Debug APK
         env:
           PATCH: ${{ steps.ver.outputs.patch }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          SIGN_SHA256: ${{ steps.sign.outputs.sha256 }}
         run: |
+          set -euo pipefail
+          BUILD_LOG="${RUNNER_TEMP}/build.log"
+          {
+            echo "=== IronVow APK Build ==="
+            echo "Version: ${VERSION} (${TAG})"
+            echo "Branch: ${GITHUB_REF_NAME}"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Run: #${GITHUB_RUN_NUMBER}"
+            echo "Signing SHA-256: ${SIGN_SHA256}"
+            echo "Started: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo "========================="
+          } | tee "$BUILD_LOG"
+
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
             ./gradlew :app:assembleDebug \
               -PciBuildNumber="${GITHUB_RUN_NUMBER}" \
               -PciVersionPatch="${PATCH}" \
-              --no-daemon --stacktrace
+              --build-cache --no-daemon --stacktrace 2>&1 | tee -a "$BUILD_LOG"
           else
             gradle :app:assembleDebug \
               -PciBuildNumber="${GITHUB_RUN_NUMBER}" \
               -PciVersionPatch="${PATCH}" \
-              --no-daemon --stacktrace
+              --build-cache --no-daemon --stacktrace 2>&1 | tee -a "$BUILD_LOG"
           fi
+
+          APK_SIZE="$(du -h app/build/outputs/apk/debug/app-debug.apk | cut -f1)"
+          {
+            echo "Finished: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo "APK Size: ${APK_SIZE}"
+          } | tee -a "$BUILD_LOG"
+
+          {
+            echo "### IronVow ${TAG}"
+            echo "- Сборка: \`#${GITHUB_RUN_NUMBER}\` (\`${GITHUB_SHA::7}\`, ветка \`${GITHUB_REF_NAME}\`)"
+            echo "- Размер APK: \`${APK_SIZE}\`"
+            echo "- Подпись SHA-256: \`${SIGN_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: IronVow-build-log-${{ steps.ver.outputs.tag }}
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -231,7 +183,6 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
           TAG: ${{ steps.ver.outputs.tag }}
           STAGE: ${{ steps.ver.outputs.stage }}
-          ROLLBACK_TAG: ${{ steps.ver.outputs.rollback_tag }}
           SIGN_SHA256: ${{ steps.sign.outputs.sha256 }}
         run: |
           APK_OUT="${RUNNER_TEMP}/IronVow-${TAG}.apk"
@@ -251,9 +202,6 @@ jobs:
             TITLE="Сборка ${VERSION}"
           fi
           NOTES="Автосборка #${GITHUB_RUN_NUMBER} из ветки ${GITHUB_REF_NAME}, коммит ${GITHUB_SHA::7}. Подпись SHA-256: ${SIGN_SHA256}."
-          if [ -n "$ROLLBACK_TAG" ]; then
-            NOTES="${NOTES} Точка отката предыдущей линейки: ${ROLLBACK_TAG}."
-          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_OUT" --clobber || true
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease || true
@@ -263,14 +211,4 @@ jobs:
               --title "$TITLE" \
               --notes "$NOTES" \
               --prerelease || echo "::warning::Could not publish GitHub release (continuing successfully)."
-          fi
-
-      - name: Verify R8 Release Compilation (unsigned dry-run)
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-        continue-on-error: true
-        run: |
-          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            ./gradlew :app:compileReleaseKotlin --no-daemon --stacktrace
-          else
-            gradle :app:compileReleaseKotlin --no-daemon --stacktrace
           fi

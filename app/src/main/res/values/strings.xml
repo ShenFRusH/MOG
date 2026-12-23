@@ -168,7 +168,7 @@
     <string name="update_title">Обновление игры</string>
     <string name="update_current_version">Текущая версия: %1$s</string>
     <string name="update_repo_label">Репозиторий GitHub (владелец/репозиторий)</string>
-    <string name="update_repo_placeholder">ShenFRusH/Dangeon</string>
+    <string name="update_repo_placeholder">ShenFRusH/MOG</string>
     <string name="update_repo_hint">APK из раздела Releases (включая пререлизы) должен быть подписан тем же ключом, чтобы сохранения не пропали.</string>
     <string name="update_check_button">Проверить</string>
     <string name="update_checking">Проверка обновлений на GitHub…</string>

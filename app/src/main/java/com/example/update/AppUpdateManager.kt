@@ -78,7 +78,8 @@ sealed interface UpdateUiState {
 }
 
 object AppUpdateManager {
-    const val DEFAULT_REPO_SLUG = "ShenFRusH/Dangeon"
+    const val DEFAULT_REPO_SLUG = "ShenFRusH/MOG"
+    private const val LEGACY_REPO_SLUG = "ShenFRusH/Dangeon"
 
     private const val PREFS_NAME = "ironvow_updater"
     private const val KEY_REPO_SLUG = "github_repo_slug"
@@ -104,7 +105,14 @@ object AppUpdateManager {
 
     fun loadRepoSlug(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_REPO_SLUG, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_REPO_SLUG
+        val saved = prefs.getString(KEY_REPO_SLUG, null)?.takeIf { it.isNotBlank() }
+        if (saved == null || saved.equals(LEGACY_REPO_SLUG, ignoreCase = true)) {
+            if (saved != null) {
+                prefs.edit().putString(KEY_REPO_SLUG, DEFAULT_REPO_SLUG).apply()
+            }
+            return DEFAULT_REPO_SLUG
+        }
+        return saved
     }
 
     fun saveRepoSlug(context: Context, slug: String) {

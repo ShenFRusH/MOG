@@ -25,3 +25,5 @@ backup_*/
 public/
 .aistudio/
 .android-preview/
+node_modules/
+dist/

@@ -265,6 +265,8 @@ fun UpdateDialog(
                             UpdateErrorKind.RateLimit -> R.string.update_err_rate_limit
                             UpdateErrorKind.Network -> R.string.update_err_network
                             UpdateErrorKind.Download -> R.string.update_err_download
+                            UpdateErrorKind.SignatureMismatch -> R.string.update_err_signature_mismatch
+                            UpdateErrorKind.InsufficientSpace -> R.string.update_err_insufficient_space
                             UpdateErrorKind.Installer -> R.string.update_err_installer
                         }
                         Row(
@@ -319,7 +321,33 @@ fun UpdateDialog(
                 UpdateUiState.Checking -> Unit
                 is UpdateUiState.Error -> {
                     val lastRelease = state.lastRelease
-                    if (state.kind == UpdateErrorKind.Download && lastRelease != null) {
+                    if (state.kind == UpdateErrorKind.SignatureMismatch && lastRelease != null) {
+                        val openIntent = AppUpdateManager.buildOpenReleaseIntent(lastRelease)
+                        if (openIntent != null) {
+                            IronPrimaryButton(
+                                text = stringResource(R.string.update_open_release_button),
+                                onClick = {
+                                    try {
+                                        context.startActivity(openIntent)
+                                    } catch (_: Exception) {
+                                        // Ignore if no browser is available
+                                    }
+                                },
+                                icon = Icons.Filled.Download,
+                                tag = "update_open_release_button"
+                            )
+                        } else {
+                            IronPrimaryButton(
+                                text = stringResource(R.string.update_check_button),
+                                onClick = { onCheck(repoInput) },
+                                icon = Icons.Filled.Refresh,
+                                tag = "update_check_button"
+                            )
+                        }
+                    } else if (
+                        (state.kind == UpdateErrorKind.Download || state.kind == UpdateErrorKind.InsufficientSpace) &&
+                        lastRelease != null
+                    ) {
                         IronPrimaryButton(
                             text = stringResource(R.string.update_retry_button),
                             onClick = { onDownload(lastRelease) },

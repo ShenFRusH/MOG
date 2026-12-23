@@ -255,4 +255,14 @@ class AppUpdateManagerTest {
         assertNotNull(pickedOld)
         assertEquals("v1.0.25", pickedOld!!.tagName)
     }
+
+    @Test
+    fun extractExpectedCertSha256ParsesColonHexAndRejectsInvalid() {
+        val notes = "Автосборка #8 из ветки main, коммит 51e8ce2. " +
+            "Подпись SHA-256: 8D:17:2B:AA:0C:3A:AE:78:B9:1C:67:B7:C3:D9:4E:6F:2D:AB:11:7B:6C:2B:6E:07:6F:27:64:EF:7E:6C:73:B1."
+        val hex = AppUpdateManager.extractExpectedCertSha256(notes)
+        assertEquals("8D172BAA0C3AAE78B91C67B7C3D94E6F2DAB117B6C2B6E076F2764EF7E6C73B1", hex)
+        assertNull(AppUpdateManager.extractExpectedCertSha256("Без подписи"))
+        assertNull(AppUpdateManager.extractExpectedCertSha256("SHA-256: 12:34"))
+    }
 }

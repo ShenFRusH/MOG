@@ -67,10 +67,14 @@ jobs:
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null || true
           fi
           if [ ! -s debug.keystore ]; then
+            echo "::warning::Secret DEBUG_KEYSTORE_BASE64 is missing. Generating a fresh debug keystore — in-app updates over previous installs will fail with signature mismatch."
             echo "Generating a fresh debug keystore for CI build."
+            echo "ephemeral=true" >> "$GITHUB_OUTPUT"
             keytool -genkey -v -keystore debug.keystore -alias androiddebugkey \
               -keypass android -storepass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug, O=Android, C=US"
+          else
+            echo "ephemeral=false" >> "$GITHUB_OUTPUT"
           fi
           SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey \
             | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-F:]+).*$/\1/p' | head -n 1)"

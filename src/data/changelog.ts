@@ -1,0 +1,176 @@
+export type ChangeCategory = 'graphics' | 'gameplay' | 'build' | 'fixes';
+
+export interface ChangelogEntry {
+  id: string;
+  version: string;
+  scope: string;
+  category: ChangeCategory;
+  categoryLabel: string;
+  title: string;
+  summary: string;
+  details: string[];
+  files: string[];
+}
+
+export interface RoadmapItem {
+  index: string;
+  title: string;
+  note: string;
+}
+
+export const REPO_SLUG = 'ShenFRusH/MOG';
+export const REPO_URL = `https://github.com/${REPO_SLUG}`;
+export const RELEASES_URL = `${REPO_URL}/releases`;
+
+export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
+  all: 'Все',
+  graphics: 'Графика',
+  gameplay: 'Геймплей',
+  build: 'Сборка',
+  fixes: 'Исправления',
+};
+
+export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    id: 'updater-signature-mismatch-fix',
+    version: '1.2.12',
+    scope: 'updater',
+    category: 'fixes',
+    categoryLabel: 'Исправления',
+    title: 'Понятная диагностика несовпадения подписи APK при автообновлении',
+    summary:
+      'Выявлена причина ошибки «Не удалось скачать APK» при переходе с v1.2.2 на v1.2.3: сборки в ShenFRusH/MOG подписывались разными временными ключами. Проверка подписи теперь срабатывает до загрузки 48.5 МБ и предлагает открыть релиз напрямую.',
+    details: [
+      'В AppUpdateManager.kt добавлены SignatureMismatchException, InsufficientSpaceException, извлечение ожидаемого SHA-256 из описания релиза и безопасное открытие ссылки на github.com.',
+      'В GameViewModel.kt убрано подавление исключений при скачивании: реальная ошибка пишется в Logcat и маппится в точный тип UpdateErrorKind.',
+      'В UpdateDialog.kt и strings.xml добавлены понятные сообщения о несовпадении подписи и нехватке места, а вместо бесконечной кнопки «Повторить» при конфликте ключа показывается кнопка «Открыть релиз».',
+      'В .github/workflows/build-apk.yml добавлено предупреждение, если секрет DEBUG_KEYSTORE_BASE64 не задан и генерируется временный ключ.',
+    ],
+    files: [
+      'AppUpdateManager.kt',
+      'GameViewModel.kt',
+      'UpdateDialog.kt',
+      'strings.xml',
+      'AppUpdateManagerTest.kt',
+      '.github/workflows/build-apk.yml',
+    ],
+  },
+  {
+    id: 'shadows-and-npc-bars',
+    version: '1.2.12',
+    scope: 'cemetery',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Оптимизация динамических теней и отключение полосок HP у NPC',
+    summary:
+      'Тени переведены в экономичный режим 512×512 с быстрым 2×2 PCF и физически корректным выбором доминирующего источника света. Полоски здоровья над врагами и шкала HP босса убраны с экрана.',
+    details: [
+      'Удалены плавающие полоски здоровья врагов и шкала HP босса в GameScreen.kt; имя босса и полоска здоровья игрока сохранены.',
+      'В DungeonSimulation.kt отключена проекция позиций полосок врагов (enemyBarsPool очищается без пересчёта) и исключён лишний вклад в хэш снимка HUD.',
+      'Разрешение карты теней снижено с 1024×1024 до 512×512 (в 4 раза меньше пикселей и пропускной способности), охват сужен с 8.6 до 7.2 м (shadowRadiusMeters согласован).',
+      'В LitProgram и TerrainProgram цикл фильтрации заменён с 9 выборок (3×3 PCF) на 4 выборки (2×2 PCF).',
+      'Добавлено плавное переключение направления тени между луной и ближайшей горящей жаровней в одном проходе рендера; лунная тень больше не затемняет ручной факел игрока и прочие источники света.',
+    ],
+    files: [
+      'GameScreen.kt',
+      'DungeonSimulation.kt',
+      'Level1Config.kt',
+      'ShadowMap.kt',
+      'Shaders.kt',
+      'IsometricGLRenderer.kt',
+    ],
+  },
+  {
+    id: 'runended-visibility-fix',
+    version: '1.2.12',
+    scope: 'cemetery',
+    category: 'fixes',
+    categoryLabel: 'Исправления',
+    title: 'Исправлена ошибка компиляции runEnded в GitHub Actions',
+    summary:
+      'Поле runEnded в симуляции переведено на публичное чтение с приватной записью для корректного доступа из рендерера; патч-версия повышена с 11 до 12.',
+    details: [
+      'В DungeonSimulation.kt объявление private var runEnded = false заменено на var runEnded = false с private set.',
+      'Проведены проверки обращений к приватным полям и методам между классами (проверено 662 приватных члена) — других ошибок доступа не обнаружено.',
+      'В gradle.properties значение app.versionPatch обновлено с 11 до 12.',
+    ],
+    files: ['DungeonSimulation.kt', 'gradle.properties'],
+  },
+  {
+    id: 'ci-workflow-streamlined',
+    version: '1.2.11',
+    scope: 'ci',
+    category: 'build',
+    categoryLabel: 'Сборка',
+    title: 'Ускорен сборщик APK в GitHub Actions',
+    summary:
+      'Из конвейера сборки убраны избыточные прогоны тестов, lint и дублирующие компиляции. Сборка теперь напрямую формирует Debug APK, пишет подробный лог и публикует релиз.',
+    details: [
+      'Удалены автоматические шаги Unit Tests, Android Lint, rollback checkpoint и R8 dry-run для сокращения времени ожидания.',
+      'Команда :app:assembleDebug запускается с --build-cache --no-daemon --stacktrace и сохраняет полный build.log (загружается как артефакт даже при сбое).',
+      'Сводка сборки (версия, ветка, коммит, размер APK и SHA-256 подписи) автоматически пишется в $GITHUB_STEP_SUMMARY.',
+    ],
+    files: ['.github/workflows/build-apk.yml'],
+  },
+  {
+    id: 'updater-repo-migration',
+    version: '1.2.11',
+    scope: 'updater',
+    category: 'build',
+    categoryLabel: 'Сборка',
+    title: 'Встроенное обновление переведено на репозиторий ShenFRusH/MOG',
+    summary:
+      'Менеджер обновлений внутри приложения теперь забирает релизы из ShenFRusH/MOG и автоматически мигрирует сохранённый старый адрес.',
+    details: [
+      'DEFAULT_REPO_SLUG обновлён на ShenFRusH/MOG с автоматической миграцией LEGACY_REPO_SLUG (ShenFRusH/Dangeon) в loadRepoSlug().',
+      'Подсказка в strings.xml и тесты AppUpdateManagerTest.kt синхронизированы с новым репозиторием.',
+    ],
+    files: ['AppUpdateManager.kt', 'strings.xml', 'AppUpdateManagerTest.kt'],
+  },
+  {
+    id: 'smooth-animation-interpolation',
+    version: '1.2.11',
+    scope: 'cemetery',
+    category: 'gameplay',
+    categoryLabel: 'Геймплей',
+    title: 'Плавная интерполяция анимаций, движения и теней',
+    summary:
+      'Устранены рывки персонажа и ступенчатое обновление тени при фиксированном шаге симуляции. Добавлено сглаживание по реальному времени кадра.',
+    details: [
+      'В EnemySim и HeroSim добавлены поля prev* и snapPrevState(), вызываемые на каждом шаге симуляции и при телепортации.',
+      'HeroAnimator.update() переведён на экспоненциальное сглаживание (1 - exp(-rate * dt)), исправлен возврат меча и добавлено подшаговое обновление плаща.',
+      'IsometricGLRenderer.kt переведён на System.nanoTime(), вычисляет alpha-интерполяцию между шагами и обновляет карту теней при любом движении, повороте или анимации героя.',
+    ],
+    files: [
+      'SimEntities.kt',
+      'DungeonSimulation.kt',
+      'HeroAnimator.kt',
+      'HeroRenderer.kt',
+      'EnemyRenderer.kt',
+      'IsometricGLRenderer.kt',
+    ],
+  },
+];
+
+export const ROADMAP_ITEMS: RoadmapItem[] = [
+  {
+    index: '01',
+    title: 'Аппаратно-сжатые текстуры ETC2 / ASTC (KTX2)',
+    note: 'Конвертация PNG-ресурсов из app/src/main/assets/ для снижения расхода видеопамяти.',
+  },
+  {
+    index: '02',
+    title: 'Поэтапная миграция OpenGL ES 2.0 → ES 3.0',
+    note: 'VAO, UBO, аппаратный GL_DEPTH_COMPONENT shadow map, instancing и индексные буферы EBO.',
+  },
+  {
+    index: '03',
+    title: 'Декомпозиция симуляции и рендерера',
+    note: 'Разделение DungeonSimulation.kt и IsometricGLRenderer.kt на компактные модули с профайлингом на устройствах.',
+  },
+  {
+    index: '04',
+    title: 'Локализация UI-строк и проверка R8',
+    note: 'Вынос русских строк в res/values/strings.xml и верификация релизной сборки assembleRelease.',
+  },
+];

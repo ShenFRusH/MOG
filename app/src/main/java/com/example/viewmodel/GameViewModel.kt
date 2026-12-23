@@ -296,8 +296,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
                 } else {
                     _updateState.value = UpdateUiState.NeedsInstallPermission(release, file.absolutePath)
                 }
-            }.onFailure {
-                _updateState.value = UpdateUiState.Error(UpdateErrorKind.Download, release)
+            }.onFailure { err ->
+                android.util.Log.e("IronVowUpdater", "Update download failed: ${err.javaClass.simpleName}: ${err.message}", err)
+                val kind = when (err) {
+                    is com.example.update.SignatureMismatchException -> UpdateErrorKind.SignatureMismatch
+                    is com.example.update.InsufficientSpaceException -> UpdateErrorKind.InsufficientSpace
+                    else -> UpdateErrorKind.Download
+                }
+                _updateState.value = UpdateUiState.Error(kind, release)
             }
         }
     }

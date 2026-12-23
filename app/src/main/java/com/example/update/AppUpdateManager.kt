@@ -50,8 +50,13 @@ sealed interface UpdateErrorKind {
     data object RateLimit : UpdateErrorKind
     data object Network : UpdateErrorKind
     data object Download : UpdateErrorKind
+    data object SignatureMismatch : UpdateErrorKind
+    data object InsufficientSpace : UpdateErrorKind
     data object Installer : UpdateErrorKind
 }
+
+class SignatureMismatchException(message: String) : SecurityException(message)
+class InsufficientSpaceException(message: String) : IllegalStateException(message)
 
 sealed interface UpdateCheckResult {
     data class UpdateAvailable(val release: GitHubRelease) : UpdateCheckResult
@@ -102,6 +107,9 @@ object AppUpdateManager {
     private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
     private val VERSION_PART_REGEX = Regex("\\d+")
     private val BUILD_NUMBER_REGEX = Regex("#(\\d+)")
+    private val RELEASE_CERT_SHA256_REGEX = Regex(
+        "SHA-256:\\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){31}|[0-9A-Fa-f]{64})"
+    )
 
     fun loadRepoSlug(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -349,6 +357,12 @@ object AppUpdateManager {
                 else -> -1L
             }
 
+            if (hasKnownSignatureMismatch(context, release)) {
+                return@withContext Result.failure(
+                    SignatureMismatchException("Release certificate SHA-256 does not match installed app")
+                )
+            }
+
             if (expectedTotal > MAX_APK_BYTES) {
                 return@withContext Result.failure(IllegalStateException("APK exceeds safety size limit"))
             }
@@ -359,7 +373,7 @@ object AppUpdateManager {
             }
             val requiredBytes = (if (expectedTotal > 0L) expectedTotal else 0L) + FREE_SPACE_MARGIN_BYTES
             if (freeBytes < requiredBytes) {
-                return@withContext Result.failure(IllegalStateException("Insufficient storage space"))
+                return@withContext Result.failure(InsufficientSpaceException("Insufficient storage space"))
             }
 
             var totalRead = 0L
@@ -403,7 +417,9 @@ object AppUpdateManager {
             val sigCheck = verifyApkSignatureMatchesInstalled(context, targetFile)
             if (sigCheck.isFailure) {
                 targetFile.delete()
-                return@withContext Result.failure(sigCheck.exceptionOrNull() ?: SecurityException("APK signature mismatch"))
+                return@withContext Result.failure(
+                    sigCheck.exceptionOrNull() ?: SignatureMismatchException("APK signature mismatch")
+                )
             }
             Result.success(targetFile)
         } catch (ce: CancellationException) {
@@ -483,20 +499,50 @@ object AppUpdateManager {
         }
     }
 
+    fun extractExpectedCertSha256(notes: String): String? {
+        val raw = RELEASE_CERT_SHA256_REGEX.find(notes)?.groupValues?.getOrNull(1) ?: return null
+        return raw.uppercase(Locale.US).replace(":", "").takeIf { it.length == 64 }
+    }
+
+    internal fun hasKnownSignatureMismatch(context: Context, release: GitHubRelease): Boolean {
+        val expectedHex = extractExpectedCertSha256(release.notes) ?: return false
+        return try {
+            val installedCerts = getCertSha256Set(context.packageManager, context.packageName, isArchive = false)
+            installedCerts.isNotEmpty() && !installedCerts.contains(expectedHex)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun buildOpenReleaseIntent(release: GitHubRelease): Intent? {
+        val candidate = release.htmlUrl.trim().takeIf { it.isNotEmpty() }
+            ?: release.apkDownloadUrl?.trim().orEmpty()
+        if (!candidate.startsWith("https://")) return null
+        return try {
+            val host = URL(candidate).host.lowercase(Locale.US)
+            if (host != "github.com") return null
+            Intent(Intent.ACTION_VIEW, Uri.parse(candidate)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     internal fun verifyApkSignatureMatchesInstalled(context: Context, apkFile: File): Result<Unit> {
         return try {
             val pm = context.packageManager
             val installedCerts = getCertSha256Set(pm, context.packageName, isArchive = false)
             val archiveCerts = getCertSha256Set(pm, apkFile.absolutePath, isArchive = true)
             if (archiveCerts.isEmpty()) {
-                return Result.failure(SecurityException("Downloaded APK has no readable signing certificate"))
+                return Result.failure(SignatureMismatchException("Downloaded APK has no readable signing certificate"))
             }
             val pinned = BuildConfig.PINNED_UPDATE_CERT_SHA256.trim().uppercase(Locale.US).replace(":", "")
             if (pinned.isNotEmpty() && !archiveCerts.contains(pinned)) {
-                return Result.failure(SecurityException("Downloaded APK certificate does not match pinned SHA-256"))
+                return Result.failure(SignatureMismatchException("Downloaded APK certificate does not match pinned SHA-256"))
             }
             if (installedCerts.isNotEmpty() && installedCerts.intersect(archiveCerts).isEmpty()) {
-                return Result.failure(SecurityException("Downloaded APK signature does not match installed app"))
+                return Result.failure(SignatureMismatchException("Downloaded APK signature does not match installed app"))
             }
             Result.success(Unit)
         } catch (e: Exception) {

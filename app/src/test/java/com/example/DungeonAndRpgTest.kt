@@ -2124,9 +2124,10 @@ class DungeonAndRpgTest {
     @Test
     fun level1LineOfSightCutawayAndRoofFade() {
         val cfg = com.example.game.LEVEL1_CONFIG
-        assertEquals(1.45f, com.example.game.Level1Config.CUT_CYLINDER_RADIUS_M, 0.0001f)
-        assertEquals(2.20f, com.example.game.Level1Config.CUT_CYLINDER_INSIDE_RADIUS_M, 0.0001f)
-        assertEquals(0.12f, com.example.game.Level1Config.CUT_CYLINDER_RIM_M, 0.0001f)
+        assertEquals(0.65f, com.example.game.Level1Config.CUT_CONE_HERO_RADIUS_M, 0.0001f)
+        assertEquals(5.50f, com.example.game.Level1Config.CUT_CONE_SCREEN_RADIUS_M, 0.0001f)
+        assertEquals(1.35f, com.example.game.Level1Config.CUT_CONE_INSIDE_SCALE, 0.0001f)
+        assertEquals(0.12f, com.example.game.Level1Config.CUT_CONE_RIM_M, 0.0001f)
         assertEquals(0.18f, com.example.game.Level1Config.CUT_BEHIND_GUARD_M, 0.0001f)
         assertEquals(0.20f, com.example.game.Level1Config.CUT_FADE_SEC, 0.0001f)
         assertEquals(0.28f, com.example.game.Level1Config.CUT_HERO_MARGIN_M, 0.0001f)

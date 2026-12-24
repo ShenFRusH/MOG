@@ -500,23 +500,21 @@ fun Level1DebugPanel(
                                 color = BrassBright,
                                 fontWeight = FontWeight.Bold
                             )
-                            snapshot.level1Debug?.let { l1Dbg ->
-                                Text(
-                                    text = stringResource(
-                                        R.string.debug_cut_readout,
-                                        l1Dbg.activeCutRInner,
-                                        l1Dbg.activeCutROuter,
-                                        stringResource(
-                                            if (l1Dbg.insideBuilding) R.string.debug_cut_state_inside
-                                            else R.string.debug_cut_state_outside
-                                        ),
-                                        l1Dbg.cryptRoofHide,
-                                        l1Dbg.storeRoofHide
+                            Text(
+                                text = stringResource(
+                                    R.string.debug_cut_readout,
+                                    snapshot.activeCutRInner,
+                                    snapshot.activeCutROuter,
+                                    stringResource(
+                                        if (snapshot.insideBuilding) R.string.debug_cut_state_inside
+                                        else R.string.debug_cut_state_outside
                                     ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (l1Dbg.insideBuilding) PositiveGreen else AshLinen
-                                )
-                            }
+                                    snapshot.cryptRoofHide,
+                                    snapshot.storeRoofHide
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (snapshot.insideBuilding) PositiveGreen else AshLinen
+                            )
                             DebugToggleRow(
                                 label = stringResource(R.string.debug_cut_enabled_toggle),
                                 checked = debugState.cutEnabled,

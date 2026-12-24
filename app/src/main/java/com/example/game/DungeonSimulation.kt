@@ -1668,7 +1668,7 @@ class DungeonSimulation(
             }
             hero.currentSpeed = if (dt > 0.0001f) hypot(hero.x - prevX, hero.z - prevZ) / dt else 0f
             if (hero.grounded && hero.currentSpeed > 0.35f) hero.walkCycle += dt * hero.currentSpeed * 2.5f
-            integrateHeroVertical(dt, audioQueue).also { if (it) hapticLight = true }
+            integrateHeroVertical(dt, audioQueue, hero.x - prevX, hero.z - prevZ).also { if (it) hapticLight = true }
             updateHeroLocomotionVfx(dt, audioQueue)
             updateTorchAmbience(dt)
 
@@ -3630,7 +3630,9 @@ class DungeonSimulation(
             val s = stairs[i]
             if (s.containsPointXZ(wx, wz, radius * 0.18f)) {
                 val sy = s.heightAt(wx, wz)
-                if (sy <= refY + maxClimb && sy > bestY) {
+                val insideStrict = s.containsPointXZ(wx, wz, 0f)
+                val beatsBest = sy > bestY || (insideStrict && !bestStairs && sy >= bestY - 0.005f)
+                if (sy <= refY + maxClimb && beatsBest) {
                     bestY = sy
                     bestStairs = true
                     bestStairAlongX = s.alongX
@@ -3672,12 +3674,19 @@ class DungeonSimulation(
         return bestY
     }
 
-    private fun integrateHeroVertical(dt: Float, audioQueue: MutableList<AudioEvent>): Boolean {
+    private fun integrateHeroVertical(
+        dt: Float,
+        audioQueue: MutableList<AudioEvent>,
+        moveDx: Float = 0f,
+        moveDz: Float = 0f
+    ): Boolean {
         var impactHaptic = false
+        val wasOnStairs = hero.onStairs
         if (!hero.grounded) {
             hero.vy -= verticalGravity * dt
             val nextY = hero.y + hero.vy * dt
-            val supportY = evaluateSupportAt(hero.x, hero.z, maxOf(hero.y, nextY), hero.radius, 0.14f)
+            val airMaxClimb = if (wasOnStairs) maxStepUpHeightM else 0.16f
+            val supportY = evaluateSupportAt(hero.x, hero.z, maxOf(hero.y, nextY), hero.radius, airMaxClimb)
             hero.supportGroundY = supportY
             if (hero.vy <= 0f && nextY <= supportY + 0.005f) {
                 val impactSpeed = (-hero.vy).coerceAtLeast(0f)
@@ -3687,8 +3696,19 @@ class DungeonSimulation(
                 hero.isFalling = false
                 hero.onStairs = tmpSupportOnStairs
                 hero.groundSlopeDeg = tmpSupportSlopeDeg
+                if (hero.onStairs) {
+                    val dAxis = if (tmpSupportStairAlongX) moveDx * tmpSupportStairSign else moveDz * tmpSupportStairSign
+                    val vAxis = if (tmpSupportStairAlongX) hero.vx * tmpSupportStairSign else hero.vz * tmpSupportStairSign
+                    hero.stairClimbDir = when {
+                        dAxis > 0.001f || vAxis > 0.05f -> 1f
+                        dAxis < -0.001f || vAxis < -0.05f -> -1f
+                        else -> 0f
+                    }
+                } else {
+                    hero.stairClimbDir = 0f
+                }
                 val impact = (impactSpeed / 9.5f).coerceIn(0f, 1f)
-                if (impact > 0.15f) {
+                if (impact > 0.15f && (!hero.onStairs || impactSpeed > 2.2f)) {
                     hero.landingImpact = impact
                     hero.landingTimer = 0.16f
                     spawnDustPuff(
@@ -3715,7 +3735,9 @@ class DungeonSimulation(
         } else {
             val supportY = evaluateSupportAt(hero.x, hero.z, hero.y, hero.radius, maxStepUpHeightM)
             val dy = supportY - hero.y
-            if (dy < -stairSnapDistM) {
+            val onOrEnteringStairs = wasOnStairs || tmpSupportOnStairs
+            val effectiveSnapDist = if (onOrEnteringStairs) maxOf(stairSnapDistM, 0.52f) else stairSnapDistM
+            if (dy < -effectiveSnapDist) {
                 hero.grounded = false
                 hero.isFalling = true
                 hero.vy = -0.35f
@@ -3724,23 +3746,35 @@ class DungeonSimulation(
                 hero.stairClimbDir = 0f
                 hero.supportGroundY = supportY
             } else {
-                if (dy > 0.03f) {
-                    hero.stepUpOffset = (hero.stepUpOffset - dy).coerceIn(-0.45f, 0.45f)
+                if (abs(dy) > 0.02f) {
+                    hero.stepUpOffset = (hero.stepUpOffset - dy).coerceIn(-0.24f, 0.24f)
                 }
                 hero.y = supportY
                 hero.vy = 0f
+                hero.isFalling = false
                 hero.supportGroundY = supportY
                 hero.onStairs = tmpSupportOnStairs
                 hero.groundSlopeDeg = tmpSupportSlopeDeg
                 if (hero.onStairs) {
-                    val climbVel = if (tmpSupportStairAlongX) hero.vx * tmpSupportStairSign else hero.vz * tmpSupportStairSign
-                    hero.stairClimbDir = if (climbVel > 0.05f) 1f else if (climbVel < -0.05f) -1f else 0f
+                    val dAxis = if (tmpSupportStairAlongX) moveDx * tmpSupportStairSign else moveDz * tmpSupportStairSign
+                    val vAxis = if (tmpSupportStairAlongX) hero.vx * tmpSupportStairSign else hero.vz * tmpSupportStairSign
+                    hero.stairClimbDir = when {
+                        dAxis > 0.001f || vAxis > 0.05f -> 1f
+                        dAxis < -0.001f || vAxis < -0.05f -> -1f
+                        else -> 0f
+                    }
                 } else {
                     hero.stairClimbDir = 0f
                 }
             }
         }
         return impactHaptic
+    }
+
+    private fun rectDistSqXZ(px: Float, pz: Float, minX: Float, maxX: Float, minZ: Float, maxZ: Float): Float {
+        val ox = px - px.coerceIn(minX, maxX)
+        val oz = pz - pz.coerceIn(minZ, maxZ)
+        return ox * ox + oz * oz
     }
 
     private fun moveWithCollision(dx: Float, dz: Float) {
@@ -3755,16 +3789,25 @@ class DungeonSimulation(
         val sx = dx / steps
         val sz = dz / steps
         var blocked = false
+        var stepFootY = hero.y
         for (i in 0 until steps) {
             val nx = hero.x + sx
-            if (canStepTo(hero.x, hero.z, nx, hero.z, r, hero.y, hero.grounded)) {
+            if (canStepTo(hero.x, hero.z, nx, hero.z, r, stepFootY, hero.grounded)) {
                 hero.x = nx
+                if (hero.grounded) {
+                    val sup = evaluateSupportAt(hero.x, hero.z, stepFootY, r, maxStepUpHeightM)
+                    if (sup - stepFootY >= -stairSnapDistM) stepFootY = sup
+                }
             } else {
                 blocked = true
             }
             val nz = hero.z + sz
-            if (canStepTo(hero.x, hero.z, hero.x, nz, r, hero.y, hero.grounded)) {
+            if (canStepTo(hero.x, hero.z, hero.x, nz, r, stepFootY, hero.grounded)) {
                 hero.z = nz
+                if (hero.grounded) {
+                    val sup = evaluateSupportAt(hero.x, hero.z, stepFootY, r, maxStepUpHeightM)
+                    if (sup - stepFootY >= -stairSnapDistM) stepFootY = sup
+                }
             } else {
                 blocked = true
             }
@@ -3836,34 +3879,76 @@ class DungeonSimulation(
             }
         }
         val plats = floor.platforms
+        val stairs = floor.stairs
+        val ramps = floor.ramps
+        val pRad = r * 0.85f
+        val pRadSq = pRad * pRad
         for (i in plats.indices) {
             val p = plats[i]
-            if (p.topY > stepThreshold + 0.005f && p.baseY < footY + 1.75f && p.containsCircleXZ(x, z, r * 0.90f)) {
-                return false
+            if (p.topY > stepThreshold + 0.005f && p.baseY < footY + 1.75f) {
+                val nextDistSq = rectDistSqXZ(x, z, p.minX, p.maxX, p.minZ, p.maxZ)
+                if (nextDistSq < pRadSq) {
+                    // Allow climbing smoothly from a connected staircase onto a flush platform top seam
+                    var supportedByFlushStair = false
+                    for (si in stairs.indices) {
+                        val st = stairs[si]
+                        if (st.containsPointXZ(x, z, r * 0.25f) || st.containsPointXZ(prevX, prevZ, r * 0.25f)) {
+                            val sy = st.heightAt(x.coerceIn(st.minX, st.maxX), z.coerceIn(st.minZ, st.maxZ))
+                            if (sy >= p.topY - maxStepUpHeightM - 0.02f && sy <= stepThreshold + 0.06f) {
+                                supportedByFlushStair = true
+                                break
+                            }
+                        }
+                    }
+                    if (!supportedByFlushStair) {
+                        val currDistSq = rectDistSqXZ(prevX, prevZ, p.minX, p.maxX, p.minZ, p.maxZ)
+                        if (nextDistSq <= currDistSq) return false
+                    }
+                }
             }
         }
-        val stairs = floor.stairs
+        val sRad = r * 0.72f
+        val sRadSq = sRad * sRad
         for (i in stairs.indices) {
             val s = stairs[i]
-            if (s.containsCircleXZ(x, z, r * 0.80f)) {
-                val sy = s.heightAt(x, z)
-                if (sy > stepThreshold + 0.06f && !s.containsPointXZ(prevX, prevZ, r * 0.25f)) {
-                    return false
-                }
-                if (s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f) {
-                    return false
+            val nextDistSq = rectDistSqXZ(x, z, s.minX, s.maxX, s.minZ, s.maxZ)
+            if (nextDistSq < sRadSq) {
+                val cx = x.coerceIn(s.minX, s.maxX)
+                val cz = z.coerceIn(s.minZ, s.maxZ)
+                val sy = s.heightAt(cx, cz)
+                val alreadyOnStair = s.containsPointXZ(prevX, prevZ, r * 0.12f)
+                if (alreadyOnStair) {
+                    if (s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f) {
+                        return false
+                    }
+                    if (grounded && sy > stepThreshold + 0.04f && s.heightAt(prevX, prevZ) < sy - maxStepUpHeightM - 0.04f) {
+                        return false
+                    }
+                } else {
+                    val currDistSq = rectDistSqXZ(prevX, prevZ, s.minX, s.maxX, s.minZ, s.maxZ)
+                    val tooHigh = sy > stepThreshold + 0.04f
+                    val tooSteep = s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f
+                    if ((tooHigh || tooSteep) && nextDistSq <= currDistSq) {
+                        return false
+                    }
                 }
             }
         }
-        val ramps = floor.ramps
+        val rmRad = r * 0.78f
+        val rmRadSq = rmRad * rmRad
         for (i in ramps.indices) {
             val rm = ramps[i]
-            if (rm.containsCircleXZ(x, z, r * 0.80f)) {
-                val ry = rm.heightAt(x, z)
-                if (ry > stepThreshold + 0.05f && !rm.containsPointXZ(prevX, prevZ, r * 0.25f)) {
+            val nextDistSq = rectDistSqXZ(x, z, rm.minX, rm.maxX, rm.minZ, rm.maxZ)
+            if (nextDistSq < rmRadSq) {
+                val cx = x.coerceIn(rm.minX, rm.maxX)
+                val cz = z.coerceIn(rm.minZ, rm.maxZ)
+                val ry = rm.heightAt(cx, cz)
+                val alreadyOnRamp = rm.containsPointXZ(prevX, prevZ, r * 0.25f)
+                val currDistSq = rectDistSqXZ(prevX, prevZ, rm.minX, rm.maxX, rm.minZ, rm.maxZ)
+                if (ry > stepThreshold + 0.05f && !alreadyOnRamp && nextDistSq <= currDistSq) {
                     return false
                 }
-                if (rm.slopeDeg() > maxWalkableSlopeDeg && ry > footY + 0.015f) {
+                if (rm.slopeDeg() > maxWalkableSlopeDeg && ry > footY + 0.015f && nextDistSq <= currDistSq) {
                     return false
                 }
             }

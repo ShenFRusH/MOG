@@ -379,7 +379,298 @@ for (const { rel, raw, stripped, pkg, decls } of parsedFiles) {
   }
 }
 
-// 5. Basic XML tag balance check for AndroidManifest.xml and res/**/*.xml
+const KOTLIN_STD_MEMBERS = new Set([
+  'let', 'also', 'apply', 'run', 'with', 'takeIf', 'takeUnless',
+  'copy', 'toString', 'hashCode', 'equals', 'component1', 'component2',
+  'component3', 'component4', 'component5', 'isEmpty', 'isNotEmpty',
+  'coerceIn', 'coerceAtLeast', 'coerceAtMost', 'isNaN', 'isFinite',
+  'get', 'set', 'size', 'indices', 'forEach', 'forEachIndexed',
+  'filter', 'filterNot', 'map', 'mapNotNull', 'flatMap', 'first',
+  'firstOrNull', 'last', 'lastOrNull', 'any', 'all', 'none', 'find',
+  'count', 'sumOf', 'maxOf', 'minOf', 'sortedBy', 'sortedByDescending',
+  'contains', 'toList', 'toMutableList', 'toSet', 'toMap', 'javaClass',
+  'Companion', 'values', 'valueOf', 'entries', 'name', 'ordinal',
+]);
+
+/**
+ * Finds the matching closing brace '}' for the '{' at openIdx.
+ */
+function findMatchingBrace(s, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < s.length; i++) {
+    if (s[i] === '{') depth += 1;
+    else if (s[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Collects top-level members (depth 1 inside class body) plus primary constructor val/var fields.
+ */
+function extractClassInfo(stripped, className, startIdx) {
+  let i = startIdx;
+  while (i < stripped.length && /\s/.test(stripped[i])) i += 1;
+
+  // Handle inheritance/constructor annotations like 'private constructor' or '@Foo'
+  const ctorKw = stripped.slice(i).match(/^(?:(?:private|internal|protected|public)\s+)?constructor\b/);
+  if (ctorKw) {
+    i += ctorKw[0].length;
+    while (i < stripped.length && /\s/.test(stripped[i])) i += 1;
+  }
+
+  const members = new Set();
+  if (stripped[i] === '(') {
+    const pEnd = findMatchingParen(stripped, i);
+    if (pEnd >= 0) {
+      const pStr = stripped.slice(i + 1, pEnd);
+      for (const arg of splitTopLevelCommas(pStr)) {
+        const am = arg.match(/\b(?:val|var)\s+([A-Za-z_]\w*)\s*:/);
+        if (am) members.add(am[1]);
+      }
+      i = pEnd + 1;
+    }
+  }
+
+  // Skip optional supertypes / where clause until '{' or newline with new decl
+  let hasSupertype = false;
+  while (i < stripped.length) {
+    const ch = stripped[i];
+    if (ch === '{') break;
+    if (ch === ':') hasSupertype = true;
+    if (ch === '\n') {
+      const rest = stripped.slice(i + 1).match(/^\s*(?:data\s+|sealed\s+|open\s+|abstract\s+|enum\s+|private\s+|internal\s+|protected\s+|public\s+)?(?:class|interface|object|fun|val|var|typealias)\b/);
+      if (rest) return { members, companion: new Set(), hasSupertype };
+    }
+    i += 1;
+  }
+
+  const companion = new Set();
+  if (i < stripped.length && stripped[i] === '{') {
+    const bEnd = findMatchingBrace(stripped, i);
+    if (bEnd >= 0) {
+      const body = stripped.slice(i + 1, bEnd);
+      let depth = 0;
+      let j = 0;
+      while (j < body.length) {
+        if (depth === 0) {
+          const slice = body.slice(j);
+          const compM = slice.match(/^companion\s+object(?:\s+[A-Za-z_]\w*)?\s*\{/);
+          if (compM) {
+            const cOpen = j + compM[0].length - 1;
+            const cClose = findMatchingBrace(body, cOpen);
+            if (cClose >= 0) {
+              const cBody = body.slice(cOpen + 1, cClose);
+              for (const m of cBody.matchAll(/\b(?:const\s+)?(?:val|var)\s+(?:<[^>]+>\s*)?([A-Za-z_]\w*)\s*(?::|=|\n)/g)) {
+                companion.add(m[1]);
+              }
+              for (const m of cBody.matchAll(/\bfun\s+(?:<[^>]+>\s*)?([A-Za-z_]\w*)\s*\(/g)) {
+                companion.add(m[1]);
+              }
+              j = cClose + 1;
+              continue;
+            }
+          }
+          const propM = slice.match(/^(?:(?:const|override|internal|private|protected|public|lateinit|open|final)\s+)*(?:val|var)\s+(?:<[^>]+>\s*)?(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\s*(?::|=)/);
+          if (propM && (j === 0 || !/\w/.test(body[j - 1]))) {
+            members.add(propM[1]);
+            j += propM[0].length;
+            continue;
+          }
+          const funM = slice.match(/^(?:(?:override|internal|private|protected|public|inline|infix|operator|suspend|open|final|tailrec)\s+)*fun\s+(?:<[^>]+>\s*)?(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\s*\(/);
+          if (funM && (j === 0 || !/\w/.test(body[j - 1]))) {
+            members.add(funM[1]);
+            j += funM[0].length;
+            continue;
+          }
+          const nestedM = slice.match(/^(?:(?:enum|data|sealed|inner|private|internal|protected|public)\s+)*(?:class|object|interface)\s+([A-Za-z_]\w*)\b/);
+          if (nestedM && (j === 0 || !/\w/.test(body[j - 1]))) {
+            members.add(nestedM[1]);
+          }
+        }
+        if (body[j] === '{') depth += 1;
+        else if (body[j] === '}') depth = Math.max(0, depth - 1);
+        j += 1;
+      }
+    }
+  }
+
+  return { members, companion, hasSupertype };
+}
+
+// 5. Collect Android string resources for R.string.* verification
+const resStrings = new Set();
+const stringsXmlPath = path.join(APP_SRC_DIR, 'main', 'res', 'values', 'strings.xml');
+if (fs.existsSync(stringsXmlPath)) {
+  const sXml = fs.readFileSync(stringsXmlPath, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  for (const m of sXml.matchAll(/<string\s+[^>]*name="([^"]+)"/g)) {
+    resStrings.add(m[1]);
+  }
+}
+
+// 6. Build class/object/companion/singleton symbol table from app/src/main
+const classTable = new Map(); // ClassName -> { members, companion, hasSupertype, isData, isObject }
+const topLevelSingletons = new Map(); // VAR_NAME -> ClassName
+const extMembersByType = new Map(); // TypeName -> Set<memberName>
+
+for (const { rel, stripped } of parsedFiles) {
+  if (!rel.startsWith('app/src/main/')) continue;
+
+  // Extension functions & properties: fun Type.name( / val Type.name
+  for (const m of stripped.matchAll(/\bfun\s+(?:<[^>]+>\s*)?([A-Z][A-Za-z0-9_]*)\s*\.\s*([A-Za-z_]\w*)\s*\(/g)) {
+    if (!extMembersByType.has(m[1])) extMembersByType.set(m[1], new Set());
+    extMembersByType.get(m[1]).add(m[2]);
+  }
+  for (const m of stripped.matchAll(/\b(?:val|var)\s+(?:<[^>]+>\s*)?([A-Z][A-Za-z0-9_]*)\s*\.\s*([A-Za-z_]\w*)\s*:/g)) {
+    if (!extMembersByType.has(m[1])) extMembersByType.set(m[1], new Set());
+    extMembersByType.get(m[1]).add(m[2]);
+  }
+
+  // Class & object declarations
+  const declRe = /(?:^|\n)[ \t]*(?:@[A-Za-z_]\w*(?:\([^)]*\))?[ \t]*\n[ \t]*)*(?:(?:data|sealed|enum|open|abstract|private|internal|protected|public|annotation|value)\s+)*(class|object)\s+([A-Z][A-Za-z0-9_]*)\b/g;
+  for (const m of stripped.matchAll(declRe)) {
+    const isObject = m[1] === 'object';
+    const isData = /\bdata\s+class\b/.test(m[0]);
+    const name = m[2];
+    const info = extractClassInfo(stripped, name, m.index + m[0].length);
+    const existing = classTable.get(name);
+    if (existing) {
+      for (const x of info.members) existing.members.add(x);
+      for (const x of info.companion) existing.companion.add(x);
+      existing.hasSupertype = existing.hasSupertype || info.hasSupertype;
+      existing.isData = existing.isData || isData;
+    } else {
+      classTable.set(name, { ...info, isData, isObject });
+    }
+  }
+
+  // Top-level singleton val NAME = ClassName(...)
+  for (const m of stripped.matchAll(/(?:^|\n)val\s+([A-Z][A-Z0-9_]{2,})\s*(?::\s*([A-Z][A-Za-z0-9_]*))?\s*=\s*([A-Z][A-Za-z0-9_]*)\s*\(/g)) {
+    const varName = m[1];
+    const typeName = m[2] || m[3];
+    if (typeName) topLevelSingletons.set(varName, typeName);
+  }
+}
+
+// Merge extension members into classTable
+for (const [typeName, exts] of extMembersByType.entries()) {
+  const entry = classTable.get(typeName);
+  if (entry) {
+    for (const x of exts) entry.members.add(x);
+  }
+}
+
+// 7. Semantic checks across all Kotlin files
+const CHECKED_MEMBER_TYPES = new Set([
+  'Level1Config',
+  'Level1RuntimeDebugState',
+  'Level1DebugSnapshot',
+  'DevTuningConfig',
+  'HudSnapshot',
+  'HeroSim',
+  'EnemySim',
+  'InputState',
+  'ArmSolveResult',
+  'ArmCollisionInput',
+  'PlatformSurface',
+  'StairSurface',
+  'RampSurface',
+  'PolygonHeightField',
+]);
+
+for (const { rel, raw, stripped } of parsedFiles) {
+  const body = stripped.replace(/^\s*(?:package|import)\s+.*$/gm, '');
+
+  // 7a. Pure/GL boundary check
+  if (rel.startsWith('app/src/main/java/com/example/game/')) {
+    for (const m of raw.matchAll(/^\s*import\s+(com\.example\.gl(?:\.[^\s]+)?|android\.opengl(?:\.[^\s]+)?)/gm)) {
+      errors.push(`${rel}:${lineNumberAt(raw, m.index)}: pure/GL boundary violation — '${m[1]}' must not be imported in com.example.game`);
+    }
+  }
+
+  // 7b. Duplicate imports
+  const seenImports = new Set();
+  for (const m of raw.matchAll(/^\s*import\s+([A-Za-z0-9_.*]+(?:\s+as\s+[A-Za-z_]\w*)?)\s*$/gm)) {
+    const norm = m[1].replace(/\s+/g, ' ');
+    if (seenImports.has(norm)) {
+      errors.push(`${rel}:${lineNumberAt(raw, m.index)}: duplicate import '${norm}'`);
+    } else {
+      seenImports.add(norm);
+    }
+  }
+
+  // 7c. R.string.* verification
+  if (resStrings.size > 0) {
+    for (const m of body.matchAll(/\bR\.string\.([A-Za-z_]\w*)\b/g)) {
+      if (!resStrings.has(m[1])) {
+        errors.push(`${rel}:${lineNumberAt(body, m.index)}: missing string resource 'R.string.${m[1]}' in res/values/strings.xml`);
+      }
+    }
+  }
+
+  // 7d. Float property default using Double literal (e.g. 'val x: Float = 0.5')
+  for (const m of body.matchAll(/\b(?:val|var)\s+([A-Za-z_]\w*)\s*:\s*Float\s*=\s*(-?\d+\.\d+)(?![fFdDeE\d_])/g)) {
+    errors.push(`${rel}:${lineNumberAt(body, m.index)}: Float property '${m[1]}' initialized with Double literal '${m[2]}' (missing 'f')`);
+  }
+
+  // 7e. Top-level singleton member access (e.g. LEVEL1_CONFIG.jumpEnabled)
+  for (const [varName, typeName] of topLevelSingletons.entries()) {
+    const info = classTable.get(typeName);
+    if (!info || info.hasSupertype) continue;
+    const re = new RegExp(`(?<![.\\w])${varName}\\.([A-Za-z_]\\w*)\\b`, 'g');
+    for (const m of body.matchAll(re)) {
+      const member = m[1];
+      if (!info.members.has(member) && !KOTLIN_STD_MEMBERS.has(member)) {
+        errors.push(`${rel}:${lineNumberAt(body, m.index)}: unresolved member '${varName}.${member}' (not declared on ${typeName})`);
+      }
+    }
+  }
+
+  // 7f. Companion object member access on checked config/model classes
+  for (const typeName of CHECKED_MEMBER_TYPES) {
+    const info = classTable.get(typeName);
+    if (!info || info.companion.size === 0) continue;
+    const re = new RegExp(`(?<![.\\w])${typeName}\\.([A-Za-z_]\\w*)\\b`, 'g');
+    for (const m of body.matchAll(re)) {
+      const member = m[1];
+      if (!info.companion.has(member) && member !== 'Companion') {
+        errors.push(`${rel}:${lineNumberAt(body, m.index)}: unresolved companion member '${typeName}.${member}'`);
+      }
+    }
+  }
+
+  // 7g. Explicitly typed local/parameter/property receiver checks for core project classes
+  const typedVars = new Map();
+  for (const m of body.matchAll(/(?:val|var|\(|,)\s*([a-z][A-Za-z0-9_]*)\s*:\s*([A-Z][A-Za-z0-9_]*)(?![?<.])/g)) {
+    const vName = m[1];
+    const tName = m[2];
+    if (CHECKED_MEMBER_TYPES.has(tName)) {
+      const prev = typedVars.get(vName);
+      if (prev && prev !== tName) {
+        typedVars.set(vName, '__AMBIGUOUS__');
+      } else if (!prev) {
+        typedVars.set(vName, tName);
+      }
+    }
+  }
+
+  for (const [vName, tName] of typedVars.entries()) {
+    if (tName === '__AMBIGUOUS__') continue;
+    const info = classTable.get(tName);
+    if (!info || info.hasSupertype) continue;
+    const re = new RegExp(`(?<![.\\w])${vName}\\.([A-Za-z_]\\w*)\\b`, 'g');
+    for (const m of body.matchAll(re)) {
+      const member = m[1];
+      if (!info.members.has(member) && !KOTLIN_STD_MEMBERS.has(member)) {
+        errors.push(`${rel}:${lineNumberAt(body, m.index)}: unresolved member '${vName}.${member}' (type ${tName})`);
+      }
+    }
+  }
+}
+
+// 8. Basic XML tag balance check for AndroidManifest.xml and res/**/*.xml
 const xmlFiles = walkFiles(path.join(APP_SRC_DIR, 'main'), (f) => f.endsWith('.xml')).sort();
 for (const xf of xmlFiles) {
   const rel = path.relative(ROOT, xf);
@@ -414,4 +705,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(`[check-kotlin] Verified ${ktFiles.length} Kotlin files and ${xmlFiles.length} XML files: OK`);
+console.log(`[check-kotlin] Verified ${ktFiles.length} Kotlin files, ${topLevelSingletons.size} singleton(s), ${classTable.size} class/object defs, and ${xmlFiles.length} XML files: OK`);

@@ -918,8 +918,13 @@ data class StairSurface(
     fun heightAt(wx: Float, wz: Float): Float {
         val t = tAt(wx, wz)
         val n = stepCount.coerceAtLeast(1)
-        val stepIdx = ((t * n).toInt()).coerceIn(0, n)
-        // Blend smoothly across tread edges while retaining clear step risers
+        // Match rendered step boxes in MeshBuilder: step k in 0 until n spans [k/n, (k+1)/n]
+        // with top surface at startY + (endY - startY) * (k + 1) / n.
+        val stepIdx = if (t <= 1e-4f) {
+            0
+        } else {
+            kotlin.math.ceil((t * n - 1e-4f).toDouble()).toInt().coerceIn(1, n)
+        }
         val stepFrac = stepIdx.toFloat() / n.toFloat()
         return startY + (endY - startY) * stepFrac
     }

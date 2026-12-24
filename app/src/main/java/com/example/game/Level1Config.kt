@@ -169,14 +169,14 @@ data class Level1Config(
 
     // Vertical Movement & Polygon Testing Arena (v1.2.15)
     val jumpEnabled: Boolean = true,
-    val verticalGravity: Float = 22.0f,
-    val jumpVelocity: Float = 7.4f,
-    val maxStepUpHeightM: Float = 0.44f,
-    val maxWalkableSlopeDeg: Float = 34f,
-    val stairSnapDistM: Float = 0.35f,
-    val stepSmoothRate: Float = 16.0f,
+    val verticalGravity: Float = 21.5f,
+    val jumpVelocity: Float = 4.6f,
+    val maxStepUpHeightM: Float = 0.22f,
+    val maxWalkableSlopeDeg: Float = 25f,
+    val stairSnapDistM: Float = 0.32f,
+    val stepSmoothRate: Float = 10.3f,
     val dummyAttacksEnabled: Boolean = true,
-    val showVerticalDebug: Boolean = true,
+    val showVerticalDebug: Boolean = false,
 
     // Melee Auto-Aim (v1.2.1)
     val autoAimExtraRangeCells: Float = 1.0f,

@@ -590,20 +590,50 @@ class HeroAnimator {
         val upperBodyBusy = isAttacking || isSkillAnim || h.flaskAnimTimer > 0f || (h.isBlocking && hasShield)
         if (h.grounded && h.onStairs && walkBlend > 0.05f && h.dashTimer <= 0f) {
             val w = walkBlend
+            val sCycle = sin(renderWalkCycle)
+            val cCycle = abs(cos(renderWalkCycle))
+            val leftLift = sCycle.coerceAtLeast(0f)
+            val rightLift = (-sCycle).coerceAtLeast(0f)
             if (h.stairClimbDir > 0.05f) {
-                pose.rootY += 0.035f * w
-                pose.spinePitch += 9f * w
-                pose.headPitch -= 5f * w
-                pose.leftThighPitch -= 12f * w
-                pose.leftKneePitch += 24f * w
-                pose.rightThighPitch -= 12f * w
-                pose.rightKneePitch += 24f * w
+                // Ascending stairs: forward lean, alternating high-knee lift & upward drive
+                pose.rootY += (0.025f + 0.025f * cCycle) * w
+                pose.spinePitch += 11f * w
+                pose.headPitch -= 7f * w
+                pose.pelvisRoll += sCycle * 3.0f * w
+                pose.leftThighPitch -= (10f + 16f * leftLift) * w
+                pose.leftKneePitch += (18f + 26f * leftLift) * w
+                pose.leftAnklePitch -= 8f * leftLift * w
+                pose.rightThighPitch -= (10f + 16f * rightLift) * w
+                pose.rightKneePitch += (18f + 26f * rightLift) * w
+                pose.rightAnklePitch -= 8f * rightLift * w
+                if (!upperBodyBusy) {
+                    pose.leftArmPitch -= (8f + 10f * rightLift) * w
+                    pose.rightArmPitch -= (8f + 10f * leftLift) * w
+                    pose.leftElbowPitch -= 12f * w
+                    pose.rightElbowPitch -= 12f * w
+                }
             } else if (h.stairClimbDir < -0.05f) {
-                pose.spinePitch -= 6f * w
-                pose.leftKneePitch += 18f * w
-                pose.rightKneePitch += 18f * w
-                pose.leftAnklePitch -= 8f * w
-                pose.rightAnklePitch -= 8f * w
+                // Descending stairs: controlled step-down cadence (cautious lean back, looking down,
+                // alternating cushioned knee bend & toe-down reach onto lower tread — distinct from falling)
+                pose.rootY -= (0.035f + 0.022f * abs(sCycle)) * w
+                pose.spinePitch -= 9f * w
+                pose.headPitch += 12f * w
+                pose.pelvisRoll += sCycle * 3.5f * w
+                pose.pelvisPitch -= 4f * w
+                pose.leftThighPitch += (8f - 14f * leftLift) * w
+                pose.leftKneePitch += (16f + 20f * rightLift) * w
+                pose.leftAnklePitch -= (6f + 12f * leftLift) * w
+                pose.rightThighPitch += (8f - 14f * rightLift) * w
+                pose.rightKneePitch += (16f + 20f * leftLift) * w
+                pose.rightAnklePitch -= (6f + 12f * rightLift) * w
+                if (!upperBodyBusy) {
+                    pose.leftArmPitch += 6f * w
+                    pose.leftArmRoll -= 7f * w
+                    pose.leftElbowPitch -= 16f * w
+                    pose.rightArmPitch += 6f * w
+                    pose.rightArmRoll += 7f * w
+                    pose.rightElbowPitch -= 16f * w
+                }
             }
         }
         if (!h.grounded) {

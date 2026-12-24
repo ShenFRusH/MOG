@@ -2834,7 +2834,7 @@ class DungeonAndRpgTest {
         sim.startSandbox()
         sim.updateVerticalDebugSettings(Level1RuntimeDebugState())
 
-        // 1. Jumping raises hero Y off ground, gravity lands hero cleanly
+        // 1. Jumping raises hero Y off ground (apex = 4.6^2 / (2 * 21.5) ~= 0.49m), gravity lands hero cleanly
         val startY = sim.hero.y
         assertTrue(sim.hero.grounded)
         input.triggerJump()
@@ -2844,11 +2844,17 @@ class DungeonAndRpgTest {
             sim.step(0.016f)
             if (sim.hero.y > maxY) maxY = sim.hero.y
         }
-        assertTrue("Jump must gain meaningful altitude (start=$startY, max=$maxY)", maxY > startY + 0.65f)
+        assertTrue("Jump must gain meaningful altitude (start=$startY, max=$maxY)", maxY > startY + 0.38f)
         assertTrue("Hero must return to grounded state after jump", sim.hero.grounded)
         assertEquals(startY, sim.hero.y, 0.08f)
 
-        // 2. Walking up staircase 1 (x=13.5, z from 12.6 toward 9.0, 0m -> 1.20m) climbs smoothly
+        // 2a. StairSurface.heightAt matches rendered MeshBuilder step box tops ((k+1)/n)
+        val stair1 = sim.floor.stairs[0]
+        assertEquals(0.00f, stair1.heightAt(13.5f, 12.60f), 0.01f)
+        assertEquals(0.20f, stair1.heightAt(13.5f, 12.30f), 0.01f)
+        assertEquals(1.20f, stair1.heightAt(13.5f, 9.30f), 0.01f)
+
+        // 2b. Walking up staircase 1 (x=13.5, z from 12.9 toward 9.0, 0m -> 1.20m) climbs smoothly
         sim.hero.x = 13.5f
         sim.hero.z = 12.9f
         sim.hero.y = 0f
@@ -2860,18 +2866,40 @@ class DungeonAndRpgTest {
             sim.step(0.016f)
         }
         input.setMove(0f, 0f)
-        assertTrue("Hero should climb staircase onto ~1.20m deck (y=${sim.hero.y})", sim.hero.y > 0.90f)
+        assertTrue("Hero should climb staircase onto ~1.20m deck (y=${sim.hero.y})", sim.hero.y > 1.15f)
+        assertTrue("Hero should stay grounded at top of stairs", sim.hero.grounded)
+
+        // 2c. Walking down staircase 1 stays grounded (no falling state) and triggers descent direction
+        sim.hero.x = 13.5f
+        sim.hero.z = 9.05f
+        sim.hero.y = 1.20f
+        sim.hero.vy = 0f
+        sim.hero.grounded = true
+        sim.hero.onStairs = true
+        input.setMove(0f, 1f)
+        var sawDescent = false
+        var fellOnStairs = false
+        repeat(120) {
+            nowMs += 16L
+            sim.step(0.016f)
+            if (sim.hero.onStairs && sim.hero.stairClimbDir < -0.5f) sawDescent = true
+            if (sim.hero.onStairs && (!sim.hero.grounded || sim.hero.isFalling)) fellOnStairs = true
+        }
+        input.setMove(0f, 0f)
+        assertTrue("Hero must trigger stair descent animation direction on way down", sawDescent)
+        assertTrue("Hero must NOT enter falling state while walking down stairs", !fellOnStairs)
+        assertEquals(0.0f, sim.hero.y, 0.08f)
 
         // 3. Low curb (0.18m) is walkable, high ledge (1.15m) blocks ground walking from 0m
         assertTrue("0.18m curb should be walkable from ground", sim.canStand(3.4f, 12.2f, sim.hero.radius))
         sim.hero.y = 0f
         assertTrue("1.15m ledge should block horizontal walk at y=0", !sim.canStand(6.0f, 9.4f, sim.hero.radius))
 
-        // 4. Gentle ramp (~17.4 deg) walkable vs steep slope (~44.3 deg) blocked
+        // 4. Gentle ramp (~17.4 deg) walkable vs steep slope (~44.3 deg) blocked under 25 deg cap
         val gentleRamp = sim.floor.ramps[0]
         val steepRamp = sim.floor.ramps[1]
-        assertTrue("Gentle ramp should be under 34 deg", gentleRamp.slopeDeg() < 34f)
-        assertTrue("Steep ramp should exceed 34 deg", steepRamp.slopeDeg() > 34f)
+        assertTrue("Gentle ramp should be under 25 deg", gentleRamp.slopeDeg() < 25f)
+        assertTrue("Steep ramp should exceed 25 deg", steepRamp.slopeDeg() > 25f)
         assertTrue("Steep ramp mid-point blocked at y=0", !sim.canStand(steepRamp.minX + 1.0f, steepRamp.minZ + 1.0f, sim.hero.radius))
     }
 

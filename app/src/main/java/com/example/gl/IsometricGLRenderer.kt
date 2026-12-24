@@ -210,6 +210,8 @@ class IsometricGLRenderer(
     private var lastShadowFlagsHash = 0
     private var shadowDirty = true
     private var lastFogMaskRebakeNs = 0L
+    private var lastWallMaskCryptGateAlive = true
+    private var lastWallMaskStoreDoorAlive = true
 
     // Single shared environment torch fire calculation + dynamic batch VBO (max 7 active slots; default 4 in FOV)
     private val sharedEnvFireState = SharedEnvTorchFire.FrameState()
@@ -484,6 +486,18 @@ class IsometricGLRenderer(
                 lastShadowHeroZ = Float.NaN
                 lastShadowHeroYaw = Float.NaN
                 resetLightAndOcclusionState()
+                var initCryptGateAlive = true
+                var initStoreDoorAlive = true
+                for (oi in floor.obstacles.indices) {
+                    val o = floor.obstacles[oi]
+                    when (o.kind) {
+                        ObstacleKind.CRYPT_GATE -> initCryptGateAlive = o.alive
+                        ObstacleKind.STOREHOUSE_DOOR -> initStoreDoorAlive = o.alive
+                        else -> Unit
+                    }
+                }
+                lastWallMaskCryptGateAlive = initCryptGateAlive
+                lastWallMaskStoreDoorAlive = initStoreDoorAlive
             }
 
             val hdx = hero.x - hero.prevX
@@ -560,18 +574,43 @@ class IsometricGLRenderer(
             if (l1 != null && !greyboxMode) {
                 cutawayController.update(
                     l1 = l1,
+                    obstacles = floor.obstacles,
                     camEyeX = camEyeX,
                     camEyeY = camEyeY,
                     camEyeZ = camEyeZ,
                     heroX = renderHeroX,
                     heroZ = renderHeroZ,
                     dt = dt,
-                    rInnerOutside = dbg.cutRadiusInnerM,
-                    rOuterOutside = dbg.cutRadiusOuterM,
-                    rInnerInside = dbg.cutRadiusInsideInnerM,
-                    rOuterInside = dbg.cutRadiusInsideOuterM,
-                    roofFadeSec = dbg.roofFadeSec
+                    cutEnabled = dbg.cutEnabled,
+                    cutWallHeightM = dbg.cutWallHeightM,
+                    cutFadeSec = dbg.cutFadeSec,
+                    roofFadeSec = dbg.roofFadeSec,
+                    heroMarginM = dbg.cutHeroMarginM
                 )
+                val cmWallCheck = cemeteryMeshes
+                if (cmWallCheck != null && cmWallCheck.wallLightMaskTexId != 0) {
+                    var cryptGateAlive = true
+                    var storeDoorAlive = true
+                    for (oi in floor.obstacles.indices) {
+                        val o = floor.obstacles[oi]
+                        when (o.kind) {
+                            ObstacleKind.CRYPT_GATE -> cryptGateAlive = o.alive
+                            ObstacleKind.STOREHOUSE_DOOR -> storeDoorAlive = o.alive
+                            else -> Unit
+                        }
+                    }
+                    if (cryptGateAlive != lastWallMaskCryptGateAlive || storeDoorAlive != lastWallMaskStoreDoorAlive) {
+                        val rebakedWallMask = WallLightMaskBuilder.bakeLevel1(l1, floor, cmWallCheck.wallLightMaskWidth)
+                        GlTextureHelper.updateLuminanceMask(
+                            cmWallCheck.wallLightMaskTexId,
+                            rebakedWallMask.texels,
+                            rebakedWallMask.width,
+                            rebakedWallMask.height
+                        )
+                        lastWallMaskCryptGateAlive = cryptGateAlive
+                        lastWallMaskStoreDoorAlive = storeDoorAlive
+                    }
+                }
             } else {
                 cutawayController.reset()
             }
@@ -697,6 +736,7 @@ class IsometricGLRenderer(
                 val shadowCheckRadSq = shadowCheckRad * shadowCheckRad
                 for (ei in enemiesForVis.indices) {
                     val e = enemiesForVis[ei]
+                    if (isHiddenInUnenteredRoom(e.x, e.z, l1, dbg)) continue
                     val dxRaw = e.x - renderHeroX
                     val dzRaw = e.z - renderHeroZ
                     val dSqRaw = dxRaw * dxRaw + dzRaw * dzRaw
@@ -707,6 +747,7 @@ class IsometricGLRenderer(
                     val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
                     val ex = e.prevX + edx * eAlpha
                     val ez = e.prevZ + edz * eAlpha
+                    if (isHiddenInUnenteredRoom(ex, ez, l1, dbg)) continue
                     val dx = ex - renderHeroX
                     val dz = ez - renderHeroZ
                     val dSq = dx * dx + dz * dz
@@ -880,11 +921,18 @@ class IsometricGLRenderer(
                     shadowDirY = activeShadowDir[1],
                     shadowDirZ = activeShadowDir[2],
                     shadowCasterSlot = activeShadowCasterSlot.toFloat(),
-                    shadowCasterWeight = activeShadowCasterWeight
+                    shadowCasterWeight = activeShadowCasterWeight,
+                    wallMaskEnabled = dbg.torchWallOcclusionEnabled
                 )
             }
 
-            // Begin lit PBR pass
+            // Begin lit PBR pass with baked 2D wall light-occlusion mask
+            val activeWallMaskTex = if (isLevel1) cm?.wallLightMaskTexId ?: 0 else dungeonMeshes?.wallLightMaskTexId ?: 0
+            val activeWallMaskOriginX = if (isLevel1) cm?.wallLightMaskOriginX ?: 0f else dungeonMeshes?.wallLightMaskOriginX ?: 0f
+            val activeWallMaskOriginZ = if (isLevel1) cm?.wallLightMaskOriginZ ?: 0f else dungeonMeshes?.wallLightMaskOriginZ ?: 0f
+            val activeWallMaskInvX = if (isLevel1) cm?.wallLightMaskInvSizeX ?: 1f else dungeonMeshes?.wallLightMaskInvSizeX ?: 1f
+            val activeWallMaskInvZ = if (isLevel1) cm?.wallLightMaskInvSizeZ ?: 1f else dungeonMeshes?.wallLightMaskInvSizeZ ?: 1f
+            val activeWallMaskMaxDist = if (isLevel1) cm?.wallLightMaskMaxDist ?: 1.6f else dungeonMeshes?.wallLightMaskMaxDist ?: 1.6f
             beginLitPass(
                 camEyeX, camEyeY, camEyeZ,
                 renderHeroX, renderHeroZ,
@@ -904,7 +952,14 @@ class IsometricGLRenderer(
                 shadowDirZ = activeShadowDir[2],
                 shadowCasterSlot = activeShadowCasterSlot.toFloat(),
                 shadowCasterWeight = activeShadowCasterWeight,
-                lightsAlreadyLinearized = true
+                lightsAlreadyLinearized = true,
+                wallMaskTexId = activeWallMaskTex,
+                wallMaskOriginX = activeWallMaskOriginX,
+                wallMaskOriginZ = activeWallMaskOriginZ,
+                wallMaskInvSizeX = activeWallMaskInvX,
+                wallMaskInvSizeZ = activeWallMaskInvZ,
+                wallMaskMaxDist = activeWallMaskMaxDist,
+                wallMaskEnabled = !isLevel1 || dbg.torchWallOcclusionEnabled
             )
 
             var visibleCount = 0
@@ -912,20 +967,8 @@ class IsometricGLRenderer(
             val litOpaqueStartTri = lit.triangleCount
 
             if (l1 != null && cm != null) {
-                lit.setCutParams(
-                    targetX = cutawayController.targetX,
-                    targetY = cutawayController.targetY,
-                    targetZ = cutawayController.targetZ,
-                    dirX = cutawayController.dirX,
-                    dirY = cutawayController.dirY,
-                    dirZ = cutawayController.dirZ,
-                    floorY = cutawayController.heroFloorY,
-                    floorBandM = dbg.cutFloorBandM,
-                    behindMarginM = dbg.cutBehindMarginM,
-                    rInnerM = cutawayController.activeRInner,
-                    rOuterM = cutawayController.activeROuter,
-                    debugZone = dbg.showCutDebug
-                )
+                lit.setCutDebug(dbg.showCutDebug)
+                lit.setCutBoxes(0)
 
                 // Floors, stairs and pit walls never cut
                 lit.setCutMode(0)
@@ -933,33 +976,45 @@ class IsometricGLRenderer(
                 drawStaticLit(cm.stepsMesh, textures.cryptSteps, 0.82f, 0.82f, 0.84f, 0.12f)
                 drawStaticLit(cm.storeFloorMesh, textures.weatheredWood, 0.70f, 0.64f, 0.56f, 0.05f)
 
-                // Building walls: always-on LOS cylinder discard cutaway
-                GLES20.glDisable(GLES20.GL_CULL_FACE)
-                lit.setCutMode(1)
-                drawStaticLit(cm.cryptWallNorth, textures.mossyStone, 0.84f, 0.84f, 0.80f, 0.08f)
-                drawStaticLit(cm.cryptWallSouth, textures.mossyStone, 0.84f, 0.84f, 0.80f, 0.08f)
-                drawStaticLit(cm.cryptWallWest, textures.mossyStone, 0.84f, 0.84f, 0.80f, 0.08f)
-                drawStaticLit(cm.cryptWallEast, textures.mossyStone, 0.84f, 0.84f, 0.80f, 0.08f)
-                drawStaticLit(cm.storeWallNorth, textures.brickPillar, 0.86f, 0.82f, 0.78f, 0.08f)
-                drawStaticLit(cm.storeWallSouth, textures.brickPillar, 0.86f, 0.82f, 0.78f, 0.08f)
-                drawStaticLit(cm.storeWallWest, textures.brickPillar, 0.86f, 0.82f, 0.78f, 0.08f)
-                drawStaticLit(cm.storeWallEast, textures.brickPillar, 0.86f, 0.82f, 0.78f, 0.08f)
+                // Building walls: single solid cross-section horizontal cut (GL_CULL_FACE stays ON, sealed top cap)
+                fun drawCuttableWall(mesh: GlMesh, texId: Int, cr: Float, cg: Float, cb: Float, blend: Float, cutY: Float) {
+                    if (dbg.cutEnabled && blend > 0.002f) {
+                        lit.setCutMode(1, cutY, 0.35f)
+                    } else {
+                        lit.setCutMode(0)
+                    }
+                    drawStaticLit(mesh, texId, cr, cg, cb, 0.08f)
+                }
 
-                // Building roofs: smooth per-building hide when hero is inside + LOS cutaway from outside
-                lit.setCutMode(2, cutawayController.cryptRoofHide)
-                drawStaticLit(cm.cryptRoofMesh, textures.mossyStone, 0.62f, 0.64f, 0.66f, 0.06f)
-                lit.setCutMode(2, cutawayController.storeRoofHide)
-                drawStaticLit(cm.storeRoofMesh, textures.weatheredWood, 0.62f, 0.56f, 0.50f, 0.05f)
+                drawCuttableWall(cm.cryptWallNorth, textures.mossyStone, 0.84f, 0.84f, 0.80f, cutawayController.cryptWallNorthCut, cutawayController.wallCutYForCryptNorth(l1, dbg.cutWallHeightM))
+                drawCuttableWall(cm.cryptWallSouth, textures.mossyStone, 0.84f, 0.84f, 0.80f, cutawayController.cryptWallSouthCut, cutawayController.wallCutYForCryptSouth(l1, dbg.cutWallHeightM))
+                drawCuttableWall(cm.cryptWallWest, textures.mossyStone, 0.84f, 0.84f, 0.80f, cutawayController.cryptWallWestCut, cutawayController.wallCutYForCryptWest(l1, dbg.cutWallHeightM))
+                drawCuttableWall(cm.cryptWallEast, textures.mossyStone, 0.84f, 0.84f, 0.80f, cutawayController.cryptWallEastCut, cutawayController.wallCutYForCryptEast(l1, dbg.cutWallHeightM))
+
+                drawCuttableWall(cm.storeWallNorth, textures.brickPillar, 0.86f, 0.82f, 0.78f, cutawayController.storeWallNorthCut, cutawayController.wallCutYForStoreNorth(l1, dbg.cutWallHeightM))
+                drawCuttableWall(cm.storeWallSouth, textures.brickPillar, 0.86f, 0.82f, 0.78f, cutawayController.storeWallSouthCut, cutawayController.wallCutYForStoreSouth(l1, dbg.cutWallHeightM))
+                drawCuttableWall(cm.storeWallWest, textures.brickPillar, 0.86f, 0.82f, 0.78f, cutawayController.storeWallWestCut, cutawayController.wallCutYForStoreWest(l1, dbg.cutWallHeightM))
+                drawCuttableWall(cm.storeWallEast, textures.brickPillar, 0.86f, 0.82f, 0.78f, cutawayController.storeWallEastCut, cutawayController.wallCutYForStoreEast(l1, dbg.cutWallHeightM))
+
+                // Doorway overhead lintels fade out cleanly as their wall cuts open
                 lit.setCutMode(0)
-                GLES20.glEnable(GLES20.GL_CULL_FACE)
+                val cryptDoorCut = if (l1.crypt.doorFacingDirY < 0) cutawayController.cryptWallNorthCut else cutawayController.cryptWallSouthCut
+                val storeDoorCut = if (l1.storehouse.doorFacingDirY < 0) cutawayController.storeWallNorthCut else cutawayController.storeWallSouthCut
+                drawFadingArchMesh(cm.cryptLintelMesh, textures.mossyStone, 0.84f, 0.84f, 0.80f, 0.08f, if (dbg.cutEnabled) (cryptDoorCut / 0.18f).coerceIn(0f, 1f) else 0f)
+                drawFadingArchMesh(cm.storeLintelMesh, textures.brickPillar, 0.86f, 0.82f, 0.78f, 0.08f, if (dbg.cutEnabled) (storeDoorCut / 0.18f).coerceIn(0f, 1f) else 0f)
 
-                // Step C: Static world chunk batches (indestructible stones, graves, iron fences, pillars, gate, boulders, stumps, logs, torch poles, bushes)
+                // Building roofs: smooth alpha fade (never Bayer dithered on top of cut walls)
+                drawFadingArchMesh(cm.cryptRoofMesh, textures.mossyStone, 0.62f, 0.64f, 0.66f, 0.06f, if (dbg.cutEnabled) cutawayController.cryptRoofHide else 0f)
+                drawFadingArchMesh(cm.storeRoofMesh, textures.weatheredWood, 0.62f, 0.56f, 0.50f, 0.05f, if (dbg.cutEnabled) cutawayController.storeRoofHide else 0f)
+
+                // Step C: Static world chunk batches (trees untouched; pillars capped solid; iron fences cleanly clipped)
                 val grid = cm.spatialGrid
                 if (dbg.perfStaticBatching) {
                     val batchRad = LEVEL1_CONFIG.obstacleCullRadiusMeters
                     val batchRadSq = batchRad * batchRad
                     val batches = cm.staticBatches
-                    var cullDisabled = false
+                    val occCount = if (dbg.cutEnabled) cutawayController.activeOccluderCount else 0
+                    lit.setCutBoxes(occCount, cutawayController.activeOccluderRects, cutawayController.activeOccluderCutY)
                     for (ci in batches.indices) {
                         val ch = batches[ci]
                         val cdx = ch.centerX - renderHeroX
@@ -973,24 +1028,18 @@ class IsometricGLRenderer(
                             val dr = draws[di]
                             if (dr.isFence && !dbg.perfFencesEnabled) continue
                             if (dr.isTree && !dbg.perfTreesEnabled) continue
-                            if (dr.isCuttable) {
-                                if (!cullDisabled) {
-                                    GLES20.glDisable(GLES20.GL_CULL_FACE)
-                                    cullDisabled = true
-                                }
-                                lit.setCutMode(1)
-                            } else {
-                                if (cullDisabled) {
-                                    GLES20.glEnable(GLES20.GL_CULL_FACE)
-                                    cullDisabled = false
-                                }
+                            if (dr.isTree || !dr.isCuttable || occCount == 0) {
                                 lit.setCutMode(0)
+                            } else if (dr.isFence || dr.texId == textures.ironFence || dr.texId == textures.rustedIron || dr.texId == textures.ironFenceAtlasTex) {
+                                lit.setCutMode(3)
+                            } else {
+                                lit.setCutMode(1)
                             }
                             lit.drawBatched(dr.mesh, identityMatrix, activeVp, dr.texId, 1f, 1f, 1f, dr.spec, 0f, alphaCutoff = dr.alphaCutoff)
                             visibleCount++
                         }
                     }
-                    if (cullDisabled) GLES20.glEnable(GLES20.GL_CULL_FACE)
+                    lit.setCutBoxes(0)
                     lit.setCutMode(0)
                 }
 
@@ -1038,12 +1087,11 @@ class IsometricGLRenderer(
                     }
                 }
 
-                // Trees (opaque bare autumn oaks & spruces) — batched in static chunks when perfStaticBatching is ON
+                // Trees (opaque bare autumn oaks & spruces) — excluded from cutaway as requested
                 val treeCull = LEVEL1_CONFIG.treeCullRadiusMeters
                 val treeCullSq = treeCull * treeCull
                 if (dbg.perfTreesEnabled && !dbg.perfStaticBatching) {
-                    GLES20.glDisable(GLES20.GL_CULL_FACE)
-                    lit.setCutMode(1)
+                    lit.setCutMode(0)
                     if (dbg.perfChunkCulling) {
                         grid.chunkRangeForRadius(renderHeroX, renderHeroZ, treeCull, chunkBoundsScratch)
                         val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
@@ -1074,8 +1122,6 @@ class IsometricGLRenderer(
                             visibleCount++
                         }
                     }
-                    lit.setCutMode(0)
-                    GLES20.glEnable(GLES20.GL_CULL_FACE)
                 }
 
                 // Dry bushes (only when static batching is OFF)
@@ -1132,7 +1178,7 @@ class IsometricGLRenderer(
                                 val dz = o.z - renderHeroZ
                                 if (dx * dx + dz * dz > obsCullSq) continue
                                 if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
-                                drawLevel1SingleObstacle(cm, o, 0f, time, dbg.perfMergedFence)
+                                drawLevel1SingleObstacle(cm, o, 0f, time, dbg.perfMergedFence, dbg.cutEnabled)
                                 visibleCount++
                             }
                         }
@@ -1147,16 +1193,16 @@ class IsometricGLRenderer(
                         val dz = o.z - renderHeroZ
                         if (dx * dx + dz * dz > obsCullSq) continue
                         if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
-                        drawLevel1SingleObstacle(cm, o, 0f, time, dbg.perfMergedFence)
+                        drawLevel1SingleObstacle(cm, o, 0f, time, dbg.perfMergedFence, dbg.cutEnabled)
                         visibleCount++
                     }
                 }
 
-                // Reset cutaway and culling before props/chests
+                // Reset cutaway before props/chests
                 lit.setCutMode(0)
-                GLES20.glEnable(GLES20.GL_CULL_FACE)
+                lit.setCutBoxes(0)
 
-                // Breakable props (crates — always individual destructibles)
+                // Breakable props (crates — suppressed inside unentered rooms with Fog of War)
                 val propCull = LEVEL1_CONFIG.propCullRadiusMeters
                 val propCullSq = propCull * propCull
                 if (dbg.perfChunkCulling) {
@@ -1168,6 +1214,7 @@ class IsometricGLRenderer(
                             val bucket = grid.propChunks[cy * grid.chunkCols + cx]
                             for (pi in bucket.indices) {
                                 val p = floor.props[bucket[pi]]
+                                if (isHiddenInUnenteredRoom(p.x, p.z, l1, dbg)) continue
                                 val dx = p.x - renderHeroX
                                 val dz = p.z - renderHeroZ
                                 if (dx * dx + dz * dz > propCullSq) continue
@@ -1181,6 +1228,7 @@ class IsometricGLRenderer(
                     val props = floor.props
                     for (pi in props.indices) {
                         val p = props[pi]
+                        if (isHiddenInUnenteredRoom(p.x, p.z, l1, dbg)) continue
                         val dx = p.x - renderHeroX
                         val dz = p.z - renderHeroZ
                         if (dx * dx + dz * dz > propCullSq) continue
@@ -1190,7 +1238,7 @@ class IsometricGLRenderer(
                     }
                 }
 
-                // Loot chests
+                // Loot chests (suppressed inside unentered rooms with Fog of War)
                 val chestCull = LEVEL1_CONFIG.chestCullRadiusMeters
                 val chestCullSq = chestCull * chestCull
                 if (dbg.perfChunkCulling) {
@@ -1202,6 +1250,7 @@ class IsometricGLRenderer(
                             val bucket = grid.chestChunks[cy * grid.chunkCols + cx]
                             for (ci in bucket.indices) {
                                 val c = floor.chests[bucket[ci]]
+                                if (isHiddenInUnenteredRoom(c.x, c.z, l1, dbg)) continue
                                 val dx = c.x - renderHeroX
                                 val dz = c.z - renderHeroZ
                                 if (dx * dx + dz * dz > chestCullSq) continue
@@ -1215,6 +1264,7 @@ class IsometricGLRenderer(
                     val chests = floor.chests
                     for (ci in chests.indices) {
                         val c = chests[ci]
+                        if (isHiddenInUnenteredRoom(c.x, c.z, l1, dbg)) continue
                         val dx = c.x - renderHeroX
                         val dz = c.z - renderHeroZ
                         if (dx * dx + dz * dz > chestCullSq) continue
@@ -1301,10 +1351,11 @@ class IsometricGLRenderer(
             val litActorsStartDc = lit.drawCalls
             val litActorsStartTri = lit.triangleCount
 
-            // Loot drops (height-matched to ground terrain)
+            // Loot drops (height-matched to ground terrain, suppressed in unentered rooms)
             val lootDrops = simulation.lootDrops
             for (di in lootDrops.indices) {
                 val d = lootDrops[di]
+                if (isHiddenInUnenteredRoom(d.x, d.z, l1, dbg)) continue
                 val dy = floor.terrainHeightAtSim(d.x, d.z)
                 val bob = dy + d.y + sin(time * 3.4f + d.id) * 0.045f
                 when (d.kind) {
@@ -1554,13 +1605,43 @@ class IsometricGLRenderer(
                 }
             }
 
-            // Prepare unlit state for Overlays + Transparent passes
+            // Prepare unlit state for Room Fog of War, Overlays + Transparent passes
             GLES20.glUseProgram(unlit.programId)
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glDepthMask(false)
             GLES20.glUniform1i(unlit.uTex, 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+
+            // Interior Fog of War shroud for unentered Crypt and Storehouse buildings
+            if (l1 != null && dbg.roomFogEnabled) {
+                if (cutawayController.cryptInteriorFogAlpha > 0.01f) {
+                    val c = l1.crypt
+                    drawBuildingFogOfWar(
+                        minX = c.minX + 0.14f,
+                        maxX = c.maxX - 0.14f,
+                        minZ = c.minY + 0.14f,
+                        maxZ = c.maxY - 0.14f,
+                        floorY = c.floorZ,
+                        height = (c.wallHeight * 0.72f).coerceAtLeast(1.35f),
+                        alpha = cutawayController.cryptInteriorFogAlpha,
+                        time = time
+                    )
+                }
+                if (cutawayController.storeInteriorFogAlpha > 0.01f) {
+                    val s = l1.storehouse
+                    drawBuildingFogOfWar(
+                        minX = s.minX + 0.12f,
+                        maxX = s.maxX - 0.12f,
+                        minZ = s.minY + 0.12f,
+                        maxZ = s.maxY - 0.12f,
+                        floorY = s.floorZ,
+                        height = (s.wallHeight * 0.72f).coerceAtLeast(1.25f),
+                        alpha = cutawayController.storeInteriorFogAlpha,
+                        time = time
+                    )
+                }
+            }
 
             // Stage: Debug Visual Overlays
             perfProfiler.beginStage(PerfProfiler.STAGE_OVERLAYS)
@@ -1591,6 +1672,7 @@ class IsometricGLRenderer(
             val decals = simulation.groundDecals
             for (di in decals.indices) {
                 val dec = decals[di]
+                if (isHiddenInUnenteredRoom(dec.x, dec.z, l1, dbg)) continue
                 val frac = (dec.life / dec.maxLife).coerceIn(0f, 1f)
                 val alpha = dec.maxAlpha * (if (frac > 0.85f) 1f else frac / 0.85f)
                 val d = dec.radius * 2f
@@ -1789,8 +1871,8 @@ class IsometricGLRenderer(
                         insideBuilding = cutawayController.insideBuilding,
                         cryptRoofHide = cutawayController.cryptRoofHide,
                         storeRoofHide = cutawayController.storeRoofHide,
-                        activeCutRInner = cutawayController.activeRInner,
-                        activeCutROuter = cutawayController.activeROuter,
+                        activeCutRInner = if (dbg.cutEnabled) dbg.cutWallHeightM else 0f,
+                        activeCutROuter = dbg.cutHeroMarginM,
                         perfMetrics = perfSnap,
                         projectOutXY = projOutXY,
                         projectInto = ::projectWorldToNormScreenInto
@@ -1805,8 +1887,8 @@ class IsometricGLRenderer(
                         insideBuilding = cutawayController.insideBuilding,
                         cryptRoofHide = cutawayController.cryptRoofHide,
                         storeRoofHide = cutawayController.storeRoofHide,
-                        activeCutRInner = cutawayController.activeRInner,
-                        activeCutROuter = cutawayController.activeROuter,
+                        activeCutRInner = if (dbg.cutEnabled) dbg.cutWallHeightM else 0f,
+                        activeCutROuter = dbg.cutHeroMarginM,
                         perfMetrics = perfSnap,
                         projectOutXY = projOutXY,
                         projectInto = ::projectWorldToNormScreenInto
@@ -1867,18 +1949,97 @@ class IsometricGLRenderer(
         lit.drawBatched(cm.treeCache.getOrBuildBush(np.variant), modelMatrix, activeVp, textures.oakBark, 1f, 1f, 1f, 0.04f, 0f, alphaCutoff = 0f)
     }
 
+    private fun isHiddenInUnenteredRoom(
+        x: Float,
+        z: Float,
+        l1: com.example.game.Level1Data?,
+        dbg: Level1RuntimeDebugState
+    ): Boolean {
+        if (l1 == null || !dbg.roomFogEnabled) return false
+        if (cutawayController.cryptInteriorFogAlpha > 0.85f) {
+            val c = l1.crypt
+            if (x in c.minX..c.maxX && z in c.minY..c.maxY) return true
+        }
+        if (cutawayController.storeInteriorFogAlpha > 0.85f) {
+            val s = l1.storehouse
+            if (x in s.minX..s.maxX && z in s.minY..s.maxY) return true
+        }
+        return false
+    }
+
+    private fun drawFadingArchMesh(
+        mesh: GlMesh,
+        texId: Int,
+        r: Float,
+        g: Float,
+        b: Float,
+        spec: Float,
+        hideAmount: Float
+    ) {
+        if (hideAmount >= 0.99f) return
+        lit.setCutMode(0)
+        if (hideAmount <= 0.01f) {
+            lit.draw(mesh, identityMatrix, activeVp, texId, r, g, b, spec, 0f, opacity = 1f)
+            return
+        }
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        lit.draw(mesh, identityMatrix, activeVp, texId, r, g, b, spec, 0f, opacity = (1f - hideAmount).coerceIn(0f, 1f))
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun drawBuildingFogOfWar(
+        minX: Float,
+        maxX: Float,
+        minZ: Float,
+        maxZ: Float,
+        floorY: Float,
+        height: Float,
+        alpha: Float,
+        time: Float
+    ) {
+        val sx = (maxX - minX).coerceAtLeast(0.5f)
+        val sz = (maxZ - minZ).coerceAtLeast(0.5f)
+        val cx = (minX + maxX) * 0.5f
+        val cz = (minZ + maxZ) * 0.5f
+
+        // 1. Opaque midnight-slate shroud hiding room interior until hero steps inside
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, cx, floorY + height * 0.5f + 0.02f, cz)
+        Matrix.scaleM(modelMatrix, 0, sx, height, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES20.glUniform4f(unlit.uColor, 0.048f, 0.060f, 0.088f, (alpha * 0.94f).coerceIn(0f, 0.96f))
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
+        cube.drawUnlit(unlit)
+
+        // 2. Swirling mist surface sheets across top of unentered interior volume
+        val driftX = sin(time * 0.35f) * 0.12f
+        val driftZ = cos(time * 0.28f) * 0.12f
+        drawGroundSprite(cx + driftX, floorY + height * 0.72f, cz + driftZ, sx * 0.96f, sz * 0.96f, 0f, textures.groundNoiseTex, 0.12f, 0.15f, 0.21f, (alpha * 0.62f).coerceIn(0f, 0.8f))
+        drawGroundSprite(cx - driftX, floorY + height + 0.03f, cz - driftZ, sx * 0.98f, sz * 0.98f, 0f, textures.groundNoiseTex, 0.14f, 0.18f, 0.25f, (alpha * 0.58f).coerceIn(0f, 0.8f))
+    }
+
     private fun drawLevel1SingleObstacle(
         cm: CemeteryMeshSet,
         o: ObstacleSim,
         groundY: Float,
         time: Float,
-        useMergedFence: Boolean
+        useMergedFence: Boolean,
+        cutEnabled: Boolean
     ) {
         val isFence = o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE
-        val cuttable = CutawayController.isCuttableObstacle(o)
-        if (cuttable) {
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
-            lit.setCutMode(1)
+        val cutY = if (cutEnabled && CutawayController.isCuttableObstacle(o)) {
+            cutawayController.cutYForObstacle(o.id, 999f)
+        } else {
+            999f
+        }
+        if (cutY < 900f) {
+            val clipOnly = isFence || o.kind == ObstacleKind.ENTRANCE_IRON_GATE
+            lit.setCutBoxes(0)
+            lit.setCutMode(if (clipOnly) 3 else 1, cutY, 0.38f)
         } else {
             lit.setCutMode(0)
         }
@@ -1889,11 +2050,9 @@ class IsometricGLRenderer(
             val texId = if (o.kind == ObstacleKind.WOOD_FENCE) textures.woodFenceAtlasTex else textures.ironFenceAtlasTex
             val spec = if (o.kind == ObstacleKind.WOOD_FENCE) 0.08f else 0.56f
             lit.drawBatched(cm.fenceCache.getOrBuild(o, textures), modelMatrix, activeVp, texId, 1f, 1f, 1f, spec, 0f)
-            if (cuttable) GLES20.glEnable(GLES20.GL_CULL_FACE)
             return
         }
-        envRenderer.drawLevel1Obstacle(lit, vpMatrix, o, groundY, time)
-        if (cuttable) GLES20.glEnable(GLES20.GL_CULL_FACE)
+        envRenderer.drawLevel1Obstacle(lit, vpMatrix, o, groundY, time, cutHeightY = cutY)
     }
 
     private fun drawLevel1CrateOrDebris(p: PropSim, py: Float) {
@@ -2291,7 +2450,8 @@ class IsometricGLRenderer(
         shadowDirY: Float = ShadowMap.KEY_LIGHT_DIR[1],
         shadowDirZ: Float = ShadowMap.KEY_LIGHT_DIR[2],
         shadowCasterSlot: Float = -1f,
-        shadowCasterWeight: Float = 0f
+        shadowCasterWeight: Float = 0f,
+        wallMaskEnabled: Boolean = true
     ) {
         GLES20.glUseProgram(terrainProgram.programId)
         GLES20.glDisable(GLES20.GL_BLEND)
@@ -2326,6 +2486,22 @@ class IsometricGLRenderer(
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.dirtMud01)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowMap.depthTexId)
+        if (wallMaskEnabled && cm.wallLightMaskTexId != 0) {
+            GLES20.glUniform1i(terrainProgram.uWallMaskTex, 4)
+            GLES20.glUniform4f(
+                terrainProgram.uWallMaskBounds,
+                cm.wallLightMaskOriginX,
+                cm.wallLightMaskOriginZ,
+                cm.wallLightMaskInvSizeX,
+                cm.wallLightMaskInvSizeZ
+            )
+            GLES20.glUniform1f(terrainProgram.uWallMaskMaxDist, cm.wallLightMaskMaxDist)
+            GLES20.glUniform1f(terrainProgram.uWallMaskEnabled, 1f)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cm.wallLightMaskTexId)
+        } else {
+            GLES20.glUniform1f(terrainProgram.uWallMaskEnabled, 0f)
+        }
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
         if (useChunks) {
@@ -2528,7 +2704,14 @@ class IsometricGLRenderer(
         shadowDirZ: Float = ShadowMap.KEY_LIGHT_DIR[2],
         shadowCasterSlot: Float = -1f,
         shadowCasterWeight: Float = 0f,
-        lightsAlreadyLinearized: Boolean = false
+        lightsAlreadyLinearized: Boolean = false,
+        wallMaskTexId: Int = 0,
+        wallMaskOriginX: Float = 0f,
+        wallMaskOriginZ: Float = 0f,
+        wallMaskInvSizeX: Float = 1f,
+        wallMaskInvSizeZ: Float = 1f,
+        wallMaskMaxDist: Float = 1.6f,
+        wallMaskEnabled: Boolean = false
     ) {
         GLES20.glUseProgram(lit.programId)
         lit.resetFrameState()
@@ -2564,11 +2747,17 @@ class IsometricGLRenderer(
         GLES20.glUniform1i(lit.uNormalMap, 1)
         GLES20.glUniform1i(lit.uOrmMap, 2)
         GLES20.glUniform1i(lit.uShadowMap, 3)
-        GLES20.glUniform1i(lit.uBayer, 4)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowMap.depthTexId)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.bayerTex)
+        lit.setWallLightMask(
+            texId = wallMaskTexId,
+            originX = wallMaskOriginX,
+            originZ = wallMaskOriginZ,
+            invSpanX = wallMaskInvSizeX,
+            invSpanZ = wallMaskInvSizeZ,
+            maxDistMeters = wallMaskMaxDist,
+            enabled = wallMaskEnabled
+        )
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     }
 
@@ -2591,6 +2780,8 @@ class IsometricGLRenderer(
         lastTorchBudget = -1
         lastTorchBrazierCount = -1
         torchSlotsFading = false
+        lastWallMaskCryptGateAlive = true
+        lastWallMaskStoreDoorAlive = true
         heroFogTrailTracker.reset()
         activeHeroTrailCount = 0
         cutawayController.reset()

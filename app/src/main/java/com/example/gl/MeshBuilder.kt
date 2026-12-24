@@ -88,12 +88,22 @@ class GlMesh(data: FloatArray) {
 class GreyboxMeshSet(
     val floorMesh: GlMesh,
     val wallMesh: GlMesh,
-    val capMesh: GlMesh
+    val capMesh: GlMesh,
+    var wallLightMaskTexId: Int = 0,
+    val wallLightMaskOriginX: Float = 0f,
+    val wallLightMaskOriginZ: Float = 0f,
+    val wallLightMaskInvSizeX: Float = 1f,
+    val wallLightMaskInvSizeZ: Float = 1f,
+    val wallLightMaskMaxDist: Float = WallLightMaskBuilder.MAX_DIST_METERS
 ) {
     fun dispose() {
         floorMesh.dispose()
         wallMesh.dispose()
         capMesh.dispose()
+        if (wallLightMaskTexId != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(wallLightMaskTexId), 0)
+            wallLightMaskTexId = 0
+        }
     }
 }
 
@@ -181,12 +191,14 @@ class CemeteryMeshSet(
     val cryptWallSouth: GlMesh,
     val cryptWallWest: GlMesh,
     val cryptWallEast: GlMesh,
+    val cryptLintelMesh: GlMesh,
     val cryptPitWalls: GlMesh,
     val cryptRoofMesh: GlMesh,
     val storeWallNorth: GlMesh,
     val storeWallSouth: GlMesh,
     val storeWallWest: GlMesh,
     val storeWallEast: GlMesh,
+    val storeLintelMesh: GlMesh,
     val storeFloorMesh: GlMesh,
     val storeRoofMesh: GlMesh,
     val stepsMesh: GlMesh,
@@ -199,7 +211,15 @@ class CemeteryMeshSet(
     val fogMaskHeight: Int = StaticFogMaskBuilder.DEFAULT_SIZE,
     var fogMaskSliceLowY: Float = LEVEL1_CONFIG.fogCollisionSliceLowY,
     var fogMaskSliceMidY: Float = LEVEL1_CONFIG.fogCollisionSliceMidY,
-    var fogMaskSliceHighY: Float = LEVEL1_CONFIG.fogCollisionSliceHighY
+    var fogMaskSliceHighY: Float = LEVEL1_CONFIG.fogCollisionSliceHighY,
+    var wallLightMaskTexId: Int = 0,
+    val wallLightMaskOriginX: Float = 0f,
+    val wallLightMaskOriginZ: Float = 0f,
+    val wallLightMaskInvSizeX: Float = 1f,
+    val wallLightMaskInvSizeZ: Float = 1f,
+    val wallLightMaskWidth: Int = WallLightMaskBuilder.LEVEL1_RESOLUTION,
+    val wallLightMaskHeight: Int = WallLightMaskBuilder.LEVEL1_RESOLUTION,
+    val wallLightMaskMaxDist: Float = WallLightMaskBuilder.MAX_DIST_METERS
 ) {
     fun dispose() {
         terrainMesh.dispose()
@@ -211,18 +231,24 @@ class CemeteryMeshSet(
         cryptWallSouth.dispose()
         cryptWallWest.dispose()
         cryptWallEast.dispose()
+        cryptLintelMesh.dispose()
         cryptPitWalls.dispose()
         cryptRoofMesh.dispose()
         storeWallNorth.dispose()
         storeWallSouth.dispose()
         storeWallWest.dispose()
         storeWallEast.dispose()
+        storeLintelMesh.dispose()
         storeFloorMesh.dispose()
         storeRoofMesh.dispose()
         stepsMesh.dispose()
         if (fogMaskTexId != 0) {
             GLES20.glDeleteTextures(1, intArrayOf(fogMaskTexId), 0)
             fogMaskTexId = 0
+        }
+        if (wallLightMaskTexId != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(wallLightMaskTexId), 0)
+            wallLightMaskTexId = 0
         }
     }
 }
@@ -322,10 +348,23 @@ object MeshBuilder {
             }
         }
 
+        val bakedWallMask = WallLightMaskBuilder.bakeDungeon(floor)
+        val wallLightTexId = GlTextureHelper.uploadLuminanceMask(
+            bakedWallMask.texels,
+            bakedWallMask.width,
+            bakedWallMask.height
+        )
+
         return GreyboxMeshSet(
             floorMesh = GlMesh(floors.toArray()),
             wallMesh = GlMesh(walls.toArray()),
-            capMesh = GlMesh(caps.toArray())
+            capMesh = GlMesh(caps.toArray()),
+            wallLightMaskTexId = wallLightTexId,
+            wallLightMaskOriginX = bakedWallMask.originX,
+            wallLightMaskOriginZ = bakedWallMask.originZ,
+            wallLightMaskInvSizeX = 1f / bakedWallMask.spanX,
+            wallLightMaskInvSizeZ = 1f / bakedWallMask.spanZ,
+            wallLightMaskMaxDist = bakedWallMask.maxDistMeters
         )
     }
 
@@ -422,25 +461,30 @@ object MeshBuilder {
         val treeCache = TreeMeshCache()
 
         val cN = VertexAcc(1024); val cS = VertexAcc(1024); val cW = VertexAcc(1024); val cE = VertexAcc(1024)
+        val cLintel = VertexAcc(128)
         val cPit = VertexAcc(1024)
         val cryptRoof = VertexAcc(1024)
         val steps = VertexAcc(2048)
-        buildCryptGeometry(crypt, cN, cS, cW, cE, cPit, cryptRoof, steps)
+        buildCryptGeometry(crypt, cN, cS, cW, cE, cLintel, cPit, cryptRoof, steps)
 
         val sN = VertexAcc(1024); val sS = VertexAcc(1024); val sW = VertexAcc(1024); val sE = VertexAcc(1024)
+        val sLintel = VertexAcc(128)
         val sFloor = VertexAcc(256)
         val storeRoof = VertexAcc(1024)
-        buildStorehouseGeometry(level1.storehouse, sN, sS, sW, sE, sFloor, storeRoof)
+        buildStorehouseGeometry(level1.storehouse, sN, sS, sW, sE, sLintel, sFloor, storeRoof)
 
         val cNArr = cN.toArray(); val cSArr = cS.toArray(); val cWArr = cW.toArray(); val cEArr = cE.toArray()
+        val cLintelArr = cLintel.toArray()
         val cPitArr = cPit.toArray(); val cryptRoofArr = cryptRoof.toArray(); val stepsArr = steps.toArray()
         val sNArr = sN.toArray(); val sSArr = sS.toArray(); val sWArr = sW.toArray(); val sEArr = sE.toArray()
+        val sLintelArr = sLintel.toArray()
         val sFloorArr = sFloor.toArray(); val storeRoofArr = storeRoof.toArray()
 
         rawSliceSources.add(TriangleMeshSliceSource(cNArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(cSArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(cWArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(cEArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(cLintelArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(cPitArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(cryptRoofArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(stepsArr, stride = 8))
@@ -448,6 +492,7 @@ object MeshBuilder {
         rawSliceSources.add(TriangleMeshSliceSource(sSArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(sWArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(sEArr, stride = 8))
+        rawSliceSources.add(TriangleMeshSliceSource(sLintelArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(sFloorArr, stride = 8))
         rawSliceSources.add(TriangleMeshSliceSource(storeRoofArr, stride = 8))
 
@@ -466,6 +511,13 @@ object MeshBuilder {
             bakedFogMask.height
         )
 
+        val bakedWallMask = WallLightMaskBuilder.bakeLevel1(level1, floor)
+        val wallLightMaskTexId = GlTextureHelper.uploadLuminanceMask(
+            bakedWallMask.texels,
+            bakedWallMask.width,
+            bakedWallMask.height
+        )
+
         return CemeteryMeshSet(
             terrainMesh = TerrainGlMesh(terrain.toArray()),
             terrainChunks = terrainChunks,
@@ -477,12 +529,14 @@ object MeshBuilder {
             cryptWallSouth = GlMesh(cSArr),
             cryptWallWest = GlMesh(cWArr),
             cryptWallEast = GlMesh(cEArr),
+            cryptLintelMesh = GlMesh(cLintelArr),
             cryptPitWalls = GlMesh(cPitArr),
             cryptRoofMesh = GlMesh(cryptRoofArr),
             storeWallNorth = GlMesh(sNArr),
             storeWallSouth = GlMesh(sSArr),
             storeWallWest = GlMesh(sWArr),
             storeWallEast = GlMesh(sEArr),
+            storeLintelMesh = GlMesh(sLintelArr),
             storeFloorMesh = GlMesh(sFloorArr),
             storeRoofMesh = GlMesh(storeRoofArr),
             stepsMesh = GlMesh(stepsArr),
@@ -495,7 +549,15 @@ object MeshBuilder {
             fogMaskHeight = bakedFogMask.height,
             fogMaskSliceLowY = bakedFogMask.sliceLowY,
             fogMaskSliceMidY = bakedFogMask.sliceMidY,
-            fogMaskSliceHighY = bakedFogMask.sliceHighY
+            fogMaskSliceHighY = bakedFogMask.sliceHighY,
+            wallLightMaskTexId = wallLightMaskTexId,
+            wallLightMaskOriginX = bakedWallMask.originX,
+            wallLightMaskOriginZ = bakedWallMask.originZ,
+            wallLightMaskInvSizeX = 1f / bakedWallMask.spanX,
+            wallLightMaskInvSizeZ = 1f / bakedWallMask.spanZ,
+            wallLightMaskWidth = bakedWallMask.width,
+            wallLightMaskHeight = bakedWallMask.height,
+            wallLightMaskMaxDist = bakedWallMask.maxDistMeters
         )
     }
 
@@ -573,7 +635,7 @@ object MeshBuilder {
     private fun buildCryptGeometry(
         c: CryptData,
         wallN: VertexAcc, wallS: VertexAcc, wallW: VertexAcc, wallE: VertexAcc,
-        pitWalls: VertexAcc, roof: VertexAcc, steps: VertexAcc
+        doorLintel: VertexAcc, pitWalls: VertexAcc, roof: VertexAcc, steps: VertexAcc
     ) {
         val minX = c.minX
         val maxX = c.maxX
@@ -597,19 +659,19 @@ object MeshBuilder {
         addSolidBox(wallW, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, minX + wt * 0.5f, topY, maxZ + wt * 0.5f)
         addSolidBox(wallE, maxX - wt * 0.5f, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
 
-        // North / South walls with 4m gate opening on doorway side
+        // North / South walls with 2m gate opening on doorway side (lintel separated cleanly for open-doorway cutaway)
         val doorOnNorth = c.doorFacingDirY < 0
         if (doorOnNorth) {
             addSolidBox(wallS, minX - wt * 0.5f, baseY, maxZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
             addSolidBox(wallN, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, c.doorX - doorHalf, topY, minZ + wt * 0.5f)
             addSolidBox(wallN, c.doorX + doorHalf, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, minZ + wt * 0.5f)
-            addSolidBox(wallN, c.doorX - doorHalf - 0.15f, fY + 2.55f, minZ - wt * 0.55f, c.doorX + doorHalf + 0.15f, topY, minZ + wt * 0.55f)
+            addSolidBox(doorLintel, c.doorX - doorHalf - 0.15f, fY + 2.55f, minZ - wt * 0.55f, c.doorX + doorHalf + 0.15f, topY, minZ + wt * 0.55f)
             addSolidBox(steps, minX, fY - 0.16f, minZ, maxX, fY + 0.02f, stairMinZ)
         } else {
             addSolidBox(wallN, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, minZ + wt * 0.5f)
             addSolidBox(wallS, minX - wt * 0.5f, baseY, maxZ - wt * 0.5f, c.doorX - doorHalf, topY, maxZ + wt * 0.5f)
             addSolidBox(wallS, c.doorX + doorHalf, baseY, maxZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
-            addSolidBox(wallS, c.doorX - doorHalf - 0.15f, fY + 2.55f, maxZ - wt * 0.55f, c.doorX + doorHalf + 0.15f, topY, maxZ + wt * 0.55f)
+            addSolidBox(doorLintel, c.doorX - doorHalf - 0.15f, fY + 2.55f, maxZ - wt * 0.55f, c.doorX + doorHalf + 0.15f, topY, maxZ + wt * 0.55f)
             addSolidBox(steps, minX, fY - 0.16f, stairMaxZ, maxX, fY + 0.02f, maxZ)
         }
 
@@ -649,7 +711,7 @@ object MeshBuilder {
     private fun buildStorehouseGeometry(
         s: StorehouseData,
         wallN: VertexAcc, wallS: VertexAcc, wallW: VertexAcc, wallE: VertexAcc,
-        floor: VertexAcc, roof: VertexAcc
+        doorLintel: VertexAcc, floor: VertexAcc, roof: VertexAcc
     ) {
         val minX = s.minX
         val maxX = s.maxX
@@ -676,7 +738,7 @@ object MeshBuilder {
             if (maxX + wt * 0.5f > s.doorX + doorHalf) {
                 addSolidBox(wallN, s.doorX + doorHalf, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, minZ + wt * 0.5f)
             }
-            addSolidBox(wallN, s.doorX - doorHalf - 0.12f, fY + 2.15f, minZ - wt * 0.55f, s.doorX + doorHalf + 0.12f, topY, minZ + wt * 0.55f)
+            addSolidBox(doorLintel, s.doorX - doorHalf - 0.12f, fY + 2.15f, minZ - wt * 0.55f, s.doorX + doorHalf + 0.12f, topY, minZ + wt * 0.55f)
         } else {
             addSolidBox(wallN, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, minZ + wt * 0.5f)
             if (s.doorX - doorHalf > minX - wt * 0.5f) {
@@ -685,7 +747,7 @@ object MeshBuilder {
             if (maxX + wt * 0.5f > s.doorX + doorHalf) {
                 addSolidBox(wallS, s.doorX + doorHalf, baseY, maxZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
             }
-            addSolidBox(wallS, s.doorX - doorHalf - 0.12f, fY + 2.15f, maxZ - wt * 0.55f, s.doorX + doorHalf + 0.12f, topY, maxZ + wt * 0.55f)
+            addSolidBox(doorLintel, s.doorX - doorHalf - 0.12f, fY + 2.15f, maxZ - wt * 0.55f, s.doorX + doorHalf + 0.12f, topY, maxZ + wt * 0.55f)
         }
 
         addPitchedRoof(roof, minX, maxX, minZ, maxZ, topY, topY + 1.05f, overhang = 0.42f)

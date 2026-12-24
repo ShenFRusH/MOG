@@ -178,7 +178,8 @@ internal class EnvironmentPropRenderer(
         vpMatrix: FloatArray,
         o: ObstacleSim,
         groundY: Float,
-        time: Float
+        time: Float,
+        cutHeightY: Float = 999f
     ) {
         if (o.kind == ObstacleKind.WALL_SEGMENT || o.kind == ObstacleKind.TREE_TRUNK) return
         if (!o.alive && o.breakAnim >= 1f) {
@@ -458,8 +459,12 @@ internal class EnvironmentPropRenderer(
             }
             ObstacleKind.STOREHOUSE_DOOR -> {
                 emitBox(0f, h * 0.5f, 0f, w, h, d.coerceAtLeast(0.18f), textures.storehouseDoor, 0.92f, 0.84f, 0.76f, 0.12f)
-                emitBox(0f, h * 0.25f, 0f, w * 1.02f, 0.10f, d.coerceAtLeast(0.20f) + 0.04f, textures.rustedIron, 0.62f, 0.58f, 0.56f, 0.52f)
-                emitBox(0f, h * 0.74f, 0f, w * 1.02f, 0.10f, d.coerceAtLeast(0.20f) + 0.04f, textures.rustedIron, 0.62f, 0.58f, 0.56f, 0.52f)
+                if (groundY + h * 0.25f - 0.05f <= cutHeightY) {
+                    emitBox(0f, h * 0.25f, 0f, w * 1.02f, 0.10f, d.coerceAtLeast(0.20f) + 0.04f, textures.rustedIron, 0.62f, 0.58f, 0.56f, 0.52f)
+                }
+                if (groundY + h * 0.74f - 0.05f <= cutHeightY) {
+                    emitBox(0f, h * 0.74f, 0f, w * 1.02f, 0.10f, d.coerceAtLeast(0.20f) + 0.04f, textures.rustedIron, 0.62f, 0.58f, 0.56f, 0.52f)
+                }
             }
             ObstacleKind.CRYPT_GATE -> {
                 // Two-leaf heavy timber crypt doors
@@ -467,8 +472,12 @@ internal class EnvironmentPropRenderer(
                 val t = d.coerceAtLeast(0.22f)
                 emitBox(-w * 0.25f, h * 0.5f, 0f, leafW, h, t, textures.cryptGate, 0.88f, 0.78f, 0.68f, 0.14f)
                 emitBox(w * 0.25f, h * 0.5f, 0f, leafW, h, t, textures.cryptGate, 0.88f, 0.78f, 0.68f, 0.14f)
-                emitBox(0f, h * 0.24f, 0f, w * 1.01f, 0.12f, t + 0.05f, textures.rustedIron, 0.60f, 0.56f, 0.54f, 0.55f)
-                emitBox(0f, h * 0.72f, 0f, w * 1.01f, 0.12f, t + 0.05f, textures.rustedIron, 0.60f, 0.56f, 0.54f, 0.55f)
+                if (groundY + h * 0.24f - 0.06f <= cutHeightY) {
+                    emitBox(0f, h * 0.24f, 0f, w * 1.01f, 0.12f, t + 0.05f, textures.rustedIron, 0.60f, 0.56f, 0.54f, 0.55f)
+                }
+                if (groundY + h * 0.72f - 0.06f <= cutHeightY) {
+                    emitBox(0f, h * 0.72f, 0f, w * 1.01f, 0.12f, t + 0.05f, textures.rustedIron, 0.60f, 0.56f, 0.54f, 0.55f)
+                }
                 emitBox(0f, h * 0.5f, 0f, 0.09f, h * 1.01f, t + 0.07f, textures.rustedIron, 0.54f, 0.50f, 0.48f, 0.60f)
             }
             ObstacleKind.RUBBLE -> {

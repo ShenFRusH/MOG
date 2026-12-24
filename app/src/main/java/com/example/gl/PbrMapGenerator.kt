@@ -502,4 +502,58 @@ internal object GlTextureHelper {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         checkGlError("updateRgbaMask")
     }
+
+    fun uploadLuminanceMask(texels: ByteArray, width: Int, height: Int): Int {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        val id = ids[0]
+        if (id == 0) return 0
+        val buf = java.nio.ByteBuffer.allocateDirect(texels.size)
+            .put(texels)
+        buf.position(0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D,
+            0,
+            GLES20.GL_LUMINANCE,
+            width,
+            height,
+            0,
+            GLES20.GL_LUMINANCE,
+            GLES20.GL_UNSIGNED_BYTE,
+            buf
+        )
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        checkGlError("uploadLuminanceMask")
+        return id
+    }
+
+    fun updateLuminanceMask(texId: Int, texels: ByteArray, width: Int, height: Int) {
+        if (texId == 0) return
+        val buf = java.nio.ByteBuffer.allocateDirect(texels.size)
+            .put(texels)
+        buf.position(0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        GLES20.glTexSubImage2D(
+            GLES20.GL_TEXTURE_2D,
+            0,
+            0,
+            0,
+            width,
+            height,
+            GLES20.GL_LUMINANCE,
+            GLES20.GL_UNSIGNED_BYTE,
+            buf
+        )
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        checkGlError("updateLuminanceMask")
+    }
 }

@@ -58,21 +58,26 @@ class LitProgram {
     val uMoonIntensity: Int
     val uExposure: Int
     val uMinBrightness: Int
+    val uVp: Int
     val uOpacity: Int
-    val uBayer: Int
-    val uCutTarget: Int
-    val uCutDir: Int
-    val uFloorY: Int
-    val uFloorBand: Int
-    val uBehindMargin: Int
-    val uRInner: Int
-    val uROuter: Int
-    val uRoofHide: Int
     val uCutMode: Int
+    val uCutHeightY: Int
+    val uCutUvScale: Int
+    val uCutBoxCount: Int
+    val uCutBoxRect0: Int
+    val uCutBoxRect1: Int
+    val uCutBoxRect2: Int
+    val uCutBoxRect3: Int
+    val uCutBoxCutY: Int
     val uCutDebugZone: Int
+    val uWallMaskTex: Int
+    val uWallMaskBounds: Int
+    val uWallMaskMaxDist: Int
+    val uWallMaskEnabled: Int
 
     private var lastCutMode = -1
-    private var lastRoofHide = Float.NaN
+    private var lastCutHeightY = Float.NaN
+    private var lastCutBoxCount = -1
 
     private val defaultFlatNormalId: Int
     private val defaultOrmId: Int
@@ -149,18 +154,22 @@ class LitProgram {
         uMoonIntensity = GLES20.glGetUniformLocation(programId, "uMoonIntensity")
         uExposure = GLES20.glGetUniformLocation(programId, "uExposure")
         uMinBrightness = GLES20.glGetUniformLocation(programId, "uMinBrightness")
+        uVp = GLES20.glGetUniformLocation(programId, "uVp")
         uOpacity = GLES20.glGetUniformLocation(programId, "uOpacity")
-        uBayer = GLES20.glGetUniformLocation(programId, "uBayer")
-        uCutTarget = GLES20.glGetUniformLocation(programId, "uCutTarget")
-        uCutDir = GLES20.glGetUniformLocation(programId, "uCutDir")
-        uFloorY = GLES20.glGetUniformLocation(programId, "uFloorY")
-        uFloorBand = GLES20.glGetUniformLocation(programId, "uFloorBand")
-        uBehindMargin = GLES20.glGetUniformLocation(programId, "uBehindMargin")
-        uRInner = GLES20.glGetUniformLocation(programId, "uRInner")
-        uROuter = GLES20.glGetUniformLocation(programId, "uROuter")
-        uRoofHide = GLES20.glGetUniformLocation(programId, "uRoofHide")
         uCutMode = GLES20.glGetUniformLocation(programId, "uCutMode")
+        uCutHeightY = GLES20.glGetUniformLocation(programId, "uCutHeightY")
+        uCutUvScale = GLES20.glGetUniformLocation(programId, "uCutUvScale")
+        uCutBoxCount = GLES20.glGetUniformLocation(programId, "uCutBoxCount")
+        uCutBoxRect0 = GLES20.glGetUniformLocation(programId, "uCutBoxRect0")
+        uCutBoxRect1 = GLES20.glGetUniformLocation(programId, "uCutBoxRect1")
+        uCutBoxRect2 = GLES20.glGetUniformLocation(programId, "uCutBoxRect2")
+        uCutBoxRect3 = GLES20.glGetUniformLocation(programId, "uCutBoxRect3")
+        uCutBoxCutY = GLES20.glGetUniformLocation(programId, "uCutBoxCutY")
         uCutDebugZone = GLES20.glGetUniformLocation(programId, "uCutDebugZone")
+        uWallMaskTex = GLES20.glGetUniformLocation(programId, "uWallMaskTex")
+        uWallMaskBounds = GLES20.glGetUniformLocation(programId, "uWallMaskBounds")
+        uWallMaskMaxDist = GLES20.glGetUniformLocation(programId, "uWallMaskMaxDist")
+        uWallMaskEnabled = GLES20.glGetUniformLocation(programId, "uWallMaskEnabled")
 
         defaultFlatNormalId = GlTextureHelper.upload2D(
             GlTextureHelper.createSolidBitmap(1, Color.rgb(128, 128, 255)),
@@ -206,48 +215,75 @@ class LitProgram {
     fun resetFrameState() {
         lastBoundAlbedo = -1
         lastCutMode = 0
-        lastRoofHide = 0f
+        lastCutHeightY = 999f
+        lastCutBoxCount = 0
         GLES20.glUniform1f(uCutMode, 0f)
-        GLES20.glUniform1f(uRoofHide, 0f)
+        GLES20.glUniform1f(uCutHeightY, 999f)
+        GLES20.glUniform1f(uCutUvScale, 0.38f)
+        GLES20.glUniform1i(uCutBoxCount, 0)
         GLES20.glUniform1f(uCutDebugZone, 0f)
+        GLES20.glUniform1f(uWallMaskEnabled, 0f)
     }
 
-    fun setCutParams(
-        targetX: Float,
-        targetY: Float,
-        targetZ: Float,
-        dirX: Float,
-        dirY: Float,
-        dirZ: Float,
-        floorY: Float,
-        floorBandM: Float,
-        behindMarginM: Float,
-        rInnerM: Float,
-        rOuterM: Float,
-        debugZone: Boolean
-    ) {
-        GLES20.glUniform3f(uCutTarget, targetX, targetY, targetZ)
-        GLES20.glUniform3f(uCutDir, dirX, dirY, dirZ)
-        GLES20.glUniform1f(uFloorY, floorY)
-        GLES20.glUniform1f(uFloorBand, floorBandM.coerceAtLeast(0f))
-        GLES20.glUniform1f(uBehindMargin, behindMarginM.coerceAtLeast(0f))
-        val safeInner = rInnerM.coerceAtLeast(0f)
-        val safeOuter = rOuterM.coerceAtLeast(safeInner + 0.001f)
-        GLES20.glUniform1f(uRInner, safeInner)
-        GLES20.glUniform1f(uROuter, safeOuter)
+    fun setCutDebug(debugZone: Boolean) {
         GLES20.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
     }
 
-    /** mode: 0 = off, 1 = LOS cylinder cutaway, 2 = building roof hide + LOS cutaway. */
-    fun setCutMode(mode: Int, roofHide: Float = 0f) {
+    /** mode: 0 = off, 1 = solid clamped cross-section with dark top cap, 3 = horizontal clip-only (iron gates/fences). */
+    fun setCutMode(mode: Int, cutHeightY: Float = 999f, uvScale: Float = 0.38f) {
         if (lastCutMode != mode) {
             GLES20.glUniform1f(uCutMode, mode.toFloat())
             lastCutMode = mode
         }
-        if (mode == 2 && roofHide != lastRoofHide) {
-            GLES20.glUniform1f(uRoofHide, roofHide.coerceIn(0f, 1f))
-            lastRoofHide = roofHide
+        if (mode > 0 && cutHeightY != lastCutHeightY) {
+            GLES20.glUniform1f(uCutHeightY, cutHeightY)
+            lastCutHeightY = cutHeightY
         }
+        if (mode == 1) {
+            GLES20.glUniform1f(uCutUvScale, uvScale)
+        }
+    }
+
+    fun setCutBoxes(count: Int, rects: FloatArray? = null, cutYs: FloatArray? = null) {
+        val safeCount = count.coerceIn(0, 4)
+        if (safeCount == 0 && lastCutBoxCount == 0) return
+        GLES20.glUniform1i(uCutBoxCount, safeCount)
+        lastCutBoxCount = safeCount
+        if (safeCount > 0 && rects != null && cutYs != null) {
+            GLES20.glUniform4f(uCutBoxRect0, rects[0], rects[1], rects[2], rects[3])
+            if (safeCount > 1) GLES20.glUniform4f(uCutBoxRect1, rects[4], rects[5], rects[6], rects[7])
+            if (safeCount > 2) GLES20.glUniform4f(uCutBoxRect2, rects[8], rects[9], rects[10], rects[11])
+            if (safeCount > 3) GLES20.glUniform4f(uCutBoxRect3, rects[12], rects[13], rects[14], rects[15])
+            GLES20.glUniform4f(
+                uCutBoxCutY,
+                cutYs[0],
+                if (safeCount > 1) cutYs[1] else 999f,
+                if (safeCount > 2) cutYs[2] else 999f,
+                if (safeCount > 3) cutYs[3] else 999f
+            )
+        }
+    }
+
+    fun setWallLightMask(
+        texId: Int,
+        originX: Float,
+        originZ: Float,
+        invSpanX: Float,
+        invSpanZ: Float,
+        maxDistMeters: Float,
+        enabled: Boolean
+    ) {
+        if (!enabled || texId <= 0) {
+            GLES20.glUniform1f(uWallMaskEnabled, 0f)
+            return
+        }
+        GLES20.glUniform1i(uWallMaskTex, 4)
+        GLES20.glUniform4f(uWallMaskBounds, originX, originZ, invSpanX, invSpanZ)
+        GLES20.glUniform1f(uWallMaskMaxDist, maxDistMeters)
+        GLES20.glUniform1f(uWallMaskEnabled, 1f)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     }
 
     fun draw(
@@ -278,6 +314,7 @@ class LitProgram {
         Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
+        GLES20.glUniformMatrix4fv(uVp, 1, false, vpMatrix, 0)
         GLES20.glUniform3f(uTint, r, g, b)
         GLES20.glUniform1f(uSpecStrength, spec)
         GLES20.glUniform1f(uHitFlash, flash)
@@ -317,6 +354,7 @@ class LitProgram {
         Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
+        GLES20.glUniformMatrix4fv(uVp, 1, false, vpMatrix, 0)
         GLES20.glUniform3f(uTint, r, g, b)
         GLES20.glUniform1f(uSpecStrength, spec)
         GLES20.glUniform1f(uHitFlash, flash)
@@ -365,23 +403,70 @@ class LitProgram {
             attribute vec2 aUv;
             attribute vec3 aColor;
             uniform mat4 uMvp;
+            uniform mat4 uVp;
             uniform mat4 uModel;
             uniform mat4 uLightSpace;
+            uniform float uCutMode;
+            uniform float uCutHeightY;
+            uniform float uCutUvScale;
+            uniform int uCutBoxCount;
+            uniform vec4 uCutBoxRect0;
+            uniform vec4 uCutBoxRect1;
+            uniform vec4 uCutBoxRect2;
+            uniform vec4 uCutBoxRect3;
+            uniform vec4 uCutBoxCutY;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec2 vUv;
             varying vec3 vColor;
             varying vec4 vLightSpacePos;
+            varying float vCutCap;
+            varying float vClipMaxY;
             void main() {
                 vec4 wp = uModel * vec4(aPos, 1.0);
-                vWorldPos = wp.xyz;
                 vec3 wn = (uModel * vec4(aNormal, 0.0)).xyz;
                 float wnLen = max(length(wn), 0.0001);
-                vNormal = wn / wnLen;
-                vUv = aUv;
+                vec3 unitN = wn / wnLen;
+                vec2 uv = aUv;
+                float cutCap = 0.0;
+                float clipMaxY = -1000.0;
+                bool posModified = false;
+
+                if (uCutMode > 0.5) {
+                    float activeCutY = -1000.0;
+                    if (uCutBoxCount <= 0) {
+                        activeCutY = uCutHeightY;
+                    } else {
+                        if (wp.x >= uCutBoxRect0.x && wp.x <= uCutBoxRect0.z && wp.z >= uCutBoxRect0.y && wp.z <= uCutBoxRect0.w) activeCutY = uCutBoxCutY.x;
+                        if (uCutBoxCount > 1 && wp.x >= uCutBoxRect1.x && wp.x <= uCutBoxRect1.z && wp.z >= uCutBoxRect1.y && wp.z <= uCutBoxRect1.w) activeCutY = uCutBoxCutY.y;
+                        if (uCutBoxCount > 2 && wp.x >= uCutBoxRect2.x && wp.x <= uCutBoxRect2.z && wp.z >= uCutBoxRect2.y && wp.z <= uCutBoxRect2.w) activeCutY = uCutBoxCutY.z;
+                        if (uCutBoxCount > 3 && wp.x >= uCutBoxRect3.x && wp.x <= uCutBoxRect3.z && wp.z >= uCutBoxRect3.y && wp.z <= uCutBoxRect3.w) activeCutY = uCutBoxCutY.w;
+                    }
+                    if (uCutMode < 1.5) {
+                        if (activeCutY > -900.0 && wp.y > activeCutY) {
+                            float dh = wp.y - activeCutY;
+                            wp.y = activeCutY;
+                            posModified = true;
+                            if (abs(unitN.y) < 0.5) {
+                                uv.y += dh * uCutUvScale;
+                            }
+                            if (unitN.y > 0.7) {
+                                cutCap = 1.0;
+                            }
+                        }
+                    } else {
+                        clipMaxY = activeCutY;
+                    }
+                }
+
+                vWorldPos = wp.xyz;
+                vNormal = unitN;
+                vUv = uv;
                 vColor = aColor;
                 vLightSpacePos = uLightSpace * wp;
-                gl_Position = uMvp * vec4(aPos, 1.0);
+                vCutCap = cutCap;
+                vClipMaxY = clipMaxY;
+                gl_Position = posModified ? (uVp * wp) : (uMvp * vec4(aPos, 1.0));
             }
         """
 
@@ -430,23 +515,46 @@ uniform float uMoonIntensity;
 uniform float uExposure;
 uniform float uMinBrightness;
 uniform float uOpacity;
-uniform sampler2D uBayer;
-uniform vec3 uCutTarget;
-uniform vec3 uCutDir;
-uniform float uFloorY;
-uniform float uFloorBand;
-uniform float uBehindMargin;
-uniform float uRInner;
-uniform float uROuter;
-uniform float uRoofHide;
 uniform float uCutMode;
 uniform float uCutDebugZone;
+uniform sampler2D uWallMaskTex;
+uniform vec4 uWallMaskBounds;
+uniform float uWallMaskMaxDist;
+uniform float uWallMaskEnabled;
 
 varying vec3 vWorldPos;
 varying vec3 vNormal;
 varying vec2 vUv;
 varying vec3 vColor;
 varying vec4 vLightSpacePos;
+varying float vCutCap;
+varying float vClipMaxY;
+
+float sampleLightWallOcclusion(vec2 fragXZ, vec2 normalXZ, vec2 lightXZ) {
+    if (uWallMaskEnabled < 0.5) return 1.0;
+    vec2 toL = lightXZ - fragXZ;
+    float distXZ = length(toL);
+    if (distXZ < 0.25) return 1.0;
+    vec2 dir = toL / distXZ;
+    vec2 startXZ = fragXZ + dir * 0.16 + normalXZ * 0.14;
+    float travel = max(distXZ - 0.16, 0.0);
+    float t = 0.08;
+    float minVis = 1.0;
+    for (int s = 0; s < 14; s++) {
+        if (t >= travel) return minVis;
+        vec2 p = startXZ + dir * t;
+        vec2 uv = (p - uWallMaskBounds.xy) * uWallMaskBounds.zw;
+        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+            float dWall = texture2D(uWallMaskTex, uv).r * uWallMaskMaxDist;
+            minVis = min(minVis, smoothstep(0.015, 0.065, dWall));
+            if (minVis <= 0.005) return 0.0;
+            t += max(dWall * 0.85, 0.16);
+        } else {
+            t += 0.60;
+        }
+    }
+    return minVis;
+}
 
 float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -557,25 +665,21 @@ vec3 acesFilm(vec3 x) {
 }
 
 void main() {
-    bool cutHit = false;
-    if (uCutMode > 0.5) {
-        float bayer = texture2D(uBayer, gl_FragCoord.xy / 4.0).r;
-        if (uCutMode > 1.5 && uRoofHide > bayer) {
-            cutHit = true;
-        } else if (vWorldPos.y > uFloorY + uFloorBand) {
-            vec3 rel = vWorldPos - uCutTarget;
-            float along = dot(rel, uCutDir);
-            vec3 perp = rel - uCutDir * along;
-            float r = length(perp);
-            float front = clamp((-along - uBehindMargin) / 0.6, 0.0, 1.0);
-            float k = (1.0 - smoothstep(uRInner, max(uROuter, uRInner + 0.001), r)) * front;
-            if (k > bayer) {
-                cutHit = true;
-            }
+    if (uCutMode > 2.5 && vClipMaxY > -900.0 && vWorldPos.y > vClipMaxY) {
+        discard;
+    }
+    if (vCutCap > 0.5) {
+        vec3 capCol = vec3(0.055, 0.060, 0.072) * (vec3(0.75) + uAmbient * 2.2) * uExposure;
+        capCol = sqrt(max(acesFilm(capCol), vec3(0.0)));
+        float capDist = length(vWorldPos.xz - uHeroPos.xz);
+        float capFog = clamp((capDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
+        capFog = capFog * capFog * (3.0 - 2.0 * capFog);
+        capCol = mix(capCol, uFogColor, capFog);
+        if (uCutDebugZone > 0.5) {
+            capCol = mix(capCol, vec3(0.98, 0.22, 0.14), 0.65);
         }
-        if (cutHit && uCutDebugZone < 0.5) {
-            discard;
-        }
+        gl_FragColor = vec4(capCol, uOpacity);
+        return;
     }
     vec4 texel = texture2D(uTex, vUv);
     if (uAlphaCutoff > 0.001 && texel.a < uAlphaCutoff) discard;
@@ -583,9 +687,6 @@ void main() {
     vec3 albedo = albedoSrgb * albedoSrgb;
 
     vec3 geomN = normalize(vNormal);
-    if (uCutMode > 0.5 && !gl_FrontFacing) {
-        geomN = -geomN;
-    }
     vec3 toCam = uCameraPos - vWorldPos;
     float camDistSq = dot(toCam, toCam);
     vec3 N = geomN;
@@ -670,9 +771,10 @@ void main() {
                 // Apply directional shadow only to the actual shadow-casting brazier slot (never to held torch)
                 float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
                 float ptShadow = mix(1.0, shadow, casterAmt);
+                float wallOcc = sampleLightWallOcclusion(vWorldPos.xz, geomN.xz, uLightPos[i].xz);
 
                 vec3 lColLin = uLightColor[i];
-                vec3 radiance = lColLin * lightScale * att * ptShadow;
+                vec3 radiance = lColLin * lightScale * att * ptShadow * wallOcc;
 
                 float ndl = max(dot(N, L), 0.0);
                 // Mild wrap diffuse prevents dead-black vertical faces right beside a flickering torch
@@ -691,7 +793,7 @@ void main() {
                 Lo += (kD * albedo / PI) * radiance * diffFactor + spec * radiance * ndl;
 
                 float bounceMask = clamp(1.0 - N.y * 0.65, 0.20, 1.0) * clamp(1.25 - vWorldPos.y * 0.45, 0.10, 1.0);
-                warmBounce += lColLin * att * bounceMask * 0.055;
+                warmBounce += lColLin * att * wallOcc * bounceMask * 0.055;
             }
         }
     }
@@ -729,10 +831,6 @@ void main() {
     float fogFactor = clamp((heroDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
     fogFactor = fogFactor * fogFactor * (3.0 - 2.0 * fogFactor);
     color = mix(color, uFogColor, fogFactor);
-
-    if (cutHit && uCutDebugZone > 0.5) {
-        color = mix(color, vec3(0.98, 0.14, 0.12), 0.55);
-    }
 
     gl_FragColor = vec4(color, uOpacity);
 }
@@ -884,6 +982,10 @@ class TerrainProgram {
     val uHeroClearRadius: Int
     val uFogDriftSpeed: Int
     val uTime: Int
+    val uWallMaskTex: Int
+    val uWallMaskBounds: Int
+    val uWallMaskMaxDist: Int
+    val uWallMaskEnabled: Int
 
     init {
         val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
@@ -933,6 +1035,10 @@ class TerrainProgram {
         uHeroClearRadius = GLES20.glGetUniformLocation(programId, "uHeroClearRadius")
         uFogDriftSpeed = GLES20.glGetUniformLocation(programId, "uFogDriftSpeed")
         uTime = GLES20.glGetUniformLocation(programId, "uTime")
+        uWallMaskTex = GLES20.glGetUniformLocation(programId, "uWallMaskTex")
+        uWallMaskBounds = GLES20.glGetUniformLocation(programId, "uWallMaskBounds")
+        uWallMaskMaxDist = GLES20.glGetUniformLocation(programId, "uWallMaskMaxDist")
+        uWallMaskEnabled = GLES20.glGetUniformLocation(programId, "uWallMaskEnabled")
     }
 
     fun dispose() {
@@ -996,10 +1102,40 @@ uniform float uShadowTexelSize;
 uniform float uMoonIntensity;
 uniform float uExposure;
 uniform float uMinBrightness;
+uniform sampler2D uWallMaskTex;
+uniform vec4 uWallMaskBounds;
+uniform float uWallMaskMaxDist;
+uniform float uWallMaskEnabled;
 
 varying vec3 vWorldPos;
 varying vec2 vUv;
 varying vec4 vLightSpacePos;
+
+float sampleTerrainWallOcclusion(vec2 fragXZ, vec2 lightXZ) {
+    if (uWallMaskEnabled < 0.5) return 1.0;
+    vec2 toL = lightXZ - fragXZ;
+    float distXZ = length(toL);
+    if (distXZ < 0.25) return 1.0;
+    vec2 dir = toL / distXZ;
+    vec2 startXZ = fragXZ + dir * 0.14;
+    float travel = max(distXZ - 0.14, 0.0);
+    float t = 0.08;
+    float minVis = 1.0;
+    for (int s = 0; s < 14; s++) {
+        if (t >= travel) return minVis;
+        vec2 p = startXZ + dir * t;
+        vec2 uv = (p - uWallMaskBounds.xy) * uWallMaskBounds.zw;
+        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+            float dWall = texture2D(uWallMaskTex, uv).r * uWallMaskMaxDist;
+            minVis = min(minVis, smoothstep(0.015, 0.065, dWall));
+            if (minVis <= 0.005) return 0.0;
+            t += max(dWall * 0.85, 0.16);
+        } else {
+            t += 0.60;
+        }
+    }
+    return minVis;
+}
 
 float unpackDepth(vec3 rgb) {
     return dot(rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
@@ -1057,7 +1193,8 @@ void main() {
                 float att = (s * s * (3.0 - 2.0 * s)) / (1.0 + normD * normD * 1.45);
                 float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
                 float ptShadow = mix(1.0, shadow, casterAmt);
-                Lo += (albedo / PI) * (uLightColor[i] * 4.2 * att * ptShadow * ndl);
+                float wallOcc = sampleTerrainWallOcclusion(vWorldPos.xz, uLightPos[i].xz);
+                Lo += (albedo / PI) * (uLightColor[i] * 4.2 * att * ptShadow * ndl * wallOcc);
             }
         }
     }

@@ -2127,12 +2127,13 @@ class DungeonAndRpgTest {
         assertEquals(1.2f, com.example.game.Level1Config.CUT_RADIUS_INNER_M, 0.0001f)
         assertEquals(2.4f, com.example.game.Level1Config.CUT_RADIUS_OUTER_M, 0.0001f)
         assertEquals(2.0f, com.example.game.Level1Config.CUT_RADIUS_INSIDE_INNER_M, 0.0001f)
-        assertEquals(3.2f, com.example.game.Level1Config.CUT_RADIUS_INSIDE_OUTER_M, 0.0001f)
-        assertEquals(1.0f, com.example.game.Level1Config.CUT_FLOOR_BAND_M, 0.0001f)
-        assertEquals(0.3f, com.example.game.Level1Config.CUT_BEHIND_MARGIN_M, 0.0001f)
+        assertEquals(0.85f, com.example.game.Level1Config.CUT_WALL_HEIGHT_M, 0.0001f)
+        assertEquals(0.20f, com.example.game.Level1Config.CUT_FADE_SEC, 0.0001f)
+        assertEquals(0.28f, com.example.game.Level1Config.CUT_HERO_MARGIN_M, 0.0001f)
         assertEquals(0.25f, com.example.game.Level1Config.ROOF_FADE_SEC, 0.0001f)
-        assertEquals(1.2f, cfg.cutRadiusInnerM, 0.0001f)
-        assertEquals(2.4f, cfg.cutRadiusOuterM, 0.0001f)
+        assertTrue(cfg.cutEnabled)
+        assertTrue(cfg.roomFogEnabled)
+        assertTrue(cfg.torchWallOcclusionEnabled)
 
         val floor = com.example.game.Level1CemeteryGenerator.generate(1234L, DevTuningConfig.DEFAULT, cfg)
         val baseL1 = floor.level1!!
@@ -2141,37 +2142,19 @@ class DungeonAndRpgTest {
             trees = emptyList()
         )
         val controller = com.example.game.CutawayController()
+        val obs = floor.obstacles
 
-        val heroX = 50f
-        val heroZ = 50f
-        val camEyeX = heroX + 7.4f
-        val camEyeY = 9.4f
-        val camEyeZ = heroZ + 7.4f
-
-        // 1. Outside buildings: target T = (heroX, floorY + 0.9*H, heroZ), D = normalize(T - camEye), outside radii active
-        controller.update(flatL1, camEyeX, camEyeY, camEyeZ, heroX, heroZ, dt = 0.016f)
-        assertEquals(heroX, controller.targetX, 0.001f)
-        assertEquals(0.9f * com.example.game.CutawayController.HERO_MODEL_HEIGHT, controller.targetY, 0.001f)
-        assertEquals(heroZ, controller.targetZ, 0.001f)
-        val dLen = kotlin.math.sqrt(
-            controller.dirX * controller.dirX + controller.dirY * controller.dirY + controller.dirZ * controller.dirZ
-        )
-        assertEquals(1.0f, dLen, 0.0001f)
-        assertTrue(!controller.insideBuilding)
-        assertEquals(0f, controller.cryptRoofHide, 0.0001f)
-        assertEquals(0f, controller.storeRoofHide, 0.0001f)
-        assertEquals(1.2f, controller.activeRInner, 0.001f)
-        assertEquals(2.4f, controller.activeROuter, 0.001f)
-
-        // 2. Cuttable obstacle predicate matches spec
-        val lowFence = com.example.game.ObstacleSim(1, ObstacleKind.WOOD_FENCE, heroX + 2f, heroZ + 2f, 0.5f, 0.5f, height = 1.15f, gridX = 5, gridY = 5)
-        val blockIron = com.example.game.ObstacleSim(2, ObstacleKind.IRON_FENCE, heroX + 2.5f, heroZ + 2.5f, 0.5f, 0.5f, height = 1.15f, gridX = 5, gridY = 6)
-        val perimFence = com.example.game.ObstacleSim(3, ObstacleKind.IRON_FENCE, heroX + 2f, heroZ + 2f, 1.5f, 0.25f, height = 2.1f, gridX = -1)
-        val pillar = com.example.game.ObstacleSim(4, ObstacleKind.BRICK_PILLAR, heroX + 2f, heroZ + 2f, 0.35f, 0.35f, height = 2.5f)
-        val entranceGate = com.example.game.ObstacleSim(5, ObstacleKind.ENTRANCE_IRON_GATE, heroX, heroZ, 1.5f, 0.2f, height = 2.5f)
-        val cryptGate = com.example.game.ObstacleSim(6, ObstacleKind.CRYPT_GATE, heroX, heroZ, 1f, 0.1f, height = 2.5f, alive = true)
+        // 1. Cuttable obstacle predicate excludes trees & low fences, includes perimeter iron, pillars, gates/doors when alive
+        val lowFence = com.example.game.ObstacleSim(1, ObstacleKind.WOOD_FENCE, 50f, 50f, 0.5f, 0.5f, height = 1.15f, gridX = 5, gridY = 5)
+        val blockIron = com.example.game.ObstacleSim(2, ObstacleKind.IRON_FENCE, 50f, 50f, 0.5f, 0.5f, height = 1.15f, gridX = 5, gridY = 6)
+        val perimFence = com.example.game.ObstacleSim(3, ObstacleKind.IRON_FENCE, 50f, 50f, 1.5f, 0.25f, height = 2.1f, gridX = -1)
+        val pillar = com.example.game.ObstacleSim(4, ObstacleKind.BRICK_PILLAR, 50f, 50f, 0.35f, 0.35f, height = 2.5f)
+        val entranceGate = com.example.game.ObstacleSim(5, ObstacleKind.ENTRANCE_IRON_GATE, 50f, 50f, 1.5f, 0.2f, height = 2.5f)
+        val cryptGate = com.example.game.ObstacleSim(6, ObstacleKind.CRYPT_GATE, 50f, 50f, 1f, 0.1f, height = 2.5f, alive = true)
+        val treeTrunk = com.example.game.ObstacleSim(7, ObstacleKind.TREE_TRUNK, 50f, 50f, 0.4f, 0.4f, height = 4.0f)
         assertTrue(!com.example.game.CutawayController.isCuttableObstacle(lowFence))
         assertTrue(!com.example.game.CutawayController.isCuttableObstacle(blockIron))
+        assertTrue(!com.example.game.CutawayController.isCuttableObstacle(treeTrunk))
         assertTrue(com.example.game.CutawayController.isCuttableObstacle(perimFence))
         assertTrue(com.example.game.CutawayController.isCuttableObstacle(pillar))
         assertTrue(com.example.game.CutawayController.isCuttableObstacle(entranceGate))
@@ -2179,88 +2162,162 @@ class DungeonAndRpgTest {
         cryptGate.alive = false
         assertTrue(!com.example.game.CutawayController.isCuttableObstacle(cryptGate))
 
-        // 3. Inside crypt (expanded by +0.5m): switches to inside radii and smoothly ramps cryptRoofHide over 0.25s
+        // 2. Hero walking flush against outside North (-Z) or West (-X) crypt wall (in front of hero, away from +X/+Z camera):
+        // Wall MUST NOT cut and hero MUST NOT be considered inside (Room Fog of War stays 1.0)!
         val c = flatL1.crypt
+        val northWallFlushX = (c.minX + c.maxX) * 0.5f
+        val northWallFlushZ = c.minY - 0.64f // outside facing -Z (wall thickness 0.26 + hero radius 0.38 = 0.64m)
+        repeat(20) {
+            controller.update(
+                l1 = flatL1,
+                obstacles = obs,
+                camEyeX = northWallFlushX + 10.5f,
+                camEyeY = c.floorZ + 12.6f,
+                camEyeZ = northWallFlushZ + 10.5f,
+                heroX = northWallFlushX,
+                heroZ = northWallFlushZ,
+                dt = 0.05f
+            )
+        }
+        assertTrue(!controller.insideCrypt)
+        assertEquals(0f, controller.cryptWallNorthCut, 0.001f)
+        assertEquals(0f, controller.cryptWallWestCut, 0.001f)
+        assertEquals(1.0f, controller.cryptInteriorFogAlpha, 0.001f)
+
+        // 3. Hero walking behind South (+Z) wall from camera perspective:
+        // ONLY the occluding South wall cuts smoothly down to 0.85m; unentered room Fog of War stays opaque (1.0)!
+        val southBehindX = (c.minX + c.maxX) * 0.5f
+        val southBehindZ = c.maxY + 0.65f
+        repeat(20) {
+            controller.update(
+                l1 = flatL1,
+                obstacles = obs,
+                camEyeX = southBehindX + 10.5f,
+                camEyeY = c.floorZ + 12.6f,
+                camEyeZ = southBehindZ + 10.5f,
+                heroX = southBehindX,
+                heroZ = southBehindZ,
+                dt = 0.05f
+            )
+        }
+        assertTrue(!controller.insideCrypt)
+        assertTrue(controller.cryptWallSouthCut > 0.9f)
+        assertEquals(0f, controller.cryptWallNorthCut, 0.001f)
+        assertEquals(1.0f, controller.cryptInteriorFogAlpha, 0.001f)
+
+        // 4. Stepping inside Crypt reveals Fog of War (-> 0.0), hides roof (-> 1.0), cuts South & East walls only
         val cryptHeroX = (c.minX + c.maxX) * 0.5f
         val cryptHeroZ = (c.minY + c.maxY) * 0.5f
-        controller.update(flatL1, cryptHeroX + 7.4f, c.floorZ + 9.4f, cryptHeroZ + 7.4f, cryptHeroX, cryptHeroZ, dt = 0.10f)
+        controller.update(
+            l1 = flatL1,
+            obstacles = obs,
+            camEyeX = cryptHeroX + 10.5f,
+            camEyeY = c.floorZ + 12.6f,
+            camEyeZ = cryptHeroZ + 10.5f,
+            heroX = cryptHeroX,
+            heroZ = cryptHeroZ,
+            dt = 0.125f
+        )
         assertTrue(controller.insideCrypt)
         assertTrue(!controller.insideStorehouse)
-        assertEquals(2.0f, controller.activeRInner, 0.001f)
-        assertEquals(3.2f, controller.activeROuter, 0.001f)
-        assertEquals(0.4f, controller.cryptRoofHide, 0.001f)
+        assertEquals(0.5f, controller.cryptRoofHide, 0.01f)
+        assertEquals(0.5f, controller.cryptInteriorFogAlpha, 0.01f)
         assertEquals(0f, controller.storeRoofHide, 0.001f)
-        controller.update(flatL1, cryptHeroX + 7.4f, c.floorZ + 9.4f, cryptHeroZ + 7.4f, cryptHeroX, cryptHeroZ, dt = 0.20f)
+        repeat(10) {
+            controller.update(
+                l1 = flatL1,
+                obstacles = obs,
+                camEyeX = cryptHeroX + 10.5f,
+                camEyeY = c.floorZ + 12.6f,
+                camEyeZ = cryptHeroZ + 10.5f,
+                heroX = cryptHeroX,
+                heroZ = cryptHeroZ,
+                dt = 0.05f
+            )
+        }
         assertEquals(1.0f, controller.cryptRoofHide, 0.001f)
+        assertEquals(0.0f, controller.cryptInteriorFogAlpha, 0.001f)
+        assertEquals(1.0f, controller.cryptWallSouthCut, 0.001f)
+        assertEquals(1.0f, controller.cryptWallEastCut, 0.001f)
+        assertEquals(0.0f, controller.cryptWallNorthCut, 0.001f)
+        assertEquals(0.0f, controller.cryptWallWestCut, 0.001f)
+        assertEquals(c.floorZ + 0.85f, controller.wallCutYForCryptSouth(flatL1, 0.85f), 0.001f)
 
-        // Margin +0.5m check: hero 0.45m outside crypt wall is still considered inside
-        controller.update(flatL1, cryptHeroX + 7.4f, c.floorZ + 9.4f, cryptHeroZ + 7.4f, c.maxX + 0.45f, cryptHeroZ, dt = 0.05f)
-        assertTrue(controller.insideCrypt)
-        // Leaving past +0.5m fades roof back to 0 smoothly
-        controller.update(flatL1, cryptHeroX + 7.4f, c.floorZ + 9.4f, cryptHeroZ + 7.4f, c.maxX + 0.80f, cryptHeroZ, dt = 0.125f)
-        assertTrue(!controller.insideCrypt)
-        assertEquals(0.5f, controller.cryptRoofHide, 0.001f)
-        controller.update(flatL1, cryptHeroX + 7.4f, c.floorZ + 9.4f, cryptHeroZ + 7.4f, c.maxX + 0.80f, cryptHeroZ, dt = 0.20f)
-        assertEquals(0f, controller.cryptRoofHide, 0.001f)
-
-        // 4. LOS shader math mirror: in front on ray above floorBand -> cut; behind hero / below floorBand / far off ray -> untouched
-        val tx = heroX
-        val ty = 0.9f * com.example.game.CutawayController.HERO_MODEL_HEIGHT
-        val tz = heroZ
-        val fx = -0.57735026f
-        val fy = -0.57735026f
-        val fz = -0.57735026f
-
-        val kFront = com.example.game.CutawayController.computeLosCutFactor(
-            tx - fx * 3.0f, ty - fy * 3.0f, tz - fz * 3.0f,
-            tx, ty, tz, fx, fy, fz,
-            0.3f, 1.2f, 2.4f
-        )
-        assertEquals(1.0f, kFront, 0.001f)
+        // 5. Ray-AABB slab math strictly checks t in [0.005, 0.985] (objects beyond target never trigger)
         assertTrue(
-            com.example.game.CutawayController.isFragmentInLosZone(
-                tx - fx * 3.0f, ty - fy * 3.0f, tz - fz * 3.0f,
-                tx, ty, tz, fx, fy, fz,
-                floorY = 0f, floorBandM = 1.0f, behindMarginM = 0.3f,
-                rInnerM = 1.2f, rOuterM = 2.4f,
-                bayerThreshold = com.example.game.CutawayController.bayerThreshold4x4(3, 3)
+            com.example.game.CutawayController.segmentIntersectsAabb(
+                10f, 10f, 10f,
+                0f, 1f, 0f,
+                4f, 0f, 4f, 6f, 3f, 6f
             )
         )
-        // Behind hero (along > 0) -> never cut
-        val kBehind = com.example.game.CutawayController.computeLosCutFactor(
-            tx + fx * 2.0f, ty + fy * 2.0f, tz + fz * 2.0f,
-            tx, ty, tz, fx, fy, fz,
-            0.3f, 1.2f, 2.4f
-        )
-        assertEquals(0.0f, kBehind, 0.001f)
-        // Below floor band (y <= 1.0) -> never cut
         assertTrue(
-            !com.example.game.CutawayController.isFragmentInLosZone(
-                tx - fx * 2.0f, 0.9f, tz - fz * 2.0f,
-                tx, ty, tz, fx, fy, fz,
-                floorY = 0f, floorBandM = 1.0f, behindMarginM = 0.3f,
-                rInnerM = 1.2f, rOuterM = 2.4f,
-                bayerThreshold = 0.01f
+            !com.example.game.CutawayController.segmentIntersectsAabb(
+                10f, 10f, 10f,
+                0f, 1f, 0f,
+                -4f, 0f, -4f, -1f, 3f, -1f
             )
         )
-        // Far outside outer radius -> never cut
-        val kFar = com.example.game.CutawayController.computeLosCutFactor(
-            tx + 4.0f, ty + 2.0f, tz - 4.0f,
-            tx, ty, tz, fx, fy, fz,
-            0.3f, 1.2f, 2.4f
-        )
-        assertEquals(0.0f, kFar, 0.001f)
+    }
 
-        // 5. Bayer 4x4 values stay strictly inside (0, 1) and rOuter <= rInner is clamped safely
-        val bVals = (0 until 4).flatMap { y -> (0 until 4).map { x -> com.example.game.CutawayController.bayerThreshold4x4(x, y) } }
-        assertTrue(bVals.all { it in 0.03f..0.97f })
-        assertEquals(16, bVals.toSet().size)
-        val safeK = com.example.game.CutawayController.computeLosCutFactor(
-            tx - fx * 2.0f, ty - fy * 2.0f, tz - fz * 2.0f,
-            tx, ty, tz, fx, fy, fz,
-            0.3f, 2.0f, 1.0f
+    @Test
+    fun wallLightMaskBlocksAcrossWallsAndOpensWhenDoorBreaks() {
+        val cfg = com.example.game.Level1Config()
+        val floor = com.example.game.Level1CemeteryGenerator.generate(1234L, DevTuningConfig.DEFAULT, cfg)
+        val l1 = floor.level1!!
+        val mask = com.example.gl.WallLightMaskBuilder.bakeLevel1(l1, floor, resolution = 512)
+        val c = l1.crypt
+
+        // Point inside crypt center vs torch 2.2m outside South solid wall must be blocked
+        val insideX = (c.minX + c.maxX) * 0.5f
+        val insideZ = (c.minY + c.maxY) * 0.5f
+        val outsideSouthZ = c.maxY + 2.0f
+        assertTrue(
+            "Torch outside South crypt wall must NOT illuminate interior floor through solid wall",
+            !mask.isRayLit(insideX, insideZ, insideX, outsideSouthZ)
         )
-        assertTrue(safeK.isFinite())
+        // Point on same exterior South side as torch remains lit
+        assertTrue(
+            "Exterior wall face & yard on torch side must stay illuminated",
+            mask.isRayLit(insideX, c.maxY + 0.25f, insideX, outsideSouthZ, normalX = 0f, normalZ = 1f)
+        )
+
+        // Door occlusion: find CRYPT_GATE obstacle and confirm breaking it lets light pass through doorway
+        val gate = floor.obstacles.firstOrNull { it.kind == ObstacleKind.CRYPT_GATE }
+        assertNotNull("Expected CRYPT_GATE on Level 1", gate)
+        gate!!
+        val doorInsideZ = if (c.doorFacingDirY > 0) c.maxY - 0.8f else c.minY + 0.8f
+        val doorOutsideZ = if (c.doorFacingDirY > 0) c.maxY + 1.4f else c.minY - 1.4f
+        assertTrue(
+            "Closed intact crypt gate must block torchlight",
+            !mask.isRayLit(gate.x, doorInsideZ, gate.x, doorOutsideZ)
+        )
+        gate.alive = false
+        val openedMask = com.example.gl.WallLightMaskBuilder.bakeLevel1(l1, floor, resolution = 512)
+        assertTrue(
+            "Broken open crypt doorway must allow torchlight through",
+            openedMask.isRayLit(gate.x, doorInsideZ, gate.x, doorOutsideZ)
+        )
+
+        // Dungeon wall mask blocks point lights across TILE_WALL
+        val w = 12; val h = 12
+        val tiles = ByteArray(w * h) { com.example.game.TILE_FLOOR }
+        for (x in 0 until w) {
+            tiles[x] = com.example.game.TILE_WALL
+            tiles[(h - 1) * w + x] = com.example.game.TILE_WALL
+            tiles[6 * w + x] = com.example.game.TILE_WALL // Horizontal divider wall
+        }
+        for (z in 0 until h) {
+            tiles[z * w] = com.example.game.TILE_WALL
+            tiles[z * w + w - 1] = com.example.game.TILE_WALL
+        }
+        val dFloor = com.example.game.DungeonFloor(
+            1, com.example.model.Biome.CASEMATE, w, h, tiles,
+            3.5f, 3.5f, 8.5f, 8.5f, false, emptyList(), mutableListOf(), mutableListOf(), 42L
+        )
+        val dMask = com.example.gl.WallLightMaskBuilder.bakeDungeon(dFloor, resolution = 256)
+        assertTrue("Light in same room must not be occluded", dMask.isRayLit(3.5f, 3.5f, 8.5f, 3.5f))
+        assertTrue("Light across dungeon wall must be occluded", !dMask.isRayLit(5.5f, 3.5f, 5.5f, 8.5f))
     }
 
     @Test

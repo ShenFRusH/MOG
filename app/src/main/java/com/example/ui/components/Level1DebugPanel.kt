@@ -480,6 +480,81 @@ fun Level1DebugPanel(
                         }
                     }
 
+                    // Section 5: Solid Cross-Section Cutaway, Room Fog of War & Wall Light Occlusion
+                    Surface(
+                        color = CharcoalIron.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .testTag("debug_cut_section")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.debug_cut_section).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                            DebugToggleRow(
+                                label = stringResource(R.string.debug_cut_enabled_toggle),
+                                checked = debugState.cutEnabled,
+                                tag = "debug_toggle_cut_enabled",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(cutEnabled = it)) }
+                            )
+                            DebugToggleRow(
+                                label = stringResource(R.string.debug_room_fog_toggle),
+                                checked = debugState.roomFogEnabled,
+                                tag = "debug_toggle_room_fog",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(roomFogEnabled = it)) }
+                            )
+                            DebugToggleRow(
+                                label = stringResource(R.string.debug_torch_wall_occ_toggle),
+                                checked = debugState.torchWallOcclusionEnabled,
+                                tag = "debug_toggle_torch_wall_occ",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(torchWallOcclusionEnabled = it)) }
+                            )
+                            DebugToggleRow(
+                                label = stringResource(R.string.debug_show_cut_toggle),
+                                checked = debugState.showCutDebug,
+                                tag = "debug_toggle_show_cut",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(showCutDebug = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_wall_height, debugState.cutWallHeightM),
+                                value = debugState.cutWallHeightM,
+                                valueRange = 0.25f..2.20f,
+                                tag = "debug_slider_cut_wall_height",
+                                onChange = { onUpdateDebugState(debugState.copy(cutWallHeightM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_fade_sec, debugState.cutFadeSec),
+                                value = debugState.cutFadeSec,
+                                valueRange = 0.05f..0.80f,
+                                tag = "debug_slider_cut_fade_sec",
+                                onChange = { onUpdateDebugState(debugState.copy(cutFadeSec = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_hero_margin, debugState.cutHeroMarginM),
+                                value = debugState.cutHeroMarginM,
+                                valueRange = 0.00f..0.34f,
+                                tag = "debug_slider_cut_hero_margin",
+                                onChange = { onUpdateDebugState(debugState.copy(cutHeroMarginM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_roof_fade_sec, debugState.roofFadeSec),
+                                value = debugState.roofFadeSec,
+                                valueRange = 0.05f..0.80f,
+                                tag = "debug_slider_roof_fade_sec",
+                                onChange = { onUpdateDebugState(debugState.copy(roofFadeSec = it)) }
+                            )
+                        }
+                    }
+
                     // Copy config + reset defaults
                     Row(
                         modifier = Modifier

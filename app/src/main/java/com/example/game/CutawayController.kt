@@ -1,34 +1,24 @@
 package com.example.game
 
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Allocation-free controller for the always-on line-of-sight shader cutaway
- * and smooth per-building roof hide on Location 1 («Кладбище»).
+ * Allocation-free controller for the redesigned solid cross-section cutaway,
+ * smooth building roof fading, per-wall/per-obstacle camera-ray occlusion,
+ * and unentered-room Fog of War on Location 1 («Кладбище»).
  *
- * Uses GL coordinate convention (`x`, `y` up, `z` south), converting
- * `Level1Data` ground-plane `(x, y)` and elevation `z` directly.
+ * Design guarantees:
+ * 1. Single horizontal cross-section cut (no overlapping cylinder + floor-band artifacts).
+ * 2. Strict camera-ray vs AABB occlusion: walls in front of hero (on the far side from camera)
+ *    are NEVER cut when approaching them.
+ * 3. Rooms not entered by the hero keep opaque interior Fog of War even if roof/front walls open.
+ * 4. Trees are excluded (`isCuttableObstacle` returns false for trees).
  */
 class CutawayController {
-    var targetX: Float = 0f
-        private set
-    var targetY: Float = 0f
-        private set
-    var targetZ: Float = 0f
-        private set
-
-    var dirX: Float = 0f
-        private set
-    var dirY: Float = -0.70710677f
-        private set
-    var dirZ: Float = -0.70710677f
-        private set
-
     var heroFloorY: Float = 0f
-        private set
-    var activeRInner: Float = Level1Config.CUT_RADIUS_INNER_M
-        private set
-    var activeROuter: Float = Level1Config.CUT_RADIUS_OUTER_M
         private set
 
     var insideCrypt: Boolean = false
@@ -38,164 +28,508 @@ class CutawayController {
     val insideBuilding: Boolean
         get() = insideCrypt || insideStorehouse
 
+    // Roof fade (0 = opaque roof, 1 = completely hidden)
     var cryptRoofHide: Float = 0f
         private set
     var storeRoofHide: Float = 0f
         private set
+
+    // Unentered room Fog of War opacity (1 = shrouded, 0 = hero inside / revealed)
+    var cryptInteriorFogAlpha: Float = 1f
+        private set
+    var storeInteriorFogAlpha: Float = 1f
+        private set
+
+    // Per-wall cutaway blends [0 = full wall height, 1 = lowered solid capped cross-section]
+    var cryptWallNorthCut: Float = 0f
+        private set
+    var cryptWallSouthCut: Float = 0f
+        private set
+    var cryptWallWestCut: Float = 0f
+        private set
+    var cryptWallEastCut: Float = 0f
+        private set
+
+    var storeWallNorthCut: Float = 0f
+        private set
+    var storeWallSouthCut: Float = 0f
+        private set
+    var storeWallWestCut: Float = 0f
+        private set
+    var storeWallEastCut: Float = 0f
+        private set
+
+    // Active per-obstacle occluder boxes (up to MAX_ACTIVE_OCCLUDERS) for static batch & individual obstacle cuts
+    var activeOccluderCount: Int = 0
+        private set
+    val activeOccluderRects = FloatArray(MAX_ACTIVE_OCCLUDERS * 4) // (minX, minZ, maxX, maxZ)
+    val activeOccluderCutY = FloatArray(MAX_ACTIVE_OCCLUDERS)
+    val activeOccluderObsIds = IntArray(MAX_ACTIVE_OCCLUDERS) { -1 }
+
+    // Allocation-free fixed tracker for animated non-building cuttable obstacles
+    private val trackedObsId = IntArray(MAX_TRACKED_OBSTACLES) { -1 }
+    private val trackedObsBlend = FloatArray(MAX_TRACKED_OBSTACLES)
+    private val trackedObsCutY = FloatArray(MAX_TRACKED_OBSTACLES)
+    private val trackedObsMinX = FloatArray(MAX_TRACKED_OBSTACLES)
+    private val trackedObsMinZ = FloatArray(MAX_TRACKED_OBSTACLES)
+    private val trackedObsMaxX = FloatArray(MAX_TRACKED_OBSTACLES)
+    private val trackedObsMaxZ = FloatArray(MAX_TRACKED_OBSTACLES)
+    private val trackedObsSeen = BooleanArray(MAX_TRACKED_OBSTACLES)
+
+    // Pre-allocated scratch for 4 hero sample points (x, y, z)
+    private val heroPtsX = FloatArray(5)
+    private val heroPtsY = FloatArray(5)
+    private val heroPtsZ = FloatArray(5)
 
     fun reset() {
         insideCrypt = false
         insideStorehouse = false
         cryptRoofHide = 0f
         storeRoofHide = 0f
-        activeRInner = Level1Config.CUT_RADIUS_INNER_M
-        activeROuter = Level1Config.CUT_RADIUS_OUTER_M
+        cryptInteriorFogAlpha = 1f
+        storeInteriorFogAlpha = 1f
+        cryptWallNorthCut = 0f
+        cryptWallSouthCut = 0f
+        cryptWallWestCut = 0f
+        cryptWallEastCut = 0f
+        storeWallNorthCut = 0f
+        storeWallSouthCut = 0f
+        storeWallWestCut = 0f
+        storeWallEastCut = 0f
+        activeOccluderCount = 0
+        for (i in 0 until MAX_TRACKED_OBSTACLES) {
+            trackedObsId[i] = -1
+            trackedObsBlend[i] = 0f
+            trackedObsSeen[i] = false
+        }
     }
 
     fun update(
         l1: Level1Data,
+        obstacles: List<ObstacleSim>,
         camEyeX: Float,
         camEyeY: Float,
         camEyeZ: Float,
         heroX: Float,
         heroZ: Float,
         dt: Float,
-        rInnerOutside: Float = Level1Config.CUT_RADIUS_INNER_M,
-        rOuterOutside: Float = Level1Config.CUT_RADIUS_OUTER_M,
-        rInnerInside: Float = Level1Config.CUT_RADIUS_INSIDE_INNER_M,
-        rOuterInside: Float = Level1Config.CUT_RADIUS_INSIDE_OUTER_M,
-        roofFadeSec: Float = Level1Config.ROOF_FADE_SEC
+        cutEnabled: Boolean = true,
+        cutWallHeightM: Float = Level1Config.CUT_WALL_HEIGHT_M,
+        cutFadeSec: Float = Level1Config.CUT_FADE_SEC,
+        roofFadeSec: Float = Level1Config.ROOF_FADE_SEC,
+        heroMarginM: Float = Level1Config.CUT_HERO_MARGIN_M
     ) {
         val floorY = computeHeroFloorY(l1, heroX, heroZ)
         heroFloorY = floorY
+        val stepDt = dt.coerceAtLeast(0f)
 
-        targetX = heroX
-        targetY = floorY + TARGET_HEIGHT_FRACTION * HERO_MODEL_HEIGHT
-        targetZ = heroZ
-
-        // Camera forward direction pointing from camera eye toward hero target
-        val vx = targetX - camEyeX
-        val vy = targetY - camEyeY
-        val vz = targetZ - camEyeZ
-        val len = sqrt(vx * vx + vy * vy + vz * vz)
-        if (len > 1e-5f) {
-            val inv = 1f / len
-            dirX = vx * inv
-            dirY = vy * inv
-            dirZ = vz * inv
+        var cryptGateAlive = true
+        var storeDoorAlive = true
+        for (i in obstacles.indices) {
+            val o = obstacles[i]
+            when (o.kind) {
+                ObstacleKind.CRYPT_GATE -> cryptGateAlive = o.alive
+                ObstacleKind.STOREHOUSE_DOOR -> storeDoorAlive = o.alive
+                else -> Unit
+            }
         }
 
         val c = l1.crypt
         val s = l1.storehouse
-        insideCrypt = isInsideBuilding(heroX, heroZ, c.minX, c.minY, c.maxX, c.maxY, BUILDING_MARGIN_M)
-        insideStorehouse = isInsideBuilding(heroX, heroZ, s.minX, s.minY, s.maxX, s.maxY, BUILDING_MARGIN_M)
+        val cDoorHalf = c.stairWidth * 0.5f + 0.1f
+        val sDoorHalf = 0.52f
+        insideCrypt = isHeroInsideBuilding(
+            heroX, heroZ, c.minX, c.minY, c.maxX, c.maxY,
+            c.doorX, cDoorHalf, c.doorFacingDirY, doorBroken = !cryptGateAlive
+        )
+        insideStorehouse = isHeroInsideBuilding(
+            heroX, heroZ, s.minX, s.minY, s.maxX, s.maxY,
+            s.doorX, sDoorHalf, s.doorFacingDirY, doorBroken = !storeDoorAlive
+        )
 
-        val stepDt = dt.coerceAtLeast(0f)
-        cryptRoofHide = stepRoofHide(cryptRoofHide, insideCrypt, stepDt, roofFadeSec)
-        storeRoofHide = stepRoofHide(storeRoofHide, insideStorehouse, stepDt, roofFadeSec)
+        cryptInteriorFogAlpha = stepToward(cryptInteriorFogAlpha, if (insideCrypt) 0f else 1f, stepDt, roofFadeSec)
+        storeInteriorFogAlpha = stepToward(storeInteriorFogAlpha, if (insideStorehouse) 0f else 1f, stepDt, roofFadeSec)
 
-        if (insideBuilding) {
-            activeRInner = rInnerInside.coerceAtLeast(0f)
-            activeROuter = rOuterInside.coerceAtLeast(activeRInner + MIN_RADIUS_SPAN_M)
-        } else {
-            activeRInner = rInnerOutside.coerceAtLeast(0f)
-            activeROuter = rOuterOutside.coerceAtLeast(activeRInner + MIN_RADIUS_SPAN_M)
+        // Prepare hero silhouette sample points safely inside physical hero collision radius
+        val safeMargin = heroMarginM.coerceIn(0f, MAX_SAFE_HERO_MARGIN_M)
+        buildHeroSamplePoints(camEyeX, camEyeZ, heroX, floorY, heroZ, safeMargin)
+
+        // Crypt wall AABBs matching MeshBuilder.kt (wt = 0.52 -> half = 0.26)
+        val cHalf = 0.26f
+        val cBaseY = c.floorZ - 0.85f
+        val cTopY = c.floorZ + c.wallHeight
+        val cRoofOcc = insideCrypt || doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            c.minX - 0.50f, cTopY - 0.05f, c.minY - 0.50f,
+            c.maxX + 0.50f, cTopY + 1.35f, c.maxY + 0.50f
+        )
+        val cNorthOcc = !insideCrypt && doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            c.minX - cHalf, cBaseY, c.minY - cHalf,
+            c.maxX + cHalf, cTopY, c.minY + cHalf
+        )
+        val cSouthOcc = insideCrypt || doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            c.minX - cHalf, cBaseY, c.maxY - cHalf,
+            c.maxX + cHalf, cTopY, c.maxY + cHalf
+        )
+        val cWestOcc = !insideCrypt && doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            c.minX - cHalf, cBaseY, c.minY - cHalf,
+            c.minX + cHalf, cTopY, c.maxY + cHalf
+        )
+        val cEastOcc = insideCrypt || doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            c.maxX - cHalf, cBaseY, c.minY - cHalf,
+            c.maxX + cHalf, cTopY, c.maxY + cHalf
+        )
+
+        cryptRoofHide = stepToward(cryptRoofHide, if (cutEnabled && cRoofOcc) 1f else 0f, stepDt, roofFadeSec)
+        cryptWallNorthCut = stepToward(cryptWallNorthCut, if (cutEnabled && cNorthOcc) 1f else 0f, stepDt, cutFadeSec)
+        cryptWallSouthCut = stepToward(cryptWallSouthCut, if (cutEnabled && cSouthOcc) 1f else 0f, stepDt, cutFadeSec)
+        cryptWallWestCut = stepToward(cryptWallWestCut, if (cutEnabled && cWestOcc) 1f else 0f, stepDt, cutFadeSec)
+        cryptWallEastCut = stepToward(cryptWallEastCut, if (cutEnabled && cEastOcc) 1f else 0f, stepDt, cutFadeSec)
+
+        // Storehouse wall AABBs matching MeshBuilder.kt (wt = 0.44 -> half = 0.22)
+        val sHalf = 0.22f
+        val sBaseY = s.floorZ - 0.80f
+        val sTopY = s.floorZ + s.wallHeight
+        val sRoofOcc = insideStorehouse || doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            s.minX - 0.42f, sTopY - 0.05f, s.minY - 0.42f,
+            s.maxX + 0.42f, sTopY + 1.05f, s.maxY + 0.42f
+        )
+        val sNorthOcc = !insideStorehouse && doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            s.minX - sHalf, sBaseY, s.minY - sHalf,
+            s.maxX + sHalf, sTopY, s.minY + sHalf
+        )
+        val sSouthOcc = insideStorehouse || doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            s.minX - sHalf, sBaseY, s.maxY - sHalf,
+            s.maxX + sHalf, sTopY, s.maxY + sHalf
+        )
+        val sWestOcc = !insideStorehouse && doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            s.minX - sHalf, sBaseY, s.minY - sHalf,
+            s.minX + sHalf, sTopY, s.maxY + sHalf
+        )
+        val sEastOcc = insideStorehouse || doesSampleSetOccludeAabb(
+            camEyeX, camEyeY, camEyeZ,
+            s.maxX - sHalf, sBaseY, s.minY - sHalf,
+            s.maxX + sHalf, sTopY, s.maxY + sHalf
+        )
+
+        storeRoofHide = stepToward(storeRoofHide, if (cutEnabled && sRoofOcc) 1f else 0f, stepDt, roofFadeSec)
+        storeWallNorthCut = stepToward(storeWallNorthCut, if (cutEnabled && sNorthOcc) 1f else 0f, stepDt, cutFadeSec)
+        storeWallSouthCut = stepToward(storeWallSouthCut, if (cutEnabled && sSouthOcc) 1f else 0f, stepDt, cutFadeSec)
+        storeWallWestCut = stepToward(storeWallWestCut, if (cutEnabled && sWestOcc) 1f else 0f, stepDt, cutFadeSec)
+        storeWallEastCut = stepToward(storeWallEastCut, if (cutEnabled && sEastOcc) 1f else 0f, stepDt, cutFadeSec)
+
+        // Update individual cuttable architectural obstacles (pillars, gates, doors, perimeter iron fences)
+        for (ti in 0 until MAX_TRACKED_OBSTACLES) {
+            trackedObsSeen[ti] = false
         }
+
+        if (cutEnabled) {
+            val scanRangeSq = OBSTACLE_OCCLUSION_SCAN_RADIUS_M * OBSTACLE_OCCLUSION_SCAN_RADIUS_M
+            for (i in obstacles.indices) {
+                val o = obstacles[i]
+                if (!isCuttableObstacle(o)) continue
+                val dx = o.x - heroX
+                val dz = o.z - heroZ
+                if (dx * dx + dz * dz > scanRangeSq) continue
+
+                val gY = when {
+                    o.kind == ObstacleKind.CRYPT_GATE -> c.floorZ
+                    o.kind == ObstacleKind.STOREHOUSE_DOOR -> s.floorZ
+                    else -> l1.terrainZ(o.x, o.z)
+                }
+                val topH = when (o.kind) {
+                    ObstacleKind.ENTRANCE_IRON_GATE -> o.height + 0.65f
+                    ObstacleKind.BRICK_PILLAR -> o.height + 0.25f
+                    else -> o.height
+                }
+                val padXZ = 0.08f
+                val minX = o.x - o.halfW - padXZ
+                val maxX = o.x + o.halfW + padXZ
+                val minZ = o.z - o.halfD - padXZ
+                val maxZ = o.z + o.halfD + padXZ
+
+                val forceDoorCut = (o.kind == ObstacleKind.CRYPT_GATE && insideCrypt) ||
+                    (o.kind == ObstacleKind.STOREHOUSE_DOOR && insideStorehouse)
+                val occluded = forceDoorCut || doesSampleSetOccludeAabb(
+                    camEyeX, camEyeY, camEyeZ,
+                    minX, gY - 0.1f, minZ,
+                    maxX, gY + topH, maxZ
+                )
+                if (!occluded) continue
+
+                val slot = findOrAllocTrackedSlot(o.id)
+                if (slot >= 0) {
+                    trackedObsSeen[slot] = true
+                    trackedObsMinX[slot] = minX - 0.10f
+                    trackedObsMinZ[slot] = minZ - 0.10f
+                    trackedObsMaxX[slot] = maxX + 0.10f
+                    trackedObsMaxZ[slot] = maxZ + 0.10f
+                    trackedObsBlend[slot] = stepToward(trackedObsBlend[slot], 1f, stepDt, cutFadeSec)
+                    trackedObsCutY[slot] = computeWallCutHeightY(
+                        blend = trackedObsBlend[slot],
+                        baseFloorY = gY,
+                        wallTopY = gY + topH,
+                        cutWallHeightM = cutWallHeightM
+                    )
+                }
+            }
+        }
+
+        // Decay & compact tracked obstacles and export up to MAX_ACTIVE_OCCLUDERS
+        activeOccluderCount = 0
+        for (ti in 0 until MAX_TRACKED_OBSTACLES) {
+            if (trackedObsId[ti] < 0) continue
+            if (!trackedObsSeen[ti]) {
+                val next = stepToward(trackedObsBlend[ti], 0f, stepDt, cutFadeSec)
+                trackedObsBlend[ti] = next
+                if (next <= 0.001f) {
+                    trackedObsId[ti] = -1
+                    trackedObsBlend[ti] = 0f
+                    continue
+                }
+            }
+            if (trackedObsBlend[ti] > 0.005f && activeOccluderCount < MAX_ACTIVE_OCCLUDERS) {
+                val idx = activeOccluderCount++
+                val base = idx * 4
+                activeOccluderRects[base] = trackedObsMinX[ti]
+                activeOccluderRects[base + 1] = trackedObsMinZ[ti]
+                activeOccluderRects[base + 2] = trackedObsMaxX[ti]
+                activeOccluderRects[base + 3] = trackedObsMaxZ[ti]
+                activeOccluderCutY[idx] = trackedObsCutY[ti]
+                activeOccluderObsIds[idx] = trackedObsId[ti]
+            }
+        }
+    }
+
+    /** Returns active cut world Y for an individual obstacle id, or [fallbackFullTopY] if untouched. */
+    fun cutYForObstacle(obstacleId: Int, fallbackFullTopY: Float): Float {
+        for (i in 0 until activeOccluderCount) {
+            if (activeOccluderObsIds[i] == obstacleId) return activeOccluderCutY[i]
+        }
+        return fallbackFullTopY
+    }
+
+    fun wallCutYForCryptNorth(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.crypt.floorZ + l1.crypt.wallHeight
+        return computeWallCutHeightY(cryptWallNorthCut, l1.crypt.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForCryptSouth(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.crypt.floorZ + l1.crypt.wallHeight
+        return computeWallCutHeightY(cryptWallSouthCut, l1.crypt.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForCryptWest(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.crypt.floorZ + l1.crypt.wallHeight
+        return computeWallCutHeightY(cryptWallWestCut, l1.crypt.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForCryptEast(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.crypt.floorZ + l1.crypt.wallHeight
+        return computeWallCutHeightY(cryptWallEastCut, l1.crypt.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForStoreNorth(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.storehouse.floorZ + l1.storehouse.wallHeight
+        return computeWallCutHeightY(storeWallNorthCut, l1.storehouse.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForStoreSouth(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.storehouse.floorZ + l1.storehouse.wallHeight
+        return computeWallCutHeightY(storeWallSouthCut, l1.storehouse.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForStoreWest(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.storehouse.floorZ + l1.storehouse.wallHeight
+        return computeWallCutHeightY(storeWallWestCut, l1.storehouse.floorZ, top, cutWallHeightM)
+    }
+
+    fun wallCutYForStoreEast(l1: Level1Data, cutWallHeightM: Float): Float {
+        val top = l1.storehouse.floorZ + l1.storehouse.wallHeight
+        return computeWallCutHeightY(storeWallEastCut, l1.storehouse.floorZ, top, cutWallHeightM)
+    }
+
+    private fun findOrAllocTrackedSlot(id: Int): Int {
+        var free = -1
+        for (i in 0 until MAX_TRACKED_OBSTACLES) {
+            if (trackedObsId[i] == id) return i
+            if (free < 0 && trackedObsId[i] < 0) free = i
+        }
+        if (free >= 0) {
+            trackedObsId[free] = id
+            trackedObsBlend[free] = 0f
+        }
+        return free
+    }
+
+    private fun buildHeroSamplePoints(
+        camEyeX: Float,
+        camEyeZ: Float,
+        heroX: Float,
+        floorY: Float,
+        heroZ: Float,
+        marginM: Float
+    ) {
+        // 0: feet, 1: torso, 2: head
+        heroPtsX[0] = heroX; heroPtsY[0] = floorY + 0.14f; heroPtsZ[0] = heroZ
+        heroPtsX[1] = heroX; heroPtsY[1] = floorY + 0.92f; heroPtsZ[1] = heroZ
+        heroPtsX[2] = heroX; heroPtsY[2] = floorY + 1.66f; heroPtsZ[2] = heroZ
+
+        // 3, 4: left/right shoulder perpendicular to horizontal camera view ray (guaranteed within physical hero radius)
+        val vx = heroX - camEyeX
+        val vz = heroZ - camEyeZ
+        val len = sqrt(vx * vx + vz * vz).coerceAtLeast(0.001f)
+        val perpX = (-vz / len) * marginM
+        val perpZ = (vx / len) * marginM
+        heroPtsX[3] = heroX + perpX; heroPtsY[3] = floorY + 1.05f; heroPtsZ[3] = heroZ + perpZ
+        heroPtsX[4] = heroX - perpX; heroPtsY[4] = floorY + 1.05f; heroPtsZ[4] = heroZ - perpZ
+    }
+
+    private fun doesSampleSetOccludeAabb(
+        camEyeX: Float, camEyeY: Float, camEyeZ: Float,
+        minX: Float, minY: Float, minZ: Float,
+        maxX: Float, maxY: Float, maxZ: Float
+    ): Boolean {
+        for (i in 0 until 5) {
+            if (segmentIntersectsAabb(
+                    camEyeX, camEyeY, camEyeZ,
+                    heroPtsX[i], heroPtsY[i], heroPtsZ[i],
+                    minX, minY, minZ, maxX, maxY, maxZ
+                )
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     companion object {
         const val HERO_MODEL_HEIGHT = 1.73f
-        const val TARGET_HEIGHT_FRACTION = 0.9f
-        const val BUILDING_MARGIN_M = 0.5f
-        const val FRONT_FADE_M = 0.6f
-        const val MIN_RADIUS_SPAN_M = 0.001f
-
-        /** Classic 4×4 Bayer ordered-dithering indices (0..15). */
-        val BAYER_4X4 = intArrayOf(
-            0, 8, 2, 10,
-            12, 4, 14, 6,
-            3, 11, 1, 9,
-            15, 7, 13, 5
-        )
-
-        /** Threshold in `[0.03125, 0.96875]` matching the `GL_LUMINANCE` 4×4 Bayer texture. */
-        fun bayerThreshold4x4(fragX: Int, fragY: Int): Float {
-            val x = fragX and 3
-            val y = fragY and 3
-            return (BAYER_4X4[y * 4 + x] + 0.5f) / 16f
-        }
+        const val MAX_ACTIVE_OCCLUDERS = 4
+        const val MAX_TRACKED_OBSTACLES = 16
+        const val OBSTACLE_OCCLUSION_SCAN_RADIUS_M = 8.5f
+        const val MAX_SAFE_HERO_MARGIN_M = 0.34f
+        const val MIN_SPAN_M = 0.001f
 
         fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-            val safeEdge1 = if (edge1 <= edge0) edge0 + MIN_RADIUS_SPAN_M else edge1
+            val safeEdge1 = if (edge1 <= edge0) edge0 + MIN_SPAN_M else edge1
             val t = ((x - edge0) / (safeEdge1 - edge0)).coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
         }
 
-        /** Pure-Kotlin mirror of the fragment shader LOS cylinder factor `k` in `[0, 1]`. */
-        fun computeLosCutFactor(
-            worldX: Float, worldY: Float, worldZ: Float,
-            targetX: Float, targetY: Float, targetZ: Float,
-            dirX: Float, dirY: Float, dirZ: Float,
-            behindMarginM: Float,
-            rInnerM: Float,
-            rOuterM: Float
+        fun stepToward(current: Float, target: Float, dt: Float, durationSec: Float): Float {
+            if (durationSec <= 0.001f) return target
+            val delta = dt / durationSec
+            return if (target > current) {
+                (current + delta).coerceAtMost(target)
+            } else {
+                (current - delta).coerceAtLeast(target)
+            }
+        }
+
+        fun computeWallCutHeightY(
+            blend: Float,
+            baseFloorY: Float,
+            wallTopY: Float,
+            cutWallHeightM: Float
         ): Float {
-            val relX = worldX - targetX
-            val relY = worldY - targetY
-            val relZ = worldZ - targetZ
-            val along = relX * dirX + relY * dirY + relZ * dirZ
-            val perpX = relX - dirX * along
-            val perpY = relY - dirY * along
-            val perpZ = relZ - dirZ * along
-            val r = sqrt(perpX * perpX + perpY * perpY + perpZ * perpZ)
-            val front = ((-along - behindMarginM) / FRONT_FADE_M).coerceIn(0f, 1f)
-            val safeOuter = rOuterM.coerceAtLeast(rInnerM + MIN_RADIUS_SPAN_M)
-            return (1f - smoothstep(rInnerM, safeOuter, r)) * front
+            val targetLow = (baseFloorY + cutWallHeightM.coerceIn(0.20f, 2.50f)).coerceAtMost(wallTopY)
+            val s = smoothstep(0f, 1f, blend.coerceIn(0f, 1f))
+            return wallTopY + (targetLow - wallTopY) * s
         }
 
-        fun isFragmentInLosZone(
-            worldX: Float, worldY: Float, worldZ: Float,
-            targetX: Float, targetY: Float, targetZ: Float,
-            dirX: Float, dirY: Float, dirZ: Float,
-            floorY: Float,
-            floorBandM: Float,
-            behindMarginM: Float,
-            rInnerM: Float,
-            rOuterM: Float,
-            bayerThreshold: Float
+        /**
+         * Exact 3D slab test checking if the line segment `[camEye -> target]` enters the AABB
+         * strictly before reaching `target` (`tEnter in [0.005, 0.985]`).
+         * Guarantees objects *beyond* the target (e.g. non-occluding wall in front of hero) never trigger!
+         */
+        fun segmentIntersectsAabb(
+            sx: Float, sy: Float, sz: Float,
+            ex: Float, ey: Float, ez: Float,
+            minX: Float, minY: Float, minZ: Float,
+            maxX: Float, maxY: Float, maxZ: Float
         ): Boolean {
-            if (worldY <= floorY + floorBandM) return false
-            val k = computeLosCutFactor(
-                worldX, worldY, worldZ,
-                targetX, targetY, targetZ,
-                dirX, dirY, dirZ,
-                behindMarginM, rInnerM, rOuterM
-            )
-            return k > bayerThreshold
+            var tMin = 0.0f
+            var tMax = 0.985f
+
+            val dx = ex - sx
+            if (abs(dx) < 1e-6f) {
+                if (sx < minX || sx > maxX) return false
+            } else {
+                val inv = 1f / dx
+                var t1 = (minX - sx) * inv
+                var t2 = (maxX - sx) * inv
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                tMin = max(tMin, t1)
+                tMax = min(tMax, t2)
+                if (tMin > tMax) return false
+            }
+
+            val dy = ey - sy
+            if (abs(dy) < 1e-6f) {
+                if (sy < minY || sy > maxY) return false
+            } else {
+                val inv = 1f / dy
+                var t1 = (minY - sy) * inv
+                var t2 = (maxY - sy) * inv
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                tMin = max(tMin, t1)
+                tMax = min(tMax, t2)
+                if (tMin > tMax) return false
+            }
+
+            val dz = ez - sz
+            if (abs(dz) < 1e-6f) {
+                if (sz < minZ || sz > maxZ) return false
+            } else {
+                val inv = 1f / dz
+                var t1 = (minZ - sz) * inv
+                var t2 = (maxZ - sz) * inv
+                if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+                tMin = max(tMin, t1)
+                tMax = min(tMax, t2)
+                if (tMin > tMax) return false
+            }
+
+            return tMax >= max(tMin, 0.005f) && tMin < 0.985f
         }
 
-        fun isInsideBuilding(
+        /**
+         * Strict interior check: true ONLY when the hero is physically inside the walls
+         * OR stepping right across the open doorway threshold (when [doorBroken] is true).
+         * Pressing against outside exterior walls NEVER marks the hero inside.
+         */
+        fun isHeroInsideBuilding(
             heroX: Float,
             heroZ: Float,
             minX: Float,
-            minY: Float,
+            minZ: Float,
             maxX: Float,
-            maxY: Float,
-            marginM: Float = BUILDING_MARGIN_M
-        ): Boolean =
-            heroX >= minX - marginM &&
-                heroX <= maxX + marginM &&
-                heroZ >= minY - marginM &&
-                heroZ <= maxY + marginM
-
-        fun stepRoofHide(current: Float, inside: Boolean, dt: Float, fadeSec: Float): Float {
-            val target = if (inside) 1f else 0f
-            if (fadeSec <= 0.001f) return target
-            val delta = dt / fadeSec
-            return if (inside) {
-                (current + delta).coerceAtMost(1f)
+            maxZ: Float,
+            doorX: Float,
+            doorHalf: Float,
+            doorFacingDirY: Int,
+            doorBroken: Boolean
+        ): Boolean {
+            if (heroX in (minX + 0.05f)..(maxX - 0.05f) &&
+                heroZ in (minZ + 0.05f)..(maxZ - 0.05f)
+            ) {
+                return true
+            }
+            if (!doorBroken) return false
+            if (abs(heroX - doorX) > doorHalf) return false
+            return if (doorFacingDirY > 0) {
+                heroZ in (maxZ - 0.15f)..(maxZ + 0.42f)
             } else {
-                (current - delta).coerceAtLeast(0f)
+                heroZ in (minZ - 0.42f)..(minZ + 0.15f)
             }
         }
 
@@ -211,7 +545,7 @@ class CutawayController {
             return l1.terrainZ(heroX, heroZ)
         }
 
-        /** Obstacles taller than the hero model that participate in the LOS cutaway. */
+        /** Architectural obstacles taller than the hero model that participate in solid cutaway (NEVER trees). */
         fun isCuttableObstacle(o: ObstacleSim): Boolean = when (o.kind) {
             ObstacleKind.CRYPT_GATE,
             ObstacleKind.STOREHOUSE_DOOR -> o.alive

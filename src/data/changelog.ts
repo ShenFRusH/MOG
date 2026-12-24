@@ -32,6 +32,36 @@ export const CATEGORY_LABELS: Record<'all' | ChangeCategory, string> = {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    id: 'solid-cutaway-room-fow-wall-light-occlusion',
+    version: '1.2.13',
+    scope: 'cemetery',
+    category: 'graphics',
+    categoryLabel: 'Графика',
+    title: 'Единый цельный срез стен, туман войны в помещениях и блокировка света стенами',
+    summary:
+      'Устаревший двойной срез (Bayer-дизеринг + цилиндр) полностью заменён на единое горизонтальное сечение стен с тёмной архитектурной крышкой без просветов и пустот. Исправлено срабатывание среза у неперекрывающих стен при подходе вплотную, добавлен туман войны для непосещённых помещений и запечённая SDF-маска перекрытия света факелов стенами (деревья не затронуты).',
+    details: [
+      'CutawayController.kt, Shaders.kt & EnvironmentPropRenderer.kt: строгий AABB-луч от камеры до силуэта героя (с порогом по t и настраиваемым отступом) + единое сечение стен с solid-крышкой и фиксированной привязкой UV без перекрытия двух эффектов.',
+      'IsometricGLRenderer.kt & MeshBuilder.kt: притолоки проёмов и крыши плавно затухают при перекрытии/входе, а непосещённые помещения склепа и склада скрыты непрозрачной тёмной завесой (включая врагов, сундуки, лут и декали) до физического входа игрока.',
+      'WallLightMaskBuilder.kt, PbrMapGenerator.kt & TerrainProgram/LitProgram: 2D Chamfer SDF-маска стен и ворот блокирует прохождение света факелов сквозь стены и автоматически перепекается при разрушении ворот склепа или двери склада.',
+      'Level1DebugPanel.kt, Level1Config.kt & strings.xml: добавлена секция «Срез и освещение помещений» для тонкой настройки высоты среза, скорости проявления, отступа силуэта, тумана войны и окклюзии света факелов.',
+    ],
+    files: [
+      'CutawayController.kt',
+      'WallLightMaskBuilder.kt',
+      'Shaders.kt',
+      'IsometricGLRenderer.kt',
+      'MeshBuilder.kt',
+      'EnvironmentPropRenderer.kt',
+      'PbrMapGenerator.kt',
+      'ProceduralTextures.kt',
+      'Level1Config.kt',
+      'Level1DebugPanel.kt',
+      'strings.xml',
+      'DungeonAndRpgTest.kt',
+    ],
+  },
+  {
     id: 'shared-torch-fire-and-hero-fog-trail',
     version: '1.2.12',
     scope: 'cemetery',

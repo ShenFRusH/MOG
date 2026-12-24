@@ -699,7 +699,7 @@ class ArmCollisionSolver {
 
         fun accumulateSample(wx: Float, wy: Float, wz: Float, rad: Float, weightScale: Float) {
             val relY = wy - heroY
-            queryNearestCollider(floor, wx, relY, wz, itemDownReach, ignoreDestructibles)
+            queryNearestCollider(floor, wx, wy, relY, wz, itemDownReach, ignoreDestructibles)
             val dist = sdfOut[0]
             val c = dist - rad
             if (c < worstClearance) worstClearance = c
@@ -805,12 +805,13 @@ class ArmCollisionSolver {
     }
 
     /**
-     * Queries minimum signed distance from `(qx, qz)` at height `qyRelGround` to all nearby colliders.
+     * Queries minimum signed distance from `(qx, qyWorld, qz)` to all nearby colliders.
      * Writes `[signedDistMeters, outwardNormalX, outwardNormalZ]` into [sdfOut].
      */
     fun queryNearestCollider(
         floor: DungeonFloor,
         qx: Float,
+        qyWorld: Float,
         qyRelGround: Float,
         qz: Float,
         downReachM: Float,
@@ -820,13 +821,30 @@ class ArmCollisionSolver {
         var bestNx = 0f
         var bestNz = 1f
 
-        // 1. Obstacles (walls, gates, doors, pillars, fences, graves, trees, boulders)
+        // 1. Obstacles (walls, gates, doors, pillars, fences, graves, trees, boulders, elevated obstacles)
         for (i in 0 until nearObsCount) {
             val o = nearObstacles[i] ?: continue
             if (ignoreDestructibles && o.isDestructible) continue
-            val topY = o.effectiveHeight
-            if (topY < MIN_BLOCKER_HEIGHT_M || qyRelGround > topY + downReachM) continue
+            val effH = o.effectiveHeight
+            val topWorld = o.baseY + effH
+            if (effH < MIN_BLOCKER_HEIGHT_M || qyWorld > topWorld + downReachM || qyWorld < o.baseY - 0.12f) continue
             computeObstacleSdf(qx, qz, o)
+            if (tmpSdfDist < bestDist) {
+                bestDist = tmpSdfDist
+                bestNx = tmpSdfNx
+                bestNz = tmpSdfNz
+            }
+        }
+
+        // 1b. Elevated Platforms (blocking side walls when platform top rises above sample world height)
+        val plats = floor.platforms
+        for (i in plats.indices) {
+            val p = plats[i]
+            if (qyWorld > p.topY + downReachM || qyWorld < p.baseY - 0.12f) continue
+            if (p.topY - p.baseY < MIN_BLOCKER_HEIGHT_M) continue
+            // Only collide against side wall if arm sample is actually below platform top surface (not standing atop it)
+            if (qyWorld >= p.topY - 0.05f && qx >= p.minX && qx <= p.maxX && qz >= p.minZ && qz <= p.maxZ) continue
+            computeAabbSdf(qx, qz, p.minX, p.minZ, p.maxX, p.maxZ)
             if (tmpSdfDist < bestDist) {
                 bestDist = tmpSdfDist
                 bestNx = tmpSdfNx

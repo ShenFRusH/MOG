@@ -62,6 +62,8 @@
     <string name="hud_skill_cd">Боевой приём</string>
     <string name="hud_cry_cd">Боевой клич</string>
     <string name="hud_flask_cd">Фляга с настойкой</string>
+    <string name="hud_jump_label">Прыжок</string>
+    <string name="hud_jump_cd">Прыжок</string>
     <string name="hud_boss_locked">Сначала повергните стража этажа</string>
     <string name="hud_stairs_prompt">Спуститься на этаж %1$d</string>
     <string name="hud_anvil_prompt">Полевая наковальня</string>
@@ -146,7 +148,8 @@
     <string name="sandbox_exit_camp">В лагерь</string>
     <string name="sandbox_exit_camp_cd">Перейти к полной версии (Лагерь)</string>
     <string name="sandbox_params_title">Базовые параметры</string>
-    <string name="sandbox_grid_hint">1 клетка = 1 м · 16×16</string>
+    <string name="sandbox_grid_hint">1 клетка = 1 м · 24×24</string>
+    <string name="sandbox_hud_label">Полигон · 24×24 м</string>
 
     <!-- Developer Tuning Menu -->
     <string name="dev_menu_title">Меню разработчика</string>
@@ -218,7 +221,7 @@
     <string name="settings_debug_section">Отладка (прототип)</string>
     <string name="settings_debug_level1_toggle">Отладочная панель кладбища</string>
     <string name="settings_debug_level1_hint">Показывает отладочную панель настройки тумана, его высоты и 3-плоскостной 3D-коллизии с объектами.</string>
-    <string name="level1_debug_title">Отладка · Туман и коллизии</string>
+    <string name="level1_debug_title">Отладка · Полигон и вертикаль</string>
     <string name="level1_debug_expand_cd">Развернуть панель отладки</string>
     <string name="level1_debug_collapse_cd">Свернуть панель отладки</string>
     <string name="level1_debug_seed">Сид: %1$d</string>
@@ -300,6 +303,20 @@
     <string name="debug_arm_enabled_toggle">Сгибание рук у стен и объектов</string>
     <string name="debug_arm_margin">Запас сгибания у препятствий: %1$.2f м</string>
     <string name="debug_arm_max_elbow">Макс. сгиб локтя: %1$.0f°</string>
+    <string name="debug_vert_section">Вертикальное движение и полигон</string>
+    <string name="debug_vert_readout">Y: %1$.2f м · Vy: %2$.2f · Наклон: %3$.1f° · %4$s</string>
+    <string name="debug_vert_state_ground">земля</string>
+    <string name="debug_vert_state_air">воздух</string>
+    <string name="debug_vert_state_stairs">лестница</string>
+    <string name="debug_vert_jump_enabled">Прыжки включены</string>
+    <string name="debug_vert_dummy_attacks">Атаки манекена в радиусе</string>
+    <string name="debug_vert_show_debug">Индикатор приземления (кольцо)</string>
+    <string name="debug_vert_gravity">Гравитация: %1$.1f м/с²</string>
+    <string name="debug_vert_jump_vel">Импульс прыжка: %1$.1f м/с</string>
+    <string name="debug_vert_max_step">Макс. авто-шаг (ступень): %1$.2f м</string>
+    <string name="debug_vert_max_slope">Макс. проходимый уклон: %1$.0f°</string>
+    <string name="debug_vert_stair_snap">Прилипание к ступеням: %1$.2f м</string>
+    <string name="debug_vert_step_smooth">Плавность подъёма: %1$.1f</string>
     <string name="debug_copy_config">Скопировать конфиг</string>
     <string name="debug_config_copied">Конфиг скопирован</string>
     <string name="debug_reset_config">Сброс</string>

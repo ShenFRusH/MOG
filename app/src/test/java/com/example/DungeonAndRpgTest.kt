@@ -100,11 +100,10 @@ class DungeonAndRpgTest {
     }
 
     @Test
-    fun sandboxArenaIsEnclosedAndEnemyFree() {
+    fun sandboxArenaIsEnclosedWithVerticalFeaturesAndDummy() {
         val arena = DungeonGenerator.generateSandbox()
-        assertEquals(18, arena.width)
-        assertEquals(18, arena.height)
-        assertTrue(arena.enemies.isEmpty())
+        assertEquals(24, arena.width)
+        assertEquals(24, arena.height)
         assertTrue(arena.braziers.isEmpty())
         assertTrue(arena.props.isEmpty())
         assertTrue(arena.isWalkable(arena.spawnX.toInt(), arena.spawnZ.toInt()))
@@ -115,12 +114,19 @@ class DungeonAndRpgTest {
             assertTrue(!arena.isWalkable(0, i))
             assertTrue(!arena.isWalkable(arena.width - 1, i))
         }
-        // Central pillar and 2-tile passage exist
-        assertTrue(!arena.isWalkable(8, 8))
-        assertTrue(!arena.isWalkable(12, 7))
-        assertTrue(arena.isWalkable(13, 7))
-        assertTrue(arena.isWalkable(14, 7))
-        assertTrue(!arena.isWalkable(15, 7))
+        // Vertical movement testing structures exist
+        assertTrue(arena.heightField != null)
+        assertTrue(arena.platforms.size >= 7)
+        assertTrue(arena.stairs.size >= 2)
+        assertTrue(arena.ramps.size >= 2)
+        assertTrue(arena.obstacles.size >= 5)
+        // Stationary infinite-HP training dummy exists
+        assertEquals(1, arena.enemies.size)
+        val dummy = arena.enemies.first()
+        assertEquals(com.example.model.EnemyKind.TRAINING_DUMMY, dummy.kind)
+        assertTrue(dummy.isDummy)
+        assertTrue(dummy.stationary)
+        assertEquals(0.40f, DevTuningConfig.DEFAULT.heroRadius, 0.0001f)
     }
 
     @Test
@@ -2685,8 +2691,8 @@ class DungeonAndRpgTest {
         val cfg = com.example.game.LEVEL1_CONFIG
         val dbg = com.example.game.Level1RuntimeDebugState()
         assertTrue(cfg.armCollisionEnabled)
-        assertEquals(0.22f, cfg.armCollisionMarginM, 0.0001f)
-        assertEquals(126f, cfg.armMaxElbowBendDeg, 0.0001f)
+        assertEquals(0.28f, cfg.armCollisionMarginM, 0.0001f)
+        assertEquals(120f, cfg.armMaxElbowBendDeg, 0.0001f)
         assertEquals(cfg.armCollisionEnabled, dbg.armCollisionEnabled)
         assertEquals(cfg.armCollisionMarginM, dbg.armCollisionMarginM, 0.0001f)
         assertEquals(cfg.armMaxElbowBendDeg, dbg.armMaxElbowBendDeg, 0.0001f)
@@ -2818,5 +2824,96 @@ class DungeonAndRpgTest {
         }
         assertTrue("Rear obstacle must bend left elbow forward (${solver.outLeftElbowPitch})", solver.outLeftElbowPitch < -70f)
         assertTrue("Rear obstacle must NOT pull left upper arm backward (${solver.outLeftArmPitch})", solver.outLeftArmPitch <= 28f)
+    }
+
+    @Test
+    fun verticalMovementHandlesCurbsLedgesStairsRampsAndJumping() {
+        var nowMs = 1_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        sim.updateVerticalDebugSettings(Level1RuntimeDebugState())
+
+        // 1. Jumping raises hero Y off ground, gravity lands hero cleanly
+        val startY = sim.hero.y
+        assertTrue(sim.hero.grounded)
+        input.triggerJump()
+        var maxY = startY
+        repeat(90) {
+            nowMs += 16L
+            sim.step(0.016f)
+            if (sim.hero.y > maxY) maxY = sim.hero.y
+        }
+        assertTrue("Jump must gain meaningful altitude (start=$startY, max=$maxY)", maxY > startY + 0.65f)
+        assertTrue("Hero must return to grounded state after jump", sim.hero.grounded)
+        assertEquals(startY, sim.hero.y, 0.08f)
+
+        // 2. Walking up staircase 1 (x=13.5, z from 12.6 toward 9.0, 0m -> 1.20m) climbs smoothly
+        sim.hero.x = 13.5f
+        sim.hero.z = 12.9f
+        sim.hero.y = 0f
+        sim.hero.vy = 0f
+        sim.hero.grounded = true
+        input.setMove(0f, -1f)
+        repeat(120) {
+            nowMs += 16L
+            sim.step(0.016f)
+        }
+        input.setMove(0f, 0f)
+        assertTrue("Hero should climb staircase onto ~1.20m deck (y=${sim.hero.y})", sim.hero.y > 0.90f)
+
+        // 3. Low curb (0.18m) is walkable, high ledge (1.15m) blocks ground walking from 0m
+        assertTrue("0.18m curb should be walkable from ground", sim.canStand(3.4f, 12.2f, sim.hero.radius))
+        sim.hero.y = 0f
+        assertTrue("1.15m ledge should block horizontal walk at y=0", !sim.canStand(6.0f, 9.4f, sim.hero.radius))
+
+        // 4. Gentle ramp (~17.4 deg) walkable vs steep slope (~44.3 deg) blocked
+        val gentleRamp = sim.floor.ramps[0]
+        val steepRamp = sim.floor.ramps[1]
+        assertTrue("Gentle ramp should be under 34 deg", gentleRamp.slopeDeg() < 34f)
+        assertTrue("Steep ramp should exceed 34 deg", steepRamp.slopeDeg() > 34f)
+        assertTrue("Steep ramp mid-point blocked at y=0", !sim.canStand(steepRamp.minX + 1.0f, steepRamp.minZ + 1.0f, sim.hero.radius))
+    }
+
+    @Test
+    fun combatDummyIsStationaryHasInfiniteHpAndOnlyAttacksInRange() {
+        var nowMs = 1_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        val dummy = sim.floor.enemies.first { it.isDummy }
+        val initX = dummy.x
+        val initZ = dummy.z
+        val initHp = dummy.hp
+
+        // 1. Out of melee range: dummy stays stationary and does not attack/damage hero
+        sim.hero.x = dummy.x - 5.0f
+        sim.hero.z = dummy.z
+        val heroHpFar = sim.hero.hp
+        repeat(120) {
+            nowMs += 16L
+            sim.step(0.016f)
+        }
+        assertEquals(initX, dummy.x, 0.001f)
+        assertEquals(initZ, dummy.z, 0.001f)
+        assertEquals("Dummy must not damage hero when far away", heroHpFar, sim.hero.hp, 0.001f)
+
+        // 2. Repeated melee attacks in range: dummy stays rooted and keeps full infinite HP
+        sim.hero.x = dummy.x - 1.1f
+        sim.hero.z = dummy.z
+        sim.hero.yaw = kotlin.math.atan2(dummy.x - sim.hero.x, dummy.z - sim.hero.z)
+        var dummyDidSwing = false
+        repeat(240) { stepIdx ->
+            if (stepIdx % 25 == 0) input.triggerAttack()
+            nowMs += 16L
+            sim.step(0.016f)
+            if (dummy.state == com.example.game.EnemyAiState.WINDUP || dummy.state == com.example.game.EnemyAiState.STRIKE) {
+                dummyDidSwing = true
+            }
+        }
+        assertEquals(initX, dummy.x, 0.001f)
+        assertEquals(initZ, dummy.z, 0.001f)
+        assertEquals("Dummy HP must remain infinite/full", initHp, dummy.hp, 0.001f)
+        assertTrue("Dummy must attack when hero is within melee range", dummyDidSwing)
     }
 }

@@ -434,6 +434,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         inputState.triggerTorch()
     }
 
+    fun startSandbox() {
+        soundSynth.pauseTorchLoop()
+        inputState.clearAll()
+        _devMenuOpen.value = false
+        simulation.startSandbox()
+        _overlay.value = GameOverlay.None
+        _hud.value = simulation.buildHudSnapshot(includeLevel1Debug = true) { _, _, _ -> null }
+        _route.value = ScreenRoute.GAME
+    }
+
+    fun resetSandbox() {
+        inputState.clearAll()
+        simulation.resetSandbox()
+        _hud.value = simulation.buildHudSnapshot(includeLevel1Debug = true) { _, _, _ -> null }
+    }
+
+    fun triggerJump() {
+        inputState.triggerJump()
+    }
+
+    fun exitSandboxToCamp() {
+        simulation.paused = true
+        soundSynth.pauseTorchLoop()
+        inputState.clearAll()
+        _devMenuOpen.value = false
+        _overlay.value = GameOverlay.None
+        _route.value = ScreenRoute.CAMP
+    }
+
     fun regenerateLevel1(newSeed: Long? = null) {
         _overlay.value = GameOverlay.None
         _stressTestStatus.value = null
@@ -768,6 +797,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun saveAndExitToCamp() {
+        if (simulation.sandboxMode) {
+            exitSandboxToCamp()
+            return
+        }
         simulation.paused = true
         soundSynth.pauseTorchLoop()
         inputState.clearAll()
@@ -781,6 +814,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun abandonRun() {
+        if (simulation.sandboxMode) {
+            exitSandboxToCamp()
+            return
+        }
         soundSynth.pauseTorchLoop()
         _devMenuOpen.value = false
         val summary = simulation.abandonRun()

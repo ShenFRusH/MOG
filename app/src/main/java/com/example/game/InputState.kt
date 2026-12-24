@@ -41,6 +41,9 @@ class InputState(
     @Volatile
     private var torchPressedAt: Long = 0L
 
+    @Volatile
+    private var jumpPressedAt: Long = 0L
+
     fun setMove(sx: Float, sy: Float) {
         moveScreenX = sx.coerceIn(-1f, 1f)
         moveScreenY = sy.coerceIn(-1f, 1f)
@@ -80,6 +83,10 @@ class InputState(
         torchPressedAt = clockMs()
     }
 
+    fun triggerJump() {
+        jumpPressedAt = clockMs()
+    }
+
     fun consumeAttack(): Boolean {
         if (attackHeld) {
             attackPressedAt = 0L
@@ -100,6 +107,7 @@ class InputState(
     fun consumeCry(): Boolean = consume(cryPressedAt) { cryPressedAt = 0L }
     fun consumeFlask(): Boolean = consume(flaskPressedAt) { flaskPressedAt = 0L }
     fun consumeTorch(): Boolean = consume(torchPressedAt) { torchPressedAt = 0L }
+    fun consumeJump(): Boolean = consume(jumpPressedAt) { jumpPressedAt = 0L }
 
     private inline fun consume(ts: Long, clear: () -> Unit): Boolean {
         if (ts == 0L) return false
@@ -120,5 +128,6 @@ class InputState(
         cryPressedAt = 0L
         flaskPressedAt = 0L
         torchPressedAt = 0L
+        jumpPressedAt = 0L
     }
 }

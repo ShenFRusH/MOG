@@ -30,7 +30,7 @@ data class DevTuningConfig(
     val dashStaminaCost: Float = 15.0f,
     val dashInvulnBonusSec: Float = 0.08f,
     val inputBufferMs: Int = 100,
-    val heroRadius: Float = 0.25f,
+    val heroRadius: Float = 0.40f,
 
     // 2. Camera
     val cameraZoomUnits: Int = BASE_UNITS,

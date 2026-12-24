@@ -75,9 +75,11 @@ fun Level1DebugPanel(
     var expanded by remember { mutableStateOf(true) }
     var copiedNotice by remember { mutableStateOf(false) }
 
-    val activeFogY = debugState.effectiveFogPlaneY()
-    val inLowMid = activeFogY >= debugState.fogCollisionSliceLowY && activeFogY <= debugState.fogCollisionSliceMidY
-    val inMidHigh = activeFogY > debugState.fogCollisionSliceMidY && activeFogY <= debugState.fogCollisionSliceHighY
+    val vertStateText = when {
+        !snapshot.heroGrounded -> stringResource(R.string.debug_vert_state_air)
+        snapshot.heroOnStairs -> stringResource(R.string.debug_vert_state_stairs)
+        else -> stringResource(R.string.debug_vert_state_ground)
+    }
 
     Surface(
         color = ObsidianVoid.copy(alpha = 0.86f),
@@ -138,7 +140,7 @@ fun Level1DebugPanel(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Section 1: Ground & Distance Fog
+                    // Section 1: Vertical Movement & Polygon Arena
                     Surface(
                         color = CharcoalIron.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(5.dp),
@@ -146,459 +148,97 @@ fun Level1DebugPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
-                            .testTag("debug_fog_section")
+                            .testTag("debug_vert_section")
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.debug_fog_section).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassBright,
-                                fontWeight = FontWeight.Bold
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_fog_enabled_toggle),
-                                checked = debugState.fogGroundEnabled,
-                                tag = "debug_toggle_fog_enabled",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(fogGroundEnabled = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_ground_fog_density, debugState.fogGroundDensity),
-                                value = debugState.fogGroundDensity,
-                                valueRange = 0.00f..2.00f,
-                                tag = "debug_slider_ground_fog",
-                                onChange = { onUpdateDebugState(debugState.copy(fogGroundDensity = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_max_alpha, debugState.fogGroundMaxAlpha),
-                                value = debugState.fogGroundMaxAlpha,
-                                valueRange = 0.10f..1.00f,
-                                tag = "debug_slider_fog_max_alpha",
-                                onChange = { onUpdateDebugState(debugState.copy(fogGroundMaxAlpha = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_ground_fog_height, debugState.fogGroundHeight),
-                                value = debugState.fogGroundHeight,
-                                valueRange = 0.10f..2.00f,
-                                tag = "debug_slider_ground_fog_height",
-                                onChange = { onUpdateDebugState(debugState.copy(fogGroundHeight = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(
-                                    R.string.debug_fog_layer_frac,
-                                    debugState.fogLayerHeightFrac,
-                                    activeFogY
-                                ),
-                                value = debugState.fogLayerHeightFrac,
-                                valueRange = 0.05f..1.00f,
-                                tag = "debug_slider_fog_layer_frac",
-                                onChange = { onUpdateDebugState(debugState.copy(fogLayerHeightFrac = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_dist_fog_density, debugState.distFogDensity),
-                                value = debugState.distFogDensity,
-                                valueRange = 0.00f..4.00f,
-                                tag = "debug_slider_dist_fog",
-                                onChange = { onUpdateDebugState(debugState.copy(distFogDensity = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_start_dim, debugState.fogStartDim),
-                                value = debugState.fogStartDim,
-                                valueRange = 5.0f..60.0f,
-                                tag = "debug_slider_fog_start_dim",
-                                onChange = {
-                                    val nextEnd = maxOf(debugState.fogEndDim, it + 2.0f)
-                                    onUpdateDebugState(debugState.copy(fogStartDim = it, fogEndDim = nextEnd))
-                                }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_end_dim, debugState.fogEndDim),
-                                value = debugState.fogEndDim,
-                                valueRange = 10.0f..80.0f,
-                                tag = "debug_slider_fog_end_dim",
-                                onChange = {
-                                    val safeEnd = maxOf(it, debugState.fogStartDim + 2.0f)
-                                    onUpdateDebugState(debugState.copy(fogEndDim = safeEnd))
-                                }
-                            )
-                        }
-                    }
-
-                    // Section 2: Hero Fog Cutout & Movement Wake Trail
-                    Surface(
-                        color = CharcoalIron.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("debug_hero_fog_section")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.debug_hero_fog_section).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassBright,
-                                fontWeight = FontWeight.Bold
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_clear_radius, debugState.heroClearRadiusCells),
-                                value = debugState.heroClearRadiusCells,
-                                valueRange = 0.00f..4.00f,
-                                tag = "debug_slider_hero_clear_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(heroClearRadiusCells = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_clear_inner_frac, debugState.heroClearInnerFrac),
-                                value = debugState.heroClearInnerFrac,
-                                valueRange = 0.00f..0.95f,
-                                tag = "debug_slider_hero_clear_inner_frac",
-                                onChange = { onUpdateDebugState(debugState.copy(heroClearInnerFrac = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_clear_min_vis, debugState.heroClearMinVisibility),
-                                value = debugState.heroClearMinVisibility,
-                                valueRange = 0.00f..0.80f,
-                                tag = "debug_slider_hero_clear_min_vis",
-                                onChange = { onUpdateDebugState(debugState.copy(heroClearMinVisibility = it)) }
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_hero_trail_enabled),
-                                checked = debugState.heroTrailEnabled,
-                                tag = "debug_toggle_hero_trail",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(heroTrailEnabled = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_trail_radius, debugState.heroTrailRadiusM),
-                                value = debugState.heroTrailRadiusM,
-                                valueRange = 0.15f..1.50f,
-                                tag = "debug_slider_hero_trail_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(heroTrailRadiusM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_trail_fade_sec, debugState.heroTrailFadeSec),
-                                value = debugState.heroTrailFadeSec,
-                                valueRange = 0.30f..8.00f,
-                                tag = "debug_slider_hero_trail_fade",
-                                onChange = { onUpdateDebugState(debugState.copy(heroTrailFadeSec = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_trail_edge_soft, debugState.heroTrailEdgeSoftnessM),
-                                value = debugState.heroTrailEdgeSoftnessM,
-                                valueRange = 0.05f..1.50f,
-                                tag = "debug_slider_hero_trail_softness",
-                                onChange = { onUpdateDebugState(debugState.copy(heroTrailEdgeSoftnessM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_trail_min_vis, debugState.heroTrailMinVisibility),
-                                value = debugState.heroTrailMinVisibility,
-                                valueRange = 0.00f..0.60f,
-                                tag = "debug_slider_hero_trail_min_vis",
-                                onChange = { onUpdateDebugState(debugState.copy(heroTrailMinVisibility = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_hero_trail_step, debugState.heroTrailSampleStepM),
-                                value = debugState.heroTrailSampleStepM,
-                                valueRange = 0.20f..1.00f,
-                                tag = "debug_slider_hero_trail_step",
-                                onChange = { onUpdateDebugState(debugState.copy(heroTrailSampleStepM = it)) }
-                            )
-                        }
-                    }
-
-                    // Section 3: 3-Slice 3D Object Collision & Soft Cutout
-                    Surface(
-                        color = CharcoalIron.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("debug_fog_collision_section")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.debug_fog_collision_section).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassBright,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = when {
-                                    inLowMid -> stringResource(
-                                        R.string.debug_fog_collision_readout_low_mid,
-                                        activeFogY,
-                                        debugState.fogCollisionSliceLowY,
-                                        debugState.fogCollisionSliceMidY
-                                    )
-                                    inMidHigh -> stringResource(
-                                        R.string.debug_fog_collision_readout_mid_high,
-                                        activeFogY,
-                                        debugState.fogCollisionSliceMidY,
-                                        debugState.fogCollisionSliceHighY
-                                    )
-                                    else -> stringResource(
-                                        R.string.debug_fog_collision_readout_out,
-                                        activeFogY,
-                                        debugState.fogCollisionSliceLowY,
-                                        debugState.fogCollisionSliceHighY
-                                    )
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (inLowMid || inMidHigh) PositiveGreen else TorchEmber
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_fog_collision_enabled),
-                                checked = debugState.fogCollisionEnabled,
-                                tag = "debug_toggle_fog_collision",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(fogCollisionEnabled = it)) }
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_fog_collision_vis),
-                                checked = debugState.fogCollisionVisualize,
-                                tag = "debug_toggle_fog_collision_vis",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(fogCollisionVisualize = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_slice_low_y, debugState.fogCollisionSliceLowY),
-                                value = debugState.fogCollisionSliceLowY,
-                                valueRange = 0.02f..0.75f,
-                                tag = "debug_slider_slice_low_y",
-                                onChange = { low ->
-                                    val mid = maxOf(debugState.fogCollisionSliceMidY, low + 0.05f)
-                                    val high = maxOf(debugState.fogCollisionSliceHighY, mid + 0.05f)
-                                    onUpdateDebugState(
-                                        debugState.copy(
-                                            fogCollisionSliceLowY = low,
-                                            fogCollisionSliceMidY = mid,
-                                            fogCollisionSliceHighY = high
-                                        )
-                                    )
-                                }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_slice_mid_y, debugState.fogCollisionSliceMidY),
-                                value = debugState.fogCollisionSliceMidY,
-                                valueRange = 0.08f..1.40f,
-                                tag = "debug_slider_slice_mid_y",
-                                onChange = { midRaw ->
-                                    val mid = midRaw.coerceIn(
-                                        debugState.fogCollisionSliceLowY + 0.05f,
-                                        debugState.fogCollisionSliceHighY - 0.05f
-                                    )
-                                    onUpdateDebugState(debugState.copy(fogCollisionSliceMidY = mid))
-                                }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_slice_high_y, debugState.fogCollisionSliceHighY),
-                                value = debugState.fogCollisionSliceHighY,
-                                valueRange = 0.25f..2.20f,
-                                tag = "debug_slider_slice_high_y",
-                                onChange = { high ->
-                                    val safeHigh = maxOf(high, debugState.fogCollisionSliceMidY + 0.05f)
-                                    onUpdateDebugState(debugState.copy(fogCollisionSliceHighY = safeHigh))
-                                }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_cut_fade_width, debugState.fogCutFadeWidthM),
-                                value = debugState.fogCutFadeWidthM,
-                                valueRange = 0.05f..2.50f,
-                                tag = "debug_slider_cut_fade_width",
-                                onChange = { onUpdateDebugState(debugState.copy(fogCutFadeWidthM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_cut_inner_offset, debugState.fogCutInnerOffsetM),
-                                value = debugState.fogCutInnerOffsetM,
-                                valueRange = -0.25f..0.50f,
-                                tag = "debug_slider_cut_inner_offset",
-                                onChange = { onUpdateDebugState(debugState.copy(fogCutInnerOffsetM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_cut_noise_breakup, debugState.fogCutNoiseBreakup),
-                                value = debugState.fogCutNoiseBreakup,
-                                valueRange = 0.00f..1.00f,
-                                tag = "debug_slider_cut_noise_breakup",
-                                onChange = { onUpdateDebugState(debugState.copy(fogCutNoiseBreakup = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_fog_cut_min_vis, debugState.fogCutMinVisibility),
-                                value = debugState.fogCutMinVisibility,
-                                valueRange = 0.00f..0.80f,
-                                tag = "debug_slider_cut_min_vis",
-                                onChange = { onUpdateDebugState(debugState.copy(fogCutMinVisibility = it)) }
-                            )
-                        }
-                    }
-
-                    // Section 4: Active Env Torches in FOV (shared single-torch fire calculation)
-                    val envTorchesCount = (debugState.maxDynamicLights - 1).coerceIn(0, 7)
-                    Surface(
-                        color = CharcoalIron.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("debug_torch_fov_section")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.debug_torch_fov_section).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassBright,
-                                fontWeight = FontWeight.Bold
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_max_env_torches_fov, envTorchesCount),
-                                value = envTorchesCount.toFloat(),
-                                valueRange = 0f..7f,
-                                steps = 6,
-                                tag = "debug_slider_env_torches_fov",
-                                onChange = { raw ->
-                                    val clamped = (raw + 0.5f).toInt().coerceIn(0, 7)
-                                    onUpdateDebugState(debugState.copy(maxDynamicLights = clamped + 1))
-                                }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_env_torch_radius, debugState.envTorchRadiusCells),
-                                value = debugState.envTorchRadiusCells,
-                                valueRange = 3.0f..12.0f,
-                                tag = "debug_slider_env_torch_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(envTorchRadiusCells = it)) }
-                            )
-                        }
-                    }
-
-                    // Section 5: Solid Cross-Section Cutaway, Room Fog of War & Wall Light Occlusion
-                    Surface(
-                        color = CharcoalIron.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("debug_cut_section")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.debug_cut_section).uppercase(),
+                                text = stringResource(R.string.debug_vert_section).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrassBright,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = stringResource(
-                                    R.string.debug_cut_readout,
-                                    snapshot.activeCutRInner,
-                                    snapshot.activeCutROuter,
-                                    stringResource(
-                                        if (snapshot.insideBuilding) R.string.debug_cut_state_inside
-                                        else R.string.debug_cut_state_outside
-                                    ),
-                                    snapshot.cryptRoofHide,
-                                    snapshot.storeRoofHide
+                                    R.string.debug_vert_readout,
+                                    snapshot.heroY,
+                                    snapshot.heroVy,
+                                    snapshot.heroSlopeDeg,
+                                    vertStateText
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (snapshot.insideBuilding) PositiveGreen else AshLinen
+                                color = when {
+                                    !snapshot.heroGrounded -> TorchEmber
+                                    snapshot.heroOnStairs -> PositiveGreen
+                                    else -> AshLinen
+                                }
                             )
                             DebugToggleRow(
-                                label = stringResource(R.string.debug_cut_enabled_toggle),
-                                checked = debugState.cutEnabled,
-                                tag = "debug_toggle_cut_enabled",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(cutEnabled = it)) }
+                                label = stringResource(R.string.debug_vert_jump_enabled),
+                                checked = debugState.jumpEnabled,
+                                tag = "debug_toggle_jump_enabled",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(jumpEnabled = it)) }
                             )
                             DebugToggleRow(
-                                label = stringResource(R.string.debug_room_fog_toggle),
-                                checked = debugState.roomFogEnabled,
-                                tag = "debug_toggle_room_fog",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(roomFogEnabled = it)) }
+                                label = stringResource(R.string.debug_vert_dummy_attacks),
+                                checked = debugState.dummyAttacksEnabled,
+                                tag = "debug_toggle_dummy_attacks",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(dummyAttacksEnabled = it)) }
                             )
                             DebugToggleRow(
-                                label = stringResource(R.string.debug_torch_wall_occ_toggle),
-                                checked = debugState.torchWallOcclusionEnabled,
-                                tag = "debug_toggle_torch_wall_occ",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(torchWallOcclusionEnabled = it)) }
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_show_cut_toggle),
-                                checked = debugState.showCutDebug,
-                                tag = "debug_toggle_show_cut",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(showCutDebug = it)) }
+                                label = stringResource(R.string.debug_vert_show_debug),
+                                checked = debugState.showVerticalDebug,
+                                tag = "debug_toggle_show_vertical_debug",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(showVerticalDebug = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cone_hero_radius, debugState.cutConeHeroRadiusM),
-                                value = debugState.cutConeHeroRadiusM,
-                                valueRange = 0.20f..2.50f,
-                                tag = "debug_slider_cut_cone_hero_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(cutConeHeroRadiusM = it)) }
+                                label = stringResource(R.string.debug_vert_gravity, debugState.verticalGravity),
+                                value = debugState.verticalGravity,
+                                valueRange = 8f..36f,
+                                tag = "debug_slider_vertical_gravity",
+                                onChange = { onUpdateDebugState(debugState.copy(verticalGravity = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cone_screen_radius, debugState.cutConeScreenRadiusM),
-                                value = debugState.cutConeScreenRadiusM,
-                                valueRange = 0.50f..12.00f,
-                                tag = "debug_slider_cut_cone_screen_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(cutConeScreenRadiusM = it)) }
+                                label = stringResource(R.string.debug_vert_jump_vel, debugState.jumpVelocity),
+                                value = debugState.jumpVelocity,
+                                valueRange = 3f..12f,
+                                tag = "debug_slider_jump_velocity",
+                                onChange = { onUpdateDebugState(debugState.copy(jumpVelocity = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cone_inside_scale, debugState.cutConeInsideScale),
-                                value = debugState.cutConeInsideScale,
-                                valueRange = 1.00f..2.00f,
-                                tag = "debug_slider_cut_cone_inside_scale",
-                                onChange = { onUpdateDebugState(debugState.copy(cutConeInsideScale = it)) }
+                                label = stringResource(R.string.debug_vert_max_step, debugState.maxStepUpHeightM),
+                                value = debugState.maxStepUpHeightM,
+                                valueRange = 0.10f..0.75f,
+                                tag = "debug_slider_max_step_up",
+                                onChange = { onUpdateDebugState(debugState.copy(maxStepUpHeightM = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cone_rim, debugState.cutConeRimM),
-                                value = debugState.cutConeRimM,
-                                valueRange = 0.00f..0.30f,
-                                tag = "debug_slider_cut_cone_rim",
-                                onChange = { onUpdateDebugState(debugState.copy(cutConeRimM = it)) }
+                                label = stringResource(R.string.debug_vert_max_slope, debugState.maxWalkableSlopeDeg),
+                                value = debugState.maxWalkableSlopeDeg,
+                                valueRange = 15f..60f,
+                                tag = "debug_slider_max_walkable_slope",
+                                onChange = { onUpdateDebugState(debugState.copy(maxWalkableSlopeDeg = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_behind_guard, debugState.cutBehindGuardM),
-                                value = debugState.cutBehindGuardM,
-                                valueRange = 0.00f..0.80f,
-                                tag = "debug_slider_cut_behind_guard",
-                                onChange = { onUpdateDebugState(debugState.copy(cutBehindGuardM = it)) }
+                                label = stringResource(R.string.debug_vert_stair_snap, debugState.stairSnapDistM),
+                                value = debugState.stairSnapDistM,
+                                valueRange = 0.10f..0.70f,
+                                tag = "debug_slider_stair_snap_dist",
+                                onChange = { onUpdateDebugState(debugState.copy(stairSnapDistM = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_fade_sec, debugState.cutFadeSec),
-                                value = debugState.cutFadeSec,
-                                valueRange = 0.05f..0.80f,
-                                tag = "debug_slider_cut_fade_sec",
-                                onChange = { onUpdateDebugState(debugState.copy(cutFadeSec = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_hero_margin, debugState.cutHeroMarginM),
-                                value = debugState.cutHeroMarginM,
-                                valueRange = 0.00f..0.34f,
-                                tag = "debug_slider_cut_hero_margin",
-                                onChange = { onUpdateDebugState(debugState.copy(cutHeroMarginM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_roof_fade_sec, debugState.roofFadeSec),
-                                value = debugState.roofFadeSec,
-                                valueRange = 0.05f..0.80f,
-                                tag = "debug_slider_roof_fade_sec",
-                                onChange = { onUpdateDebugState(debugState.copy(roofFadeSec = it)) }
+                                label = stringResource(R.string.debug_vert_step_smooth, debugState.stepSmoothRate),
+                                value = debugState.stepSmoothRate,
+                                valueRange = 6f..30f,
+                                tag = "debug_slider_step_smooth_rate",
+                                onChange = { onUpdateDebugState(debugState.copy(stepSmoothRate = it)) }
                             )
                         }
                     }
 
-                    // Section 6: Procedural Arm & Elbow Obstacle Collision Bending
+                    // Section 2: Procedural Arm & Elbow Obstacle Collision Bending
                     Surface(
                         color = CharcoalIron.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(5.dp),
@@ -651,7 +291,21 @@ fun Level1DebugPanel(
                         Surface(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("LEVEL1_CONFIG", debugState.toConfigKotlinSnippet()))
+                                val snippet = buildString {
+                                    appendLine("jumpEnabled = ${debugState.jumpEnabled},")
+                                    appendLine("verticalGravity = ${"%.1f".format(debugState.verticalGravity)}f,")
+                                    appendLine("jumpVelocity = ${"%.1f".format(debugState.jumpVelocity)}f,")
+                                    appendLine("maxStepUpHeightM = ${"%.2f".format(debugState.maxStepUpHeightM)}f,")
+                                    appendLine("maxWalkableSlopeDeg = ${"%.0f".format(debugState.maxWalkableSlopeDeg)}f,")
+                                    appendLine("stairSnapDistM = ${"%.2f".format(debugState.stairSnapDistM)}f,")
+                                    appendLine("stepSmoothRate = ${"%.1f".format(debugState.stepSmoothRate)}f,")
+                                    appendLine("dummyAttacksEnabled = ${debugState.dummyAttacksEnabled},")
+                                    appendLine("showVerticalDebug = ${debugState.showVerticalDebug},")
+                                    appendLine("armCollisionEnabled = ${debugState.armCollisionEnabled},")
+                                    appendLine("armCollisionMarginM = ${"%.2f".format(debugState.armCollisionMarginM)}f,")
+                                    append("armMaxElbowBendDeg = ${"%.0f".format(debugState.armMaxElbowBendDeg)}f")
+                                }
+                                cm?.setPrimaryClip(ClipData.newPlainText("VERTICAL_CONFIG", snippet))
                                 copiedNotice = true
                             },
                             color = CharcoalIron,

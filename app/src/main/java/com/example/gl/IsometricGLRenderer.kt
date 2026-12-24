@@ -501,9 +501,13 @@ class IsometricGLRenderer(
             }
 
             val hdx = hero.x - hero.prevX
+            val hdy = hero.y - hero.prevY
             val hdz = hero.z - hero.prevZ
             val hAlpha = if (useInterp && hdx * hdx + hdz * hdz <= 2.25f) interpAlpha else 1f
             val renderHeroX = hero.prevX + hdx * hAlpha
+            val renderHeroY = if (useInterp && abs(hdy) <= 2.5f) hero.prevY + hdy * hAlpha else hero.y
+            val renderHeroStepOff = hero.prevStepUpOffset + (hero.stepUpOffset - hero.prevStepUpOffset) * hAlpha
+            val visualHeroY = renderHeroY + renderHeroStepOff
             val renderHeroZ = hero.prevZ + hdz * hAlpha
             val renderHeroYaw = lerpAngleRad(hero.prevYaw, hero.yaw, hAlpha)
             val renderHeroWalkCycle = hero.prevWalkCycle + (hero.walkCycle - hero.prevWalkCycle) * hAlpha
@@ -513,13 +517,14 @@ class IsometricGLRenderer(
             val renderHeroFlaskTimer = interpTimer(hero.prevFlaskAnimTimer, hero.flaskAnimTimer, hAlpha)
 
             val dbg = level1DebugState
+            simulation.updateVerticalDebugSettings(dbg)
             val isLevel1 = l1 != null
             if (!greyboxMode) {
                 perfProfiler.beginFrame(now)
                 perfProfiler.beginStage(PerfProfiler.STAGE_PREP)
             }
 
-            val heroGroundY = floor.terrainHeightAtSim(renderHeroX, renderHeroZ)
+            val heroGroundY = if (greyboxMode || simulation.sandboxMode) visualHeroY else floor.terrainHeightAtSim(renderHeroX, renderHeroZ)
             val torchTarget = if (hero.torchActive) 1f else 0f
             val torchFadeSec = if (isLevel1) LEVEL1_CONFIG.lightFadeDurationSec else LEVEL1_CONFIG.torchSwapDurationSec
             val torchRate = 1f / torchFadeSec.coerceAtLeast(0.05f)
@@ -647,14 +652,15 @@ class IsometricGLRenderer(
                     heroY = heroGroundY,
                     heroZ = renderHeroZ,
                     heroYaw = renderHeroYaw,
-                    renderTime = time
+                    renderTime = time,
+                    interpAlpha = if (useInterp) interpAlpha else 1f
                 )
                 if (now - lastHudEmitMs >= 38L) {
                     lastHudEmitMs = now
                     pendingSnapshot = simulation.buildHudSnapshot(
                         drawCalls = lit.drawCalls,
                         vramMiB = vramMiB,
-                        includeLevel1Debug = debugLevel1Enabled,
+                        includeLevel1Debug = debugLevel1Enabled || simulation.sandboxMode,
                         projectOutXY = projOutXY,
                         projectInto = ::projectWorldToNormScreenInto
                     ).copy(fps = currentFps)
@@ -1778,48 +1784,7 @@ class IsometricGLRenderer(
                 for (vi in 0 until visibleEnemyCount) {
                     val e = enemies[visibleEnemyIndices[vi]]
                     if (!e.telegraphActive) continue
-                    val p = e.telegraphProgress.coerceIn(0f, 1f)
-                    val yaw = atan2(e.aimDirX, e.aimDirZ)
-                    val ex = visibleEnemyX[vi]
-                    val ez = visibleEnemyZ[vi]
-                    val ey = 0f
-                    when {
-                        e.telegraphIsCircle -> {
-                            val outer = e.telegraphRadius * 2f
-                            drawGroundSprite(ex, ey + 0.035f, ez, outer, outer, 0f, textures.radialGlow, 0.78f, 0.14f, 0.10f, 0.28f + p * 0.22f)
-                            val inner = outer * (0.25f + p * 0.75f)
-                            drawGroundSprite(ex, ey + 0.04f, ez, inner, inner, 0f, textures.radialGlow, 0.98f, 0.28f, 0.16f, 0.35f + p * 0.35f)
-                            drawRing(ex, ey + 0.045f, ez, e.telegraphRadius, 0.96f, 0.22f, 0.14f, 0.72f)
-                        }
-                        e.telegraphIsCone -> {
-                            val r = e.telegraphRadius
-                            val fillMesh: GlMesh
-                            val rimMesh: GlMesh
-                            when {
-                                e.telegraphArcDeg >= 126f -> { fillMesh = coneFill138; rimMesh = coneRim138 }
-                                e.telegraphArcDeg >= 110f -> { fillMesh = coneFill115; rimMesh = coneRim115 }
-                                else -> { fillMesh = coneFill105; rimMesh = coneRim105 }
-                            }
-                            drawSector(fillMesh, ex, ey + 0.035f, ez, r, yaw, 0.78f, 0.14f, 0.10f, 0.20f + p * 0.16f)
-                            val innerR = r * (0.22f + p * 0.78f)
-                            drawSector(fillMesh, ex, ey + 0.040f, ez, innerR, yaw, 0.98f, 0.28f, 0.16f, 0.24f + p * 0.36f)
-                            drawSector(rimMesh, ex, ey + 0.045f, ez, r, yaw, 0.98f, 0.24f, 0.14f, 0.74f)
-                        }
-                        e.telegraphIsLine -> {
-                            val len = e.telegraphLength
-                            val w = (e.telegraphRadius * 2f).coerceAtLeast(0.28f)
-                            val cx = ex + e.aimDirX * (len * 0.5f)
-                            val cz = ez + e.aimDirZ * (len * 0.5f)
-                            drawGroundSprite(cx, ey + 0.035f, cz, w, len, yaw, textures.white, 0.78f, 0.14f, 0.10f, 0.18f + p * 0.14f)
-                            val fillLen = len * (0.18f + p * 0.82f)
-                            val fx = ex + e.aimDirX * (fillLen * 0.5f)
-                            val fz = ez + e.aimDirZ * (fillLen * 0.5f)
-                            drawGroundSprite(fx, ey + 0.040f, fz, w * 0.94f, fillLen, yaw, textures.white, 0.98f, 0.26f, 0.15f, 0.26f + p * 0.40f)
-                            val tx = ex + e.aimDirX * (len - 0.05f)
-                            val tz = ez + e.aimDirZ * (len - 0.05f)
-                            drawGroundSprite(tx, ey + 0.045f, tz, w, 0.09f, yaw, textures.white, 0.98f, 0.22f, 0.14f, 0.76f)
-                        }
-                    }
+                    drawEnemyTelegraph(e, visibleEnemyX[vi], 0f, visibleEnemyZ[vi])
                 }
             }
 
@@ -2483,6 +2448,48 @@ class IsometricGLRenderer(
         }
     }
 
+    private fun drawEnemyTelegraph(e: EnemySim, ex: Float, ey: Float, ez: Float) {
+        val p = e.telegraphProgress.coerceIn(0f, 1f)
+        val yaw = atan2(e.aimDirX, e.aimDirZ)
+        when {
+            e.telegraphIsCircle -> {
+                val outer = e.telegraphRadius * 2f
+                drawGroundSprite(ex, ey + 0.035f, ez, outer, outer, 0f, textures.radialGlow, 0.78f, 0.14f, 0.10f, 0.28f + p * 0.22f)
+                val inner = outer * (0.25f + p * 0.75f)
+                drawGroundSprite(ex, ey + 0.04f, ez, inner, inner, 0f, textures.radialGlow, 0.98f, 0.28f, 0.16f, 0.35f + p * 0.35f)
+                drawRing(ex, ey + 0.045f, ez, e.telegraphRadius, 0.96f, 0.22f, 0.14f, 0.72f)
+            }
+            e.telegraphIsCone -> {
+                val r = e.telegraphRadius
+                val fillMesh: GlMesh
+                val rimMesh: GlMesh
+                when {
+                    e.telegraphArcDeg >= 126f -> { fillMesh = coneFill138; rimMesh = coneRim138 }
+                    e.telegraphArcDeg >= 110f -> { fillMesh = coneFill115; rimMesh = coneRim115 }
+                    else -> { fillMesh = coneFill105; rimMesh = coneRim105 }
+                }
+                drawSector(fillMesh, ex, ey + 0.035f, ez, r, yaw, 0.78f, 0.14f, 0.10f, 0.20f + p * 0.16f)
+                val innerR = r * (0.22f + p * 0.78f)
+                drawSector(fillMesh, ex, ey + 0.040f, ez, innerR, yaw, 0.98f, 0.28f, 0.16f, 0.24f + p * 0.36f)
+                drawSector(rimMesh, ex, ey + 0.045f, ez, r, yaw, 0.98f, 0.24f, 0.14f, 0.74f)
+            }
+            e.telegraphIsLine -> {
+                val len = e.telegraphLength
+                val w = (e.telegraphRadius * 2f).coerceAtLeast(0.28f)
+                val cx = ex + e.aimDirX * (len * 0.5f)
+                val cz = ez + e.aimDirZ * (len * 0.5f)
+                drawGroundSprite(cx, ey + 0.035f, cz, w, len, yaw, textures.white, 0.78f, 0.14f, 0.10f, 0.18f + p * 0.14f)
+                val fillLen = len * (0.18f + p * 0.82f)
+                val fx = ex + e.aimDirX * (fillLen * 0.5f)
+                val fz = ez + e.aimDirZ * (fillLen * 0.5f)
+                drawGroundSprite(fx, ey + 0.040f, fz, w * 0.94f, fillLen, yaw, textures.white, 0.98f, 0.26f, 0.15f, 0.26f + p * 0.40f)
+                val tx = ex + e.aimDirX * (len - 0.05f)
+                val tz = ez + e.aimDirZ * (len - 0.05f)
+                drawGroundSprite(tx, ey + 0.045f, tz, w, 0.09f, yaw, textures.white, 0.98f, 0.22f, 0.14f, 0.76f)
+            }
+        }
+    }
+
     private fun renderGreyboxFrame(
         camEyeX: Float,
         camEyeY: Float,
@@ -2493,11 +2500,25 @@ class IsometricGLRenderer(
         heroY: Float = 0f,
         heroZ: Float = simulation.hero.z,
         heroYaw: Float = simulation.hero.yaw,
-        renderTime: Float = simulation.elapsedTime
+        renderTime: Float = simulation.elapsedTime,
+        interpAlpha: Float = 1f
     ) {
         val hero = simulation.hero
+        val floor = simulation.floor
+        val dbg = level1DebugState
         if (shadowMap.isAvailable) {
-            renderShadowPass(heroX, heroY, heroZ, heroPose, renderTime, includeWorldProps = false, heroYaw = heroYaw)
+            renderShadowPass(
+                heroX = heroX,
+                heroY = heroY,
+                heroZ = heroZ,
+                heroPose = heroPose,
+                time = renderTime,
+                includeWorldProps = true,
+                dbg = dbg,
+                isLevel1 = false,
+                heroYaw = heroYaw,
+                interpAlpha = interpAlpha
+            )
         }
         val bgR = 0.078f; val bgG = 0.086f; val bgB = 0.098f
         GLES20.glClearColor(bgR, bgG, bgB, 1f)
@@ -2515,7 +2536,8 @@ class IsometricGLRenderer(
             0.78f, 0.80f, 0.84f,
             bgR, bgG, bgB,
             fogStart = 60f, fogEnd = 110f,
-            shadowStrength = if (shadowMap.isAvailable) 0.48f else 0f
+            shadowStrength = if (shadowMap.isAvailable) 0.48f else 0f,
+            heroY = heroY
         )
 
         dungeonMeshes?.let { dm ->
@@ -2524,10 +2546,57 @@ class IsometricGLRenderer(
             drawStaticLit(dm.capMesh, textures.white, 0.141f, 0.153f, 0.176f, 0.0f)
         }
 
-        // Articulated hero model inside greybox sandbox for clear proportion & motion inspection
+        // Articulated hero model inside greybox polygon
         drawHero(heroPose, dt, heroY, heroX, heroZ, heroYaw)
 
-        // Unlit pass: contact shadow + exact collision radius ring + soft footstep/dash dust
+        // Stationary Training Dummy & any polygon enemies
+        val enemies = floor.enemies
+        for (ei in enemies.indices) {
+            val e = enemies[ei]
+            val edx = e.x - e.prevX
+            val edz = e.z - e.prevZ
+            val edy = e.y - e.prevY
+            val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+            val ex = e.prevX + edx * eAlpha
+            val ey = e.prevY + edy * eAlpha
+            val ez = e.prevZ + edz * eAlpha
+            val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
+            val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+            enemyRenderer.draw(lit, vpMatrix, textures, e, renderTime, groundY = ey, renderX = ex, renderZ = ez, renderYaw = eYaw, renderWalkCycle = eWalk)
+        }
+
+        // Solid hit debris (wood splinters, stone chips, blood) in lit pass
+        val particles = simulation.particles
+        for (pti in particles.indices) {
+            val pt = particles[pti]
+            when (pt.kind) {
+                ParticleKind.BLOOD -> {
+                    val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
+                    val s = pt.size * (0.45f + frac * 0.55f)
+                    val yaw = atan2(pt.vx, pt.vz)
+                    val speed = hypot(pt.vx, pt.vz)
+                    val stretch = (1.1f + speed * 0.35f).coerceAtMost(2.8f)
+                    drawBox(pt.x, pt.y, pt.z, yaw, s * 0.72f, s * 0.72f, s * stretch, textures.white, pt.r, pt.g, pt.b, 0.25f)
+                }
+                ParticleKind.SPLINTER -> {
+                    val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
+                    val s = pt.size * (0.55f + frac * 0.45f)
+                    val spin = pt.life * 9f + pt.x * 3f
+                    drawBox(pt.x, pt.y, pt.z, spin, s * 1.9f, s * 0.32f, s * 0.68f, textures.wood, pt.r, pt.g, pt.b, 0.04f)
+                }
+                ParticleKind.STONE -> {
+                    val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
+                    val s = pt.size * (0.60f + frac * 0.40f)
+                    val spin = pt.life * 11f + pt.z * 5f
+                    drawBox(pt.x, pt.y, pt.z, spin, s * 1.15f, s * 0.85f, s * 0.92f, textures.stoneWall, pt.r, pt.g, pt.b, 0.08f)
+                }
+                else -> Unit
+            }
+        }
+
+        // Unlit pass: ground-projected shadows, landing marker, enemy telegraphs, radius rings & VFX
+        if (lit.aColor >= 0) GLES20.glDisableVertexAttribArray(lit.aColor)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glUseProgram(unlit.programId)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -2535,19 +2604,52 @@ class IsometricGLRenderer(
         GLES20.glUniform1i(unlit.uTex, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
-        drawGroundSprite(heroX, heroY + 0.015f, heroZ, 0.86f, 0.86f, 0f, textures.radialGlow, 0f, 0f, 0f, 0.26f)
+        // Hero shadow projected on support surface below (shrinks & fades smoothly with jump height)
+        val airHeight = (heroY - hero.supportGroundY).coerceAtLeast(0f)
+        val shScale = (0.88f - airHeight * 0.14f).coerceIn(0.42f, 0.88f)
+        val shAlpha = (0.30f - airHeight * 0.06f).coerceIn(0.08f, 0.30f)
+        drawGroundSprite(heroX, hero.supportGroundY + 0.018f, heroZ, shScale, shScale, 0f, textures.radialGlow, 0f, 0f, 0f, shAlpha)
+
+        // Enemy shadows & attack telegraphs
+        for (ei in enemies.indices) {
+            val e = enemies[ei]
+            val edx = e.x - e.prevX
+            val edz = e.z - e.prevZ
+            val edy = e.y - e.prevY
+            val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+            val ex = e.prevX + edx * eAlpha
+            val ey = e.prevY + edy * eAlpha
+            val ez = e.prevZ + edz * eAlpha
+            val s = e.kind.scale * 0.95f
+            drawGroundSprite(ex, ey + 0.018f, ez, s, s, 0f, textures.radialGlow, 0f, 0f, 0f, 0.30f)
+            if (e.telegraphActive) {
+                drawEnemyTelegraph(e, ex, ey, ez)
+            }
+        }
+
         if (hero.touchingWall) {
             drawRing(heroX, heroY + 0.03f, heroZ, hero.radius, 0.95f, 0.32f, 0.28f, 0.98f)
         } else {
             drawRing(heroX, heroY + 0.03f, heroZ, hero.radius, 0.88f, 0.62f, 0.24f, 0.85f)
         }
-        drawSoftParticles((PI / 4.0).toFloat())
+        if (!hero.grounded && dbg.showVerticalDebug) {
+            drawRing(heroX, hero.supportGroundY + 0.024f, heroZ, hero.radius * 0.85f, 0.35f, 0.82f, 0.96f, 0.72f)
+        }
+
+        drawSoftParticles((PI / 4.0).toFloat(), isLevel1 = false)
         weaponTrailRenderer.draw(unlit, vpMatrix, textures)
         for (s in simulation.slashEffects) {
             if (s.additive || s.delay > 0f) continue
-            drawSlashEffect(s)
+            val gOff = if (abs(s.x - heroX) + abs(s.z - heroZ) < 2.2f) heroY else floor.terrainHeightAtSim(s.x, s.z)
+            drawSlashEffect(s, gOff)
         }
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+        for (pti in particles.indices) {
+            val pt = particles[pti]
+            if (pt.kind == ParticleKind.SPARK) {
+                drawSparkStreak(pt, 0f)
+            }
+        }
         weaponTrailRenderer.drawGlint(unlit, vpMatrix, textures)
 
         GLES20.glDepthMask(true)
@@ -2802,7 +2904,8 @@ class IsometricGLRenderer(
                             if (dx * dx + dz * dz > enSq) continue
                             val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
                             val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
-                            enemyRenderer.draw(lit, activeVp, textures, e, time, floor.terrainHeightAtSim(ex, ez), ex, ez, eYaw, eWalk)
+                            val ey = if (simulation.sandboxMode) e.prevY + (e.y - e.prevY) * eAlpha else floor.terrainHeightAtSim(ex, ez)
+                            enemyRenderer.draw(lit, activeVp, textures, e, time, ey, ex, ez, eYaw, eWalk)
                         }
                     }
                 }

@@ -83,11 +83,11 @@ class EnemyRenderer(
 
         val flash = e.hitFlash
         val speedSq = e.vx * e.vx + e.vz * e.vz
-        val moveAmp = if (e.state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
+        val moveAmp = if (!e.isDummy && !e.stationary && e.state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
         val isMoving = moveAmp > 0.01f
         val walkS = if (isMoving) sin(renderWalkCycle) * moveAmp else 0f
         val walkC = if (isMoving) cos(renderWalkCycle) * moveAmp else 0f
-        val breath = sin(time * 2.4f + e.id * 1.7f) * 0.022f
+        val breath = if (e.isDummy) 0f else sin(time * 2.4f + e.id * 1.7f) * 0.022f
 
         val wp = if (e.state == EnemyAiState.WINDUP) e.telegraphProgress.coerceIn(0f, 1f) else 0f
         val sw = e.swingAnim.coerceIn(0f, 1f)
@@ -98,9 +98,11 @@ class EnemyRenderer(
 
         val staggerYaw = if (e.state == EnemyAiState.STUNNED) sin(time * 14f + e.id) * 14f else 0f
         val staggerPitch = if (e.state == EnemyAiState.STUNNED) -14f else 0f
+        val dummyWobblePitch = if (e.isDummy && flash > 0.02f) sin(time * 42f) * flash * 12f else 0f
+        val dummyWobbleRoll = if (e.isDummy && flash > 0.02f) cos(time * 36f) * flash * 10f else 0f
 
         var rootY = breath * 0.25f * (1f - moveAmp) + kotlin.math.abs(walkC) * 0.032f
-        var spinePitch = 3f + 6f * moveAmp
+        var spinePitch = (if (e.isDummy) 0f else 3f + 6f * moveAmp) + dummyWobblePitch
         var spineYaw = walkS * 8f
 
         // Right weapon arm (+X)
@@ -189,6 +191,7 @@ class EnemyRenderer(
             EnemyKind.HOUND -> Quint(heroTex.leather, 0.30f, 0.22f, 0.18f, 0.10f)
             EnemyKind.GRAVEDIGGER -> Quint(textures.gravediggerTex, 0.84f, 0.78f, 0.72f, 0.12f)
             EnemyKind.ARMORED_GUARD -> Quint(textures.armoredGuardTex, 0.78f, 0.80f, 0.84f, 0.68f)
+            EnemyKind.TRAINING_DUMMY -> Quint(heroTex.leather, 0.62f, 0.46f, 0.26f, 0.12f)
         }
         val legTex = if (e.kind.isBoss || e.kind.isElite) heroTex.plateSteel else heroTex.trousers
         val lr = if (e.kind.isBoss) 0.48f else 0.26f
@@ -213,19 +216,26 @@ class EnemyRenderer(
         }
         emitScaled(lit, vpMatrix, heroMeshes.belt, heroTex.leather, 0f, 0.10f, 0f, 1.0f, 1.0f, 1.0f, 0.28f, 0.19f, 0.13f, 0.20f, flash)
 
-        // Legs (proper opposite phase with smooth settle to idle)
-        val lThigh = 6f * (1f - moveAmp) - walkS * 28f
-        val rThigh = -6f * (1f - moveAmp) + walkS * 28f
-        val lKnee = 6f * (1f - moveAmp) + (-walkC).coerceAtLeast(0f) * 32f
-        val rKnee = 6f * (1f - moveAmp) + walkC.coerceAtLeast(0f) * 32f
-        drawLeg(lit, vpMatrix, -0.112f, lThigh, lKnee, legTex, lr, lg, lb, e.kind.isBoss || e.kind.isElite, flash)
-        drawLeg(lit, vpMatrix, 0.112f, rThigh, rKnee, legTex, lr, lg, lb, e.kind.isBoss || e.kind.isElite, flash)
+        // Legs or wooden sparring stand for Training Dummy
+        if (e.kind == EnemyKind.TRAINING_DUMMY) {
+            emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, -0.45f, 0f, 0.16f, 0.90f, 0.16f, 0.46f, 0.31f, 0.18f, 0.08f, flash)
+            emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, -0.89f, 0f, 0.64f, 0.08f, 0.16f, 0.40f, 0.27f, 0.16f, 0.06f, flash)
+            emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, -0.89f, 0f, 0.16f, 0.08f, 0.64f, 0.40f, 0.27f, 0.16f, 0.06f, flash)
+        } else {
+            val lThigh = 6f * (1f - moveAmp) - walkS * 28f
+            val rThigh = -6f * (1f - moveAmp) + walkS * 28f
+            val lKnee = 6f * (1f - moveAmp) + (-walkC).coerceAtLeast(0f) * 32f
+            val rKnee = 6f * (1f - moveAmp) + walkC.coerceAtLeast(0f) * 32f
+            drawLeg(lit, vpMatrix, -0.112f, lThigh, lKnee, legTex, lr, lg, lb, e.kind.isBoss || e.kind.isElite, flash)
+            drawLeg(lit, vpMatrix, 0.112f, rThigh, rKnee, legTex, lr, lg, lb, e.kind.isBoss || e.kind.isElite, flash)
+        }
 
         // Torso
         push()
         translate(0f, 0.105f, 0f)
         rotY(spineYaw)
         rotX(spinePitch)
+        if (dummyWobbleRoll != 0f) rotZ(dummyWobbleRoll)
         emit(lit, vpMatrix, heroMeshes.torso, torsoTex, tr, tg, tb, tSpec, flash)
         if (e.kind.isBoss || e.kind.isElite) {
             emit(lit, vpMatrix, heroMeshes.cuirassPlate, heroTex.plateSteel, tr * 1.05f, tg * 1.02f, tb * 1.02f, tSpec, flash)
@@ -360,6 +370,10 @@ class EnemyRenderer(
                 emit(lit, vpMatrix, enemyMeshes.crownGreathelm, textures.armoredGuardTex, 0.74f, 0.76f, 0.80f, 0.78f, flash)
                 emit(lit, vpMatrix, enemyMeshes.helmCrest, heroTex.woolCloak, 0.50f, 0.14f, 0.14f, 0.08f, flash)
             }
+            EnemyKind.TRAINING_DUMMY -> {
+                emitScaled(lit, vpMatrix, heroMeshes.hairCap, heroTex.leather, 0f, -0.01f, 0f, 1.12f, 1.14f, 1.12f, 0.62f, 0.48f, 0.28f, 0.08f, flash)
+                emit(lit, vpMatrix, heroMeshes.helmKettle, heroTex.plateSteel, 0.46f, 0.48f, 0.52f, 0.55f, flash)
+            }
         }
     }
 
@@ -429,6 +443,10 @@ class EnemyRenderer(
                 push(); translate(0f, 0f, 1.32f)
                 emit(lit, vpMatrix, heroMeshes.halberdHead, heroTex.bladeSteel, 0.86f, 0.88f, 0.92f, 0.90f, flash)
                 pop()
+            }
+            EnemyKind.TRAINING_DUMMY -> {
+                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.38f, 0.078f, 0.078f, 1.02f, 0.54f, 0.38f, 0.20f, 0.12f, flash)
+                emitScaled(lit, vpMatrix, heroMeshes.cube, heroTex.leather, 0f, 0f, 0.74f, 0.11f, 0.11f, 0.32f, 0.58f, 0.40f, 0.22f, 0.10f, flash)
             }
         }
         pop()

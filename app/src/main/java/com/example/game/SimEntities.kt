@@ -210,9 +210,12 @@ class ObstacleSim(
     val cellHalfLen: Float = 1.0f,
     val hasCornerTorch: Boolean = false,
     // Exact multi-box colliders relative to (x, z), rotated by rotY (v1.2.2)
-    val subBoxes: List<LocalObb> = emptyList()
+    val subBoxes: List<LocalObb> = emptyList(),
+    val baseY: Float = 0f
 ) {
     val hasDebris: Boolean get() = isDestructible && !alive
+
+    val topY: Float get() = baseY + effectiveHeight
 
     val effectiveHeight: Float
         get() = when {
@@ -625,15 +628,20 @@ class EnemySim(
     var aiHasClearLine: Boolean = false,
     var aiHasDecision: Boolean = false,
     val aggroRadius: Float = 22f,
-    val packId: Int = -1
+    val packId: Int = -1,
+    var y: Float = 0f,
+    val isDummy: Boolean = false,
+    val stationary: Boolean = false
 ) {
     var prevX: Float = x
+    var prevY: Float = y
     var prevZ: Float = z
     var prevYaw: Float = yaw
     var prevWalkCycle: Float = walkCycle
 
     fun snapPrevState() {
         prevX = x
+        prevY = y
         prevZ = z
         prevYaw = yaw
         prevWalkCycle = walkCycle
@@ -673,7 +681,9 @@ class ProjectileSim(
     var life: Float = 2.0f,
     val bonusCondPct: Float = 0f,
     val cryActive: Boolean = false,
-    val isCrit: Boolean = false
+    val isCrit: Boolean = false,
+    var y: Float = 0.9f,
+    var vy: Float = 0f
 )
 
 enum class ParticleKind {
@@ -817,10 +827,25 @@ class HeroSim(
     // Melee auto-aim rapid turn state (v1.2.1)
     var autoAimTargetYaw: Float? = null,
     var autoAimTurnTimer: Float = 0f,
-    var autoAimTurnSpeed: Float = 0f
+    var autoAimTurnSpeed: Float = 0f,
+    // Vertical movement, stairs, slopes, jumping & falling (v1.2.15)
+    var y: Float = 0f,
+    var vy: Float = 0f,
+    var grounded: Boolean = true,
+    var onStairs: Boolean = false,
+    var stairClimbDir: Float = 0f,
+    var groundSlopeDeg: Float = 0f,
+    var isFalling: Boolean = false,
+    var airTime: Float = 0f,
+    var coyoteTimer: Float = 0f,
+    var landingTimer: Float = 0f,
+    var landingImpact: Float = 0f,
+    var stepUpOffset: Float = 0f,
+    var supportGroundY: Float = 0f
 ) {
-    var radius: Float = 0.25f
+    var radius: Float = 0.40f
     var prevX: Float = x
+    var prevY: Float = y
     var prevZ: Float = z
     var prevYaw: Float = yaw
     var prevWalkCycle: Float = walkCycle
@@ -828,9 +853,11 @@ class HeroSim(
     var prevAttackTimer: Float = attackTimer
     var prevSkillAnimTimer: Float = skillAnimTimer
     var prevFlaskAnimTimer: Float = flaskAnimTimer
+    var prevStepUpOffset: Float = stepUpOffset
 
     fun snapPrevState() {
         prevX = x
+        prevY = y
         prevZ = z
         prevYaw = yaw
         prevWalkCycle = walkCycle
@@ -838,6 +865,161 @@ class HeroSim(
         prevAttackTimer = attackTimer
         prevSkillAnimTimer = skillAnimTimer
         prevFlaskAnimTimer = flaskAnimTimer
+        prevStepUpOffset = stepUpOffset
+    }
+}
+
+data class PlatformSurface(
+    val id: Int,
+    val minX: Float,
+    val maxX: Float,
+    val minZ: Float,
+    val maxZ: Float,
+    val baseY: Float,
+    val topY: Float,
+    val label: String = ""
+) {
+    fun containsCircleXZ(x: Float, z: Float, r: Float): Boolean =
+        x + r > minX && x - r < maxX && z + r > minZ && z - r < maxZ
+
+    fun containsPointXZ(x: Float, z: Float, margin: Float = 0f): Boolean =
+        x >= minX - margin && x <= maxX + margin && z >= minZ - margin && z <= maxZ + margin
+}
+
+data class StairSurface(
+    val id: Int,
+    val minX: Float,
+    val maxX: Float,
+    val minZ: Float,
+    val maxZ: Float,
+    val startY: Float,
+    val endY: Float,
+    val alongX: Boolean,
+    val dirSign: Int,
+    val stepCount: Int
+) {
+    fun containsPointXZ(x: Float, z: Float, margin: Float = 0f): Boolean =
+        x >= minX - margin && x <= maxX + margin && z >= minZ - margin && z <= maxZ + margin
+
+    fun containsCircleXZ(x: Float, z: Float, r: Float): Boolean =
+        x + r > minX && x - r < maxX && z + r > minZ && z - r < maxZ
+
+    fun tAt(wx: Float, wz: Float): Float {
+        val raw = if (alongX) {
+            val span = (maxX - minX).coerceAtLeast(0.01f)
+            ((wx - minX) / span).coerceIn(0f, 1f)
+        } else {
+            val span = (maxZ - minZ).coerceAtLeast(0.01f)
+            ((wz - minZ) / span).coerceIn(0f, 1f)
+        }
+        return if (dirSign >= 0) raw else 1f - raw
+    }
+
+    fun heightAt(wx: Float, wz: Float): Float {
+        val t = tAt(wx, wz)
+        val n = stepCount.coerceAtLeast(1)
+        val stepIdx = ((t * n).toInt()).coerceIn(0, n)
+        // Blend smoothly across tread edges while retaining clear step risers
+        val stepFrac = stepIdx.toFloat() / n.toFloat()
+        return startY + (endY - startY) * stepFrac
+    }
+
+    fun smoothHeightAt(wx: Float, wz: Float): Float {
+        val t = tAt(wx, wz)
+        return startY + (endY - startY) * t
+    }
+
+    fun slopeDeg(): Float {
+        val span = if (alongX) (maxX - minX) else (maxZ - minZ)
+        val rise = kotlin.math.abs(endY - startY)
+        return Math.toDegrees(kotlin.math.atan2(rise.toDouble(), span.coerceAtLeast(0.05f).toDouble())).toFloat()
+    }
+}
+
+data class RampSurface(
+    val id: Int,
+    val minX: Float,
+    val maxX: Float,
+    val minZ: Float,
+    val maxZ: Float,
+    val startY: Float,
+    val endY: Float,
+    val alongX: Boolean,
+    val dirSign: Int
+) {
+    fun containsPointXZ(x: Float, z: Float, margin: Float = 0f): Boolean =
+        x >= minX - margin && x <= maxX + margin && z >= minZ - margin && z <= maxZ + margin
+
+    fun containsCircleXZ(x: Float, z: Float, r: Float): Boolean =
+        x + r > minX && x - r < maxX && z + r > minZ && z - r < maxZ
+
+    fun tAt(wx: Float, wz: Float): Float {
+        val raw = if (alongX) {
+            val span = (maxX - minX).coerceAtLeast(0.01f)
+            ((wx - minX) / span).coerceIn(0f, 1f)
+        } else {
+            val span = (maxZ - minZ).coerceAtLeast(0.01f)
+            ((wz - minZ) / span).coerceIn(0f, 1f)
+        }
+        return if (dirSign >= 0) raw else 1f - raw
+    }
+
+    fun heightAt(wx: Float, wz: Float): Float {
+        val t = tAt(wx, wz)
+        return startY + (endY - startY) * t
+    }
+
+    fun slopeDeg(): Float {
+        val span = if (alongX) (maxX - minX) else (maxZ - minZ)
+        val rise = kotlin.math.abs(endY - startY)
+        return Math.toDegrees(kotlin.math.atan2(rise.toDouble(), span.coerceAtLeast(0.05f).toDouble())).toFloat()
+    }
+}
+
+class PolygonHeightField(
+    val samplesW: Int,
+    val samplesH: Int,
+    val stepMeters: Float,
+    val heights: FloatArray
+) {
+    fun sampleAtGrid(sx: Int, sz: Int): Float {
+        val cx = sx.coerceIn(0, samplesW - 1)
+        val cz = sz.coerceIn(0, samplesH - 1)
+        return heights[cz * samplesW + cx]
+    }
+
+    fun heightAt(wx: Float, wz: Float): Float {
+        val fx = (wx / stepMeters).coerceIn(0f, (samplesW - 1).toFloat())
+        val fz = (wz / stepMeters).coerceIn(0f, (samplesH - 1).toFloat())
+        val x0 = fx.toInt().coerceIn(0, samplesW - 2)
+        val z0 = fz.toInt().coerceIn(0, samplesH - 2)
+        val tx = (fx - x0).coerceIn(0f, 1f)
+        val tz = (fz - z0).coerceIn(0f, 1f)
+        val h00 = sampleAtGrid(x0, z0)
+        val h10 = sampleAtGrid(x0 + 1, z0)
+        val h01 = sampleAtGrid(x0, z0 + 1)
+        val h11 = sampleAtGrid(x0 + 1, z0 + 1)
+        val hx0 = h00 + (h10 - h00) * tx
+        val hx1 = h01 + (h11 - h01) * tx
+        return hx0 + (hx1 - hx0) * tz
+    }
+
+    fun slopeDegAt(wx: Float, wz: Float): Float {
+        val eps = 0.25f
+        val gx = (heightAt(wx + eps, wz) - heightAt(wx - eps, wz)) / (2f * eps)
+        val gz = (heightAt(wx, wz + eps) - heightAt(wx, wz - eps)) / (2f * eps)
+        return Math.toDegrees(atan(hypot(gx, gz).toDouble())).toFloat()
+    }
+
+    fun normalAt(wx: Float, wz: Float): Triple<Float, Float, Float> {
+        val eps = 0.25f
+        val gx = (heightAt(wx + eps, wz) - heightAt(wx - eps, wz)) / (2f * eps)
+        val gz = (heightAt(wx, wz + eps) - heightAt(wx, wz - eps)) / (2f * eps)
+        val nx = -gx
+        val ny = 1f
+        val nz = -gz
+        val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+        return Triple(nx / len, ny / len, nz / len)
     }
 }
 
@@ -859,11 +1041,16 @@ class DungeonFloor(
     val obstacles: List<ObstacleSim> = emptyList(),
     val level1: Level1Data? = null,
     val chests: MutableList<ChestSim> = mutableListOf(),
-    val torchPickup: TorchPickupSim? = null
+    val torchPickup: TorchPickupSim? = null,
+    val platforms: List<PlatformSurface> = emptyList(),
+    val stairs: List<StairSurface> = emptyList(),
+    val ramps: List<RampSurface> = emptyList(),
+    val heightField: PolygonHeightField? = null
 ) {
     val cellSizeMeters: Float get() = level1?.cellSize ?: 1.0f
 
-    fun terrainHeightAtSim(simX: Float, simZ: Float): Float = level1?.terrainZ(simX, simZ) ?: 0f
+    fun terrainHeightAtSim(simX: Float, simZ: Float): Float =
+        level1?.terrainZ(simX, simZ) ?: heightField?.heightAt(simX, simZ) ?: 0f
 
     fun tileAt(tx: Int, tz: Int): Byte {
         if (tx < 0 || tz < 0 || tx >= width || tz >= height) return TILE_VOID

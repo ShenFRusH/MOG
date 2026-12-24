@@ -321,6 +321,48 @@ object MeshBuilder {
         val caps = VertexAcc(2048)
 
         val uvScale = 0.5f
+        val hf = floor.heightField
+        fun emitQuadRaw(
+            acc: VertexAcc,
+            x0: Float, y0: Float, z0: Float, u0: Float, v0: Float, n0x: Float, n0y: Float, n0z: Float,
+            x1: Float, y1: Float, z1: Float, u1: Float, v1: Float, n1x: Float, n1y: Float, n1z: Float,
+            x2: Float, y2: Float, z2: Float, u2: Float, v2: Float, n2x: Float, n2y: Float, n2z: Float,
+            x3: Float, y3: Float, z3: Float, u3: Float, v3: Float, n3x: Float, n3y: Float, n3z: Float
+        ) {
+            acc.vert(x0, y0, z0, n0x, n0y, n0z, u0, v0)
+            acc.vert(x1, y1, z1, n1x, n1y, n1z, u1, v1)
+            acc.vert(x2, y2, z2, n2x, n2y, n2z, u2, v2)
+            acc.vert(x0, y0, z0, n0x, n0y, n0z, u0, v0)
+            acc.vert(x2, y2, z2, n2x, n2y, n2z, u2, v2)
+            acc.vert(x3, y3, z3, n3x, n3y, n3z, u3, v3)
+        }
+
+        fun addClosedBox(
+            sides: VertexAcc,
+            topAcc: VertexAcc,
+            x0: Float, y0: Float, z0: Float,
+            x1: Float, y1: Float, z1: Float
+        ) {
+            val vBot = (y1 - y0).coerceAtLeast(0.05f) * uvScale
+            val uX0 = x0 * uvScale; val uX1 = x1 * uvScale
+            val uZ0 = z0 * uvScale; val uZ1 = z1 * uvScale
+            topAcc.quad(
+                x0, y1, z0, uX0, uZ0,
+                x0, y1, z1, uX0, uZ1,
+                x1, y1, z1, uX1, uZ1,
+                x1, y1, z0, uX1, uZ0,
+                0f, 1f, 0f
+            )
+            // +Z face
+            sides.quad(x0, y0, z1, uX0, vBot, x1, y0, z1, uX1, vBot, x1, y1, z1, uX1, 0f, x0, y1, z1, uX0, 0f, 0f, 0f, 1f)
+            // -Z face
+            sides.quad(x1, y0, z0, uX1, vBot, x0, y0, z0, uX0, vBot, x0, y1, z0, uX0, 0f, x1, y1, z0, uX1, 0f, 0f, 0f, -1f)
+            // +X face
+            sides.quad(x1, y0, z1, uZ1, vBot, x1, y0, z0, uZ0, vBot, x1, y1, z0, uZ0, 0f, x1, y1, z1, uZ1, 0f, 1f, 0f, 0f)
+            // -X face
+            sides.quad(x0, y0, z0, uZ0, vBot, x0, y0, z1, uZ1, vBot, x0, y1, z1, uZ1, 0f, x0, y1, z0, uZ0, 0f, -1f, 0f, 0f)
+        }
+
         for (tz in 0 until floor.height) {
             for (tx in 0 until floor.width) {
                 val t = floor.tileAt(tx, tz)
@@ -331,13 +373,41 @@ object MeshBuilder {
 
                 when (t) {
                     TILE_FLOOR -> {
-                        floors.quad(
-                            x0, 0f, z0, x0 * uvScale, z0 * uvScale,
-                            x0, 0f, z1, x0 * uvScale, z1 * uvScale,
-                            x1, 0f, z1, x1 * uvScale, z1 * uvScale,
-                            x1, 0f, z0, x1 * uvScale, z0 * uvScale,
-                            0f, 1f, 0f
-                        )
+                        if (hf != null) {
+                            val sub = 2
+                            val dSub = 1f / sub
+                            for (sz in 0 until sub) {
+                                val az = z0 + sz * dSub
+                                val bz = az + dSub
+                                for (sx in 0 until sub) {
+                                    val ax = x0 + sx * dSub
+                                    val bx = ax + dSub
+                                    val h00 = hf.heightAt(ax, az)
+                                    val h01 = hf.heightAt(ax, bz)
+                                    val h11 = hf.heightAt(bx, bz)
+                                    val h10 = hf.heightAt(bx, az)
+                                    val (n00x, n00y, n00z) = hf.normalAt(ax, az)
+                                    val (n01x, n01y, n01z) = hf.normalAt(ax, bz)
+                                    val (n11x, n11y, n11z) = hf.normalAt(bx, bz)
+                                    val (n10x, n10y, n10z) = hf.normalAt(bx, az)
+                                    emitQuadRaw(
+                                        floors,
+                                        ax, h00, az, ax * uvScale, az * uvScale, n00x, n00y, n00z,
+                                        ax, h01, bz, ax * uvScale, bz * uvScale, n01x, n01y, n01z,
+                                        bx, h11, bz, bx * uvScale, bz * uvScale, n11x, n11y, n11z,
+                                        bx, h10, az, bx * uvScale, az * uvScale, n10x, n10y, n10z
+                                    )
+                                }
+                            }
+                        } else {
+                            floors.quad(
+                                x0, 0f, z0, x0 * uvScale, z0 * uvScale,
+                                x0, 0f, z1, x0 * uvScale, z1 * uvScale,
+                                x1, 0f, z1, x1 * uvScale, z1 * uvScale,
+                                x1, 0f, z0, x1 * uvScale, z0 * uvScale,
+                                0f, 1f, 0f
+                            )
+                        }
                     }
                     TILE_WALL -> {
                         val cutaway = floor.isCutawayWall(tx, tz)
@@ -346,6 +416,92 @@ object MeshBuilder {
                     }
                 }
             }
+        }
+
+        // Polygon Platforms (walkable elevated tops in floorMesh, vertical side walls in wallMesh)
+        for (p in floor.platforms) {
+            addClosedBox(walls, floors, p.minX, p.baseY, p.minZ, p.maxX, p.topY, p.maxZ)
+        }
+
+        // Polygon Staircases (treads in floorMesh, risers & cheeks in wallMesh)
+        for (s in floor.stairs) {
+            val n = s.stepCount.coerceAtLeast(1)
+            val baseBottom = min(s.startY, s.endY)
+            for (k in 0 until n) {
+                val t0 = k.toFloat() / n
+                val t1 = (k + 1).toFloat() / n
+                val stepTopY = s.startY + (s.endY - s.startY) * t1
+                if (s.alongX) {
+                    val span = s.maxX - s.minX
+                    val sx0 = if (s.dirSign >= 0) s.minX + span * t0 else s.maxX - span * t1
+                    val sx1 = if (s.dirSign >= 0) s.minX + span * t1 else s.maxX - span * t0
+                    addClosedBox(walls, floors, sx0, baseBottom, s.minZ, sx1, stepTopY, s.maxZ)
+                } else {
+                    val span = s.maxZ - s.minZ
+                    val sz0 = if (s.dirSign >= 0) s.minZ + span * t0 else s.maxZ - span * t1
+                    val sz1 = if (s.dirSign >= 0) s.minZ + span * t1 else s.maxZ - span * t0
+                    addClosedBox(walls, floors, s.minX, baseBottom, sz0, s.maxX, stepTopY, sz1)
+                }
+            }
+        }
+
+        // Polygon Ramps (walkable inclined deck in floorMesh with exact slope normal, side cheeks in wallMesh)
+        for (r in floor.ramps) {
+            val y00 = r.heightAt(r.minX, r.minZ)
+            val y01 = r.heightAt(r.minX, r.maxZ)
+            val y11 = r.heightAt(r.maxX, r.maxZ)
+            val y10 = r.heightAt(r.maxX, r.minZ)
+            // Compute surface normal from edges (00 -> 01) x (00 -> 10)Wait: for +Y up:
+            // v1 = (0, y01-y00, dz), v2 = (dx, y10-y00, 0). v1 x v2 = (-dz*(y10-y00), dx*dz, -dx*(y01-y00))
+            val dx = r.maxX - r.minX
+            val dz = r.maxZ - r.minZ
+            val nx = -dz * (y10 - y00)
+            val ny = dx * dz
+            val nz = -dx * (y01 - y00)
+            val nLen = hypot(nx, hypot(ny, nz)).coerceAtLeast(1e-5f)
+            val fnx = nx / nLen; val fny = ny / nLen; val fnz = nz / nLen
+            floors.quad(
+                r.minX, y00, r.minZ, r.minX * uvScale, r.minZ * uvScale,
+                r.minX, y01, r.maxZ, r.minX * uvScale, r.maxZ * uvScale,
+                r.maxX, y11, r.maxZ, r.maxX * uvScale, r.maxZ * uvScale,
+                r.maxX, y10, r.minZ, r.maxX * uvScale, r.minZ * uvScale,
+                fnx, fny, fnz
+            )
+            val baseBottom = min(r.startY, r.endY)
+            // +Z side cheek
+            walls.vert(r.minX, baseBottom, r.maxZ, 0f, 0f, 1f, r.minX * uvScale, 1f)
+            walls.vert(r.maxX, baseBottom, r.maxZ, 0f, 0f, 1f, r.maxX * uvScale, 1f)
+            walls.vert(r.maxX, y11, r.maxZ, 0f, 0f, 1f, r.maxX * uvScale, 0f)
+            walls.vert(r.minX, baseBottom, r.maxZ, 0f, 0f, 1f, r.minX * uvScale, 1f)
+            walls.vert(r.maxX, y11, r.maxZ, 0f, 0f, 1f, r.maxX * uvScale, 0f)
+            walls.vert(r.minX, y01, r.maxZ, 0f, 0f, 1f, r.minX * uvScale, 0f)
+            // -Z side cheek
+            walls.vert(r.maxX, baseBottom, r.minZ, 0f, 0f, -1f, r.maxX * uvScale, 1f)
+            walls.vert(r.minX, baseBottom, r.minZ, 0f, 0f, -1f, r.minX * uvScale, 1f)
+            walls.vert(r.minX, y00, r.minZ, 0f, 0f, -1f, r.minX * uvScale, 0f)
+            walls.vert(r.maxX, baseBottom, r.minZ, 0f, 0f, -1f, r.maxX * uvScale, 1f)
+            walls.vert(r.minX, y00, r.minZ, 0f, 0f, -1f, r.minX * uvScale, 0f)
+            walls.vert(r.maxX, y10, r.minZ, 0f, 0f, -1f, r.maxX * uvScale, 0f)
+            // +X vertical end face
+            walls.vert(r.maxX, baseBottom, r.maxZ, 1f, 0f, 0f, r.maxZ * uvScale, 1f)
+            walls.vert(r.maxX, baseBottom, r.minZ, 1f, 0f, 0f, r.minZ * uvScale, 1f)
+            walls.vert(r.maxX, y10, r.minZ, 1f, 0f, 0f, r.minZ * uvScale, 0f)
+            walls.vert(r.maxX, baseBottom, r.maxZ, 1f, 0f, 0f, r.maxZ * uvScale, 1f)
+            walls.vert(r.maxX, y10, r.minZ, 1f, 0f, 0f, r.minZ * uvScale, 0f)
+            walls.vert(r.maxX, y11, r.maxZ, 1f, 0f, 0f, r.maxZ * uvScale, 0f)
+            // -X vertical end face
+            walls.vert(r.minX, baseBottom, r.minZ, -1f, 0f, 0f, r.minZ * uvScale, 1f)
+            walls.vert(r.minX, baseBottom, r.maxZ, -1f, 0f, 0f, r.maxZ * uvScale, 1f)
+            walls.vert(r.minX, y01, r.maxZ, -1f, 0f, 0f, r.maxZ * uvScale, 0f)
+            walls.vert(r.minX, baseBottom, r.minZ, -1f, 0f, 0f, r.minZ * uvScale, 1f)
+            walls.vert(r.minX, y01, r.maxZ, -1f, 0f, 0f, r.maxZ * uvScale, 0f)
+            walls.vert(r.minX, y00, r.minZ, -1f, 0f, 0f, r.minZ * uvScale, 0f)
+        }
+
+        // Varying-height structural obstacles (including elevated walls on decks)
+        for (o in floor.obstacles) {
+            if (!o.alive) continue
+            addClosedBox(walls, caps, o.x - o.halfW, o.baseY, o.z - o.halfD, o.x + o.halfW, o.topY, o.z + o.halfD)
         }
 
         val bakedWallMask = WallLightMaskBuilder.bakeDungeon(floor)

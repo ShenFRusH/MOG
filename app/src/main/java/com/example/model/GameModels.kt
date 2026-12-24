@@ -522,7 +522,8 @@ enum class EnemyKind(
     ARMORED_GUARD("Охранник в доспехах", 150, 17, 10, 2.05f, 1.95f, 0.85f, 1.65f, 0.44f, 1.16f, 65, isElite = true),
     // Boss base HP preserved (505 / 820) because decision 5.4 was not confirmed
     BOSS_WARDEN("Варден Корвус", 505, 21, 14, 2.15f, 2.35f, 0.90f, 1.60f, 0.62f, 1.58f, 260, isBoss = true),
-    BOSS_INQUISITOR("Грегор Кровавый", 820, 27, 18, 2.35f, 2.75f, 0.85f, 1.50f, 0.68f, 1.72f, 400, isBoss = true, inflictsBleed = true)
+    BOSS_INQUISITOR("Грегор Кровавый", 820, 27, 18, 2.35f, 2.75f, 0.85f, 1.50f, 0.68f, 1.72f, 400, isBoss = true, inflictsBleed = true),
+    TRAINING_DUMMY("Манекен", 9999, 10, 4, 0f, 1.85f, 0.80f, 1.45f, 0.42f, 1.05f, 0)
 }
 
 @JsonClass(generateAdapter = true)
@@ -662,7 +663,13 @@ data class Level1DebugSnapshot(
     val cryptRoofHide: Float = 0f,
     val storeRoofHide: Float = 0f,
     val activeCutRInner: Float = 0f,
-    val activeCutROuter: Float = 0f
+    val activeCutROuter: Float = 0f,
+    val heroY: Float = 0f,
+    val heroVy: Float = 0f,
+    val heroGrounded: Boolean = true,
+    val heroOnStairs: Boolean = false,
+    val heroSlopeDeg: Float = 0f,
+    val isSandbox: Boolean = false
 )
 
 data class StatBreakdown(
@@ -787,6 +794,14 @@ data class HudSnapshot(
     val torchSwapFrac: Float = 0f,
     val isLevel1PrototypeEnded: Boolean = false,
     val level1FadeAlpha: Float = 0f,
+    val heroY: Float = 0f,
+    val heroVy: Float = 0f,
+    val heroGrounded: Boolean = true,
+    val heroOnStairs: Boolean = false,
+    val heroSlopeDeg: Float = 0f,
+    val isSandbox: Boolean = false,
+    val jumpEnabled: Boolean = false,
+    val dummyAttacksEnabled: Boolean = true,
     val level1Debug: Level1DebugSnapshot? = null,
     val perfMetrics: PerfMetricsSnapshot? = null
 )

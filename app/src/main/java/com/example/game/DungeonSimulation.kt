@@ -111,6 +111,32 @@ class DungeonSimulation(
     @Volatile var perfAllocFreeAstar: Boolean = true
     @Volatile var perfHudThrottle: Boolean = true
 
+    // Runtime vertical movement & polygon settings (v1.2.15)
+    @Volatile var jumpEnabled: Boolean = LEVEL1_CONFIG.jumpEnabled
+    @Volatile var verticalGravity: Float = LEVEL1_CONFIG.verticalGravity
+    @Volatile var jumpVelocity: Float = LEVEL1_CONFIG.jumpVelocity
+    @Volatile var maxStepUpHeightM: Float = LEVEL1_CONFIG.maxStepUpHeightM
+    @Volatile var maxWalkableSlopeDeg: Float = LEVEL1_CONFIG.maxWalkableSlopeDeg
+    @Volatile var stairSnapDistM: Float = LEVEL1_CONFIG.stairSnapDistM
+    @Volatile var stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate
+    @Volatile var dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled
+
+    private var tmpSupportOnStairs: Boolean = false
+    private var tmpSupportStairAlongX: Boolean = false
+    private var tmpSupportStairSign: Int = 0
+    private var tmpSupportSlopeDeg: Float = 0f
+
+    fun updateVerticalDebugSettings(state: Level1RuntimeDebugState) {
+        jumpEnabled = state.jumpEnabled
+        verticalGravity = state.verticalGravity.coerceIn(5f, 50f)
+        jumpVelocity = state.jumpVelocity.coerceIn(2f, 16f)
+        maxStepUpHeightM = state.maxStepUpHeightM.coerceIn(0.05f, 0.9f)
+        maxWalkableSlopeDeg = state.maxWalkableSlopeDeg.coerceIn(10f, 75f)
+        stairSnapDistM = state.stairSnapDistM.coerceIn(0.05f, 0.9f)
+        stepSmoothRate = state.stepSmoothRate.coerceIn(4f, 40f)
+        dummyAttacksEnabled = state.dummyAttacksEnabled
+    }
+
     internal var enemySimTick: Int = 0
         private set
     internal var lastStepPathCalcs: Int = 0
@@ -356,7 +382,21 @@ class DungeonSimulation(
     private fun resetHeroSandboxTransform() {
         hero.x = floor.spawnX
         hero.z = floor.spawnZ
-        // Face directly up-screen in isometric view (-X, -Z) toward the obstacles
+        val startY = evaluateSupportAt(hero.x, hero.z, 0f, hero.radius, 0.5f)
+        hero.y = startY
+        hero.supportGroundY = startY
+        hero.vy = 0f
+        hero.grounded = true
+        hero.onStairs = false
+        hero.stairClimbDir = 0f
+        hero.groundSlopeDeg = tmpSupportSlopeDeg
+        hero.isFalling = false
+        hero.airTime = 0f
+        hero.coyoteTimer = 0f
+        hero.landingTimer = 0f
+        hero.landingImpact = 0f
+        hero.stepUpOffset = 0f
+        // Face North (-Z) toward obstacles, stairs & sparring dummy
         hero.yaw = kotlin.math.PI.toFloat()
         hero.vx = 0f
         hero.vz = 0f
@@ -497,6 +537,19 @@ class DungeonSimulation(
         worldTexts.clear()
         hero.x = floor.spawnX
         hero.z = floor.spawnZ
+        hero.y = floor.terrainHeightAtSim(hero.x, hero.z)
+        hero.supportGroundY = hero.y
+        hero.vy = 0f
+        hero.grounded = true
+        hero.onStairs = false
+        hero.stairClimbDir = 0f
+        hero.groundSlopeDeg = 0f
+        hero.isFalling = false
+        hero.airTime = 0f
+        hero.coyoteTimer = 0f
+        hero.landingTimer = 0f
+        hero.landingImpact = 0f
+        hero.stepUpOffset = 0f
         hero.vx = 0f
         hero.vz = 0f
         hero.attackTimer = 0f
@@ -1073,6 +1126,16 @@ class DungeonSimulation(
             hero.parryWindowTimer = (hero.parryWindowTimer - dt).coerceAtLeast(0f)
             hero.parryFlashTimer = (hero.parryFlashTimer - dt).coerceAtLeast(0f)
             hero.torchSwapTimer = (hero.torchSwapTimer - dt).coerceAtLeast(0f)
+            hero.landingTimer = (hero.landingTimer - dt).coerceAtLeast(0f)
+            if (hero.stepUpOffset != 0f) {
+                hero.stepUpOffset *= exp(-stepSmoothRate * dt)
+                if (abs(hero.stepUpOffset) < 0.002f) hero.stepUpOffset = 0f
+            }
+            if (hero.grounded) {
+                hero.coyoteTimer = 0.11f
+            } else {
+                hero.coyoteTimer = (hero.coyoteTimer - dt).coerceAtLeast(0f)
+            }
             if (!input.attackHeld) attackBlockedOnHold = false
 
             // Update chest lid open animation
@@ -1163,55 +1226,24 @@ class DungeonSimulation(
                 input.consumeSkill()
                 input.consumeBlockStart()
                 input.consumeAttack()
+                input.consumeJump()
             }
 
-            // Stage 1 sandbox: movement, dash, stamina & collisions only
-            if (sandboxMode) {
-                input.consumeFlask()
-                input.consumeCry()
-                input.consumeSkill()
-                input.consumeAttack()
-                if (hero.dashTimer <= 0f && input.consumeDash() && hero.dashCooldown <= 0f && hero.stamina >= stats.dashCost) {
-                    hero.stamina -= stats.dashCost
-                    hero.dashTimer = cfg.dashDuration
-                    hero.dashCooldown = cfg.dashCooldown
-                    val dashSign = if (isMovingInput) 1f else -1f
-                    hero.dashDirX = sin(hero.yaw) * dashSign
-                    hero.dashDirZ = cos(hero.yaw) * dashSign
-                    hero.dashDustTimer = 0.055f
-                    spawnDustPuff(hero.x - hero.dashDirX * 0.18f, 0.10f, hero.z - hero.dashDirZ * 0.18f, 6, 0.22f, 1.35f, 0.56f, 0.54f, 0.50f, 0.34f, 0.26f)
-                    audioQueue.add(AudioEvent.DASH)
-                    emitArmorJingles(1.1f)
-                    hapticLight = true
-                }
-                val prevX = hero.x
-                val prevZ = hero.z
-                if (hero.dashTimer > 0f) {
-                    hero.lungeTimer = 0f
-                    hero.dashTimer -= dt
-                    moveWithCollision(hero.dashDirX * cfg.dashSpeed * dt, hero.dashDirZ * cfg.dashSpeed * dt)
-                } else {
-                    val targetVx = worldMoveX * stats.moveSpeed
-                    val targetVz = worldMoveZ * stats.moveSpeed
-                    val rate = if (isMovingInput) cfg.moveAccel else cfg.moveDecel
-                    moveVelocityToward(targetVx, targetVz, rate * dt)
-                    if (!isMovingInput && hypot(hero.vx, hero.vz) < 0.02f) {
-                        hero.vx = 0f
-                        hero.vz = 0f
-                    }
-                    moveWithCollision(hero.vx * dt, hero.vz * dt)
-                    if (isMovingInput) {
-                        val targetYaw = atan2(dirX, dirZ)
-                        hero.yaw = stepAngleToward(hero.yaw, targetYaw, cfg.turnSpeedRadPerSec * dt)
-                    }
-                }
-                hero.currentSpeed = if (dt > 0.0001f) hypot(hero.x - prevX, hero.z - prevZ) / dt else 0f
-                if (hero.currentSpeed > 0.35f) hero.walkCycle += dt * hero.currentSpeed * 2.5f
-                updateHeroLocomotionVfx(dt, audioQueue)
-                updateDelayedVfx(dt)
-                updateParticles(dt)
-                updateGroundDecals(dt)
-                return@synchronized
+            // Jump trigger (works on Polygon and any level with jumpEnabled = true)
+            if (jumpEnabled && !hero.level1StairsTriggered && !hero.isBlocking && hero.dashTimer <= 0f &&
+                input.consumeJump() && (hero.grounded || hero.coyoteTimer > 0f)
+            ) {
+                hero.vy = jumpVelocity
+                hero.grounded = false
+                hero.isFalling = false
+                hero.onStairs = false
+                hero.stairClimbDir = 0f
+                hero.airTime = 0f
+                hero.coyoteTimer = 0f
+                hero.stepUpOffset = 0f
+                spawnDustPuff(hero.x, hero.y + 0.08f, hero.z, 5, 0.20f, 1.15f, 0.54f, 0.50f, 0.44f, 0.28f, 0.22f)
+                audioQueue.add(AudioEvent.STEP_BARE)
+                hapticLight = true
             }
 
             // Healing Flask (0.75s animated drink with synced cork/gulp/exhale SFX)
@@ -1226,8 +1258,9 @@ class DungeonSimulation(
                 if (hero.flaskHealPending && elapsed >= 0.32f) {
                     val heal = stats.flaskHealAmount
                     hero.hp = (hero.hp + heal).coerceAtMost(stats.maxHp.toFloat())
-                    spawnText(hero.x, 1.55f, hero.z, "+$heal ОЗ", FloatingTextKind.HEAL, 1.15f)
-                    spawnHealMist(hero.x, 0.85f, hero.z, 7)
+                    if (sandboxMode && hero.flaskCharges <= 0) hero.flaskCharges = stats.maxFlasks
+                    spawnText(hero.x, hero.y + 1.55f, hero.z, "+$heal ОЗ", FloatingTextKind.HEAL, 1.15f)
+                    spawnHealMist(hero.x, hero.y + 0.85f, hero.z, 7)
                     hero.flaskHealPending = false
                 }
                 if (hero.flaskGulpStage == 1 && elapsed >= 0.44f) {
@@ -1634,7 +1667,8 @@ class DungeonSimulation(
                 }
             }
             hero.currentSpeed = if (dt > 0.0001f) hypot(hero.x - prevX, hero.z - prevZ) / dt else 0f
-            if (hero.currentSpeed > 0.35f) hero.walkCycle += dt * hero.currentSpeed * 2.5f
+            if (hero.grounded && hero.currentSpeed > 0.35f) hero.walkCycle += dt * hero.currentSpeed * 2.5f
+            integrateHeroVertical(dt, audioQueue).also { if (it) hapticLight = true }
             updateHeroLocomotionVfx(dt, audioQueue)
             updateTorchAmbience(dt)
 
@@ -1649,11 +1683,15 @@ class DungeonSimulation(
             updateGroundDecals(dt)
             updateWorldTexts(dt)
 
-            // Check enemy deaths without per-frame allocation
+            // Check enemy deaths without per-frame allocation (Training Dummy never dies)
             deadEnemiesBuffer.clear()
             for (i in floor.enemies.indices) {
                 val e = floor.enemies[i]
-                if (e.hp <= 0f) deadEnemiesBuffer.add(e)
+                if (e.isDummy) {
+                    if (e.hp < e.maxHp) e.hp = e.maxHp
+                } else if (e.hp <= 0f) {
+                    deadEnemiesBuffer.add(e)
+                }
             }
             if (deadEnemiesBuffer.isNotEmpty()) {
                 for (i in deadEnemiesBuffer.indices) {
@@ -1663,29 +1701,36 @@ class DungeonSimulation(
                 }
             }
 
-            // Check level up trigger
-            if (pendingLevelQueue.isNotEmpty() && !runEnded) {
+            // Check level up trigger (disabled on Polygon sandbox)
+            if (!sandboxMode && pendingLevelQueue.isNotEmpty() && !runEnded) {
                 paused = true
                 input.clearAll()
                 pendingOffer = buildLevelUpOffer(pendingLevelQueue.first())
             }
 
-            // Check hero death
+            // Check hero death (Polygon sandbox auto-recovers hero HP instead of ending run)
             if (hero.hp <= 0f && !runEnded) {
-                runEnded = true
-                paused = true
-                input.clearAll()
-                deathSummary = RunSummaryData(
-                    origin = origin,
-                    floorReached = floor.floorNumber,
-                    kills = kills,
-                    totalDamageDealt = totalDamageDealt,
-                    goldEarned = runGold,
-                    ironEarned = runIron,
-                    causeOfEnd = "Пал от руки: ${killerName ?: "врага"}",
-                    isRetreat = false,
-                    bestWeaponName = equippedWeapon.displayName
-                )
+                if (sandboxMode) {
+                    hero.hp = stats.maxHp.toFloat()
+                    toastMessage = "Здоровье восстановлено (Полигон)"
+                    toastTimer = 1.6f
+                    spawnHealMist(hero.x, hero.y + 0.85f, hero.z, 6)
+                } else {
+                    runEnded = true
+                    paused = true
+                    input.clearAll()
+                    deathSummary = RunSummaryData(
+                        origin = origin,
+                        floorReached = floor.floorNumber,
+                        kills = kills,
+                        totalDamageDealt = totalDamageDealt,
+                        goldEarned = runGold,
+                        ironEarned = runIron,
+                        causeOfEnd = "Пал от руки: ${killerName ?: "врага"}",
+                        isRetreat = false,
+                        bestWeaponName = equippedWeapon.displayName
+                    )
+                }
             }
         }
 
@@ -1766,6 +1811,7 @@ class DungeonSimulation(
         hitList.clear()
         for (i in floor.enemies.indices) {
             val e = floor.enemies[i]
+            if (abs((e.y + 0.9f) - (hero.y + 0.9f)) > 1.75f) continue
             val dx = e.x - hero.x
             val dz = e.z - hero.z
             val dist = hypot(dx, dz)
@@ -1883,7 +1929,11 @@ class DungeonSimulation(
         val mitigation = 100f / (100f + effArmor * 2.2f)
         val finalDmg = (rawDamage * mitigation).roundToInt().coerceAtLeast(1)
         val hpBefore = e.hp
-        e.hp -= finalDmg
+        if (e.isDummy) {
+            e.hp = e.maxHp
+        } else {
+            e.hp -= finalDmg
+        }
         e.hitFlash = 1f
         e.aggroed = true
         totalDamageDealt += finalDmg
@@ -1891,19 +1941,22 @@ class DungeonSimulation(
         lastHitTimer = 3.5f
 
         val kbResist = when {
+            e.stationary || e.isDummy -> 0f
             e.kind.isBoss -> 0.15f
             e.kind.isElite -> 0.40f
             else -> 1.0f
         }
-        e.vx += knockX * knockback * kbResist
-        e.vz += knockZ * knockback * kbResist
+        if (kbResist > 0f) {
+            e.vx += knockX * knockback * kbResist
+            e.vz += knockZ * knockback * kbResist
+        }
 
         val interruptThreshold = when {
             e.kind.isElite -> if (stats.heavyImpact) 0.10f else 0.15f
             else -> if (stats.heavyImpact) 0.20f else 0.30f
         }
         val interruptChance = if (stats.heavyImpact) 0.75f else 0.50f
-        val heavyHitInterrupt = e.hp > 0f && !e.kind.isBoss && e.state == EnemyAiState.WINDUP &&
+        val heavyHitInterrupt = e.hp > 0f && !e.kind.isBoss && !e.isDummy && e.state == EnemyAiState.WINDUP &&
             hpBefore > 0f && finalDmg > hpBefore * interruptThreshold && rng.nextFloat() < interruptChance
 
         val canStun = stunSec > 0f && if (stunNormalOnly) {
@@ -1916,16 +1969,16 @@ class DungeonSimulation(
             e.state = EnemyAiState.STUNNED
             e.stateTimer = maxOf(e.stateTimer, dur)
             e.telegraphActive = false
-            spawnText(e.x, 1.55f * e.kind.scale, e.z, "ОГЛУШЁН!", FloatingTextKind.STATUS, 0.95f)
+            spawnText(e.x, e.y + 1.55f * e.kind.scale, e.z, "ОГЛУШЁН!", FloatingTextKind.STATUS, 0.95f)
         } else if (heavyHitInterrupt) {
             e.state = EnemyAiState.RECOVER
             e.stateTimer = 0.45f
             e.telegraphActive = false
-            spawnSparks(e.x, 1.05f * e.kind.scale, e.z, knockX, knockZ, 7, 5.0f)
-            spawnText(e.x, 1.55f * e.kind.scale, e.z, "СБИТ!", FloatingTextKind.STATUS, 0.95f)
+            spawnSparks(e.x, e.y + 1.05f * e.kind.scale, e.z, knockX, knockZ, 7, 5.0f)
+            spawnText(e.x, e.y + 1.55f * e.kind.scale, e.z, "СБИТ!", FloatingTextKind.STATUS, 0.95f)
         }
 
-        if (applyBleed) {
+        if (applyBleed && !e.isDummy) {
             val stacks = stats.bleedOnHit.coerceAtLeast(1)
             val bossMult = if (e.kind.isBoss) 0.5f else 1.0f
             val dps = (finalDmg * 0.20f * stacks).coerceAtLeast(3f) * bossMult
@@ -1935,18 +1988,23 @@ class DungeonSimulation(
 
         spawnText(
             e.x + (rng.nextFloat() - 0.5f) * 0.35f,
-            1.2f * e.kind.scale,
+            e.y + 1.2f * e.kind.scale,
             e.z,
             if (isCrit) "$finalDmg!" else "$finalDmg",
             if (isCrit) FloatingTextKind.CRIT else FloatingTextKind.DAMAGE,
             if (isCrit) 1.32f else 1.0f
         )
-        spawnBloodSpray(e.x, 0.82f * e.kind.scale, e.z, knockX, knockZ, if (isCrit) 7 else 4, if (isCrit) 4.2f else 3.0f)
-        if (isCrit || e.armor >= 6) {
-            spawnSparks(e.x, 0.92f * e.kind.scale, e.z, -knockX, -knockZ, if (isCrit) 6 else 3, 5.2f)
-        }
-        if (isCrit || rng.nextFloat() < 0.45f) {
-            spawnGroundDecal(e.x + knockX * 0.25f, e.z + knockZ * 0.25f, if (isCrit) 0.34f else 0.22f, 0.32f, 0.06f, 0.05f, 0.36f, 10.0f)
+        if (e.isDummy) {
+            spawnSplinters(e.x, e.y + 0.85f * e.kind.scale, e.z, if (isCrit) 6 else 3)
+            spawnSparks(e.x, e.y + 0.92f * e.kind.scale, e.z, -knockX, -knockZ, if (isCrit) 5 else 2, 4.6f)
+        } else {
+            spawnBloodSpray(e.x, e.y + 0.82f * e.kind.scale, e.z, knockX, knockZ, if (isCrit) 7 else 4, if (isCrit) 4.2f else 3.0f)
+            if (isCrit || e.armor >= 6) {
+                spawnSparks(e.x, e.y + 0.92f * e.kind.scale, e.z, -knockX, -knockZ, if (isCrit) 6 else 3, 5.2f)
+            }
+            if (isCrit || rng.nextFloat() < 0.45f) {
+                spawnGroundDecal(e.x + knockX * 0.25f, e.z + knockZ * 0.25f, if (isCrit) 0.34f else 0.22f, 0.32f, 0.06f, 0.05f, 0.36f, 10.0f)
+            }
         }
     }
 
@@ -2417,16 +2475,16 @@ class DungeonSimulation(
             if (e.swingAnim > 0f) e.swingAnim = (e.swingAnim - dt * 4.5f).coerceAtLeast(0f)
             if (e.attackCooldown > 0f) e.attackCooldown = (e.attackCooldown - dt).coerceAtLeast(0f)
 
-            // Bleed DoT
+            // Bleed DoT (Dummy is immune to lethal bleed)
             if (e.bleedTimer > 0f) {
                 e.bleedTimer -= dt
                 e.bleedTickTimer += dt
                 if (e.bleedTickTimer >= 0.6f) {
                     e.bleedTickTimer -= 0.6f
                     val dmg = (e.bleedDps * 0.6f).roundToInt().coerceAtLeast(1)
-                    e.hp -= dmg
+                    if (!e.isDummy) e.hp -= dmg
                     totalDamageDealt += dmg
-                    spawnText(e.x, 1.35f * e.kind.scale, e.z, "-$dmg", FloatingTextKind.BLEED, 0.82f)
+                    spawnText(e.x, e.y + 1.35f * e.kind.scale, e.z, "-$dmg", FloatingTextKind.BLEED, 0.82f)
                 }
             }
 
@@ -2486,51 +2544,54 @@ class DungeonSimulation(
                     val desiredRange = e.kind.attackRange
                     val dirX = dx / dist
                     val dirZ = dz / dist
-                    e.pathTimer -= dt
-                    if (runAiThisStep) {
-                        lastStepAiUpdates++
-                        e.aiHasDecision = true
-                        val clearLine = dist <= 1.15f || hasLineClear(e.x, e.z, hero.x, hero.z, e.kind.radius)
-                        e.aiHasClearLine = clearLine
-                        if (!clearLine && useAllocFree) {
-                            val step = if (floor.level1 != null) floor.cellSizeMeters / LEVEL1_CONFIG.navGridSubdivisions.coerceAtLeast(1) else floor.cellSizeMeters
-                            val stx = kotlin.math.floor(e.x / step).toInt()
-                            val stz = kotlin.math.floor(e.z / step).toInt()
-                            val gtx = kotlin.math.floor(hero.x / step).toInt()
-                            val gtz = kotlin.math.floor(hero.z / step).toInt()
-                            val startGoalChanged = e.pathStartTx != stx || e.pathStartTz != stz || e.pathGoalTx != gtx || e.pathGoalTz != gtz
-                            val exhausted = e.pathLength == 0 || e.pathIndex >= e.pathLength
-                            if (startGoalChanged && (e.pathTimer <= 0f || e.pathGoalTx != gtx || e.pathGoalTz != gtz || e.pathStepMeters != step || exhausted)) {
-                                e.pathNeedsRecompute = true
-                            } else if (exhausted && e.pathTimer <= 0f) {
-                                e.pathNeedsRecompute = true
+                    if (e.stationary || e.isDummy) {
+                        e.aiHasClearLine = true
+                        e.aiSteerX = 0f
+                        e.aiSteerZ = 0f
+                        e.pathNeedsRecompute = false
+                    } else {
+                        e.pathTimer -= dt
+                        if (runAiThisStep) {
+                            lastStepAiUpdates++
+                            e.aiHasDecision = true
+                            val clearLine = dist <= 1.15f || hasLineClear(e.x, e.z, hero.x, hero.z, e.kind.radius)
+                            e.aiHasClearLine = clearLine
+                            if (!clearLine && useAllocFree) {
+                                val step = if (floor.level1 != null) floor.cellSizeMeters / LEVEL1_CONFIG.navGridSubdivisions.coerceAtLeast(1) else floor.cellSizeMeters
+                                val stx = kotlin.math.floor(e.x / step).toInt()
+                                val stz = kotlin.math.floor(e.z / step).toInt()
+                                val gtx = kotlin.math.floor(hero.x / step).toInt()
+                                val gtz = kotlin.math.floor(hero.z / step).toInt()
+                                val startGoalChanged = e.pathStartTx != stx || e.pathStartTz != stz || e.pathGoalTx != gtx || e.pathGoalTz != gtz
+                                val exhausted = e.pathLength == 0 || e.pathIndex >= e.pathLength
+                                if (startGoalChanged && (e.pathTimer <= 0f || e.pathGoalTx != gtx || e.pathGoalTz != gtz || e.pathStepMeters != step || exhausted)) {
+                                    e.pathNeedsRecompute = true
+                                } else if (exhausted && e.pathTimer <= 0f) {
+                                    e.pathNeedsRecompute = true
+                                }
+                                if (e.pathNeedsRecompute) {
+                                    pathReqEnemyIdx[pathReqCount] = i
+                                    pathReqDistSq[pathReqCount] = distSq
+                                    pathReqCount++
+                                }
+                            } else if (!clearLine && !useAllocFree) {
+                                computeEnemySteeringDir(e, hero.x, hero.z, dirX, dirZ, dist, dt, allowPathCalc = true, useAllocFree = false)
+                            } else {
+                                e.pathNeedsRecompute = false
+                                e.pathLength = 0
+                                e.pathTiles = emptyList()
+                                e.pathIndex = 0
+                                e.pathTimer = 0f
                             }
-                            if (e.pathNeedsRecompute) {
-                                pathReqEnemyIdx[pathReqCount] = i
-                                pathReqDistSq[pathReqCount] = distSq
-                                pathReqCount++
-                            }
-                        } else if (!clearLine && !useAllocFree) {
-                            computeEnemySteeringDir(e, hero.x, hero.z, dirX, dirZ, dist, dt, allowPathCalc = true, useAllocFree = false)
-                        } else {
-                            e.pathNeedsRecompute = false
-                            e.pathLength = 0
-                            e.pathTiles = emptyList()
-                            e.pathIndex = 0
-                            e.pathTimer = 0f
                         }
-                    }
 
-                    // Follow cached path / clear line & local whisker avoidance every step
-                    if (e.aiHasClearLine || !useAllocFree) {
-                        if (e.aiHasClearLine) {
-                            e.aiSteerX = dirX
-                            e.aiSteerZ = dirZ
+                        // Follow cached path / clear line & local whisker avoidance every step
+                        if (e.aiHasClearLine || !useAllocFree) {
+                            if (e.aiHasClearLine) {
+                                e.aiSteerX = dirX
+                                e.aiSteerZ = dirZ
+                            }
                         }
-                    }
-                    // Queue any still-pending path computation if not already queued
-                    if (!useAllocFree && !e.aiHasClearLine && runAiThisStep) {
-                        // already updated above
                     }
                 }
                 EnemyAiState.WINDUP -> {
@@ -2607,64 +2668,79 @@ class DungeonSimulation(
                 val dirZ = dz / dist
                 val desiredRange = e.kind.attackRange
 
-                val moveX: Float
-                val moveZ: Float
-                if (useAllocFree) {
-                    computeEnemySteeringInto(e, dirX, dirZ)
-                    moveX = e.aiSteerX
-                    moveZ = e.aiSteerZ
+                if (e.stationary || e.isDummy) {
+                    e.vx = 0f
+                    e.vz = 0f
+                    e.yaw = lerpAngle(e.yaw, atan2(dirX, dirZ), (7f * dt).coerceAtMost(1f))
+                    val canDummySwing = !e.isDummy || !sandboxMode || dummyAttacksEnabled
+                    if (canDummySwing && dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                        beginEnemyWindup(e, dirX, dirZ)
+                    }
                 } else {
-                    moveX = e.aiSteerX
-                    moveZ = e.aiSteerZ
-                }
-                e.yaw = lerpAngle(
-                    e.yaw,
-                    if (dist <= desiredRange * 1.15f) atan2(dirX, dirZ) else atan2(moveX, moveZ),
-                    (9f * dt).coerceAtMost(1f)
-                )
+                    val moveX: Float
+                    val moveZ: Float
+                    if (useAllocFree) {
+                        computeEnemySteeringInto(e, dirX, dirZ)
+                        moveX = e.aiSteerX
+                        moveZ = e.aiSteerZ
+                    } else {
+                        moveX = e.aiSteerX
+                        moveZ = e.aiSteerZ
+                    }
+                    e.yaw = lerpAngle(
+                        e.yaw,
+                        if (dist <= desiredRange * 1.15f) atan2(dirX, dirZ) else atan2(moveX, moveZ),
+                        (9f * dt).coerceAtMost(1f)
+                    )
 
-                if (dist <= desiredRange && e.attackCooldown <= 0f) {
-                    beginEnemyWindup(e, dirX, dirZ)
-                } else if (e.kind.isRanged && dist < 3.4f) {
-                    val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
-                    val tx = -dirX * spd * 0.7f
-                    val tz = -dirZ * spd * 0.7f
-                    e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
-                    e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
-                } else if (dist > desiredRange * 0.82f) {
-                    val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
-                    val tx = moveX * spd
-                    val tz = moveZ * spd
-                    e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
-                    e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
-                } else {
-                    e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
-                    e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
+                    if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                        beginEnemyWindup(e, dirX, dirZ)
+                    } else if (e.kind.isRanged && dist < 3.4f) {
+                        val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                        val tx = -dirX * spd * 0.7f
+                        val tz = -dirZ * spd * 0.7f
+                        e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
+                        e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
+                    } else if (dist > desiredRange * 0.82f) {
+                        val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                        val tx = moveX * spd
+                        val tz = moveZ * spd
+                        e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
+                        e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
+                    } else {
+                        e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
+                        e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
+                    }
                 }
             }
 
-            // Soft separation from other enemies (squared-distance fast reject, sqrt only on overlap)
-            val er = e.kind.radius
-            for (j in 0 until enemyCount) {
-                if (i == j) continue
-                val other = floor.enemies[j]
-                val sx = e.x - other.x
-                val sz = e.z - other.z
-                val minD = er + other.kind.radius + 0.08f
-                val sdSq = sx * sx + sz * sz
-                if (sdSq < minD * minD && sdSq > 0.000001f) {
-                    val sd = kotlin.math.sqrt(sdSq)
-                    val push = (minD - sd) * 5.5f * dt
-                    e.vx += (sx / sd) * push * 6f
-                    e.vz += (sz / sd) * push * 6f
+            if (e.stationary || e.isDummy) {
+                e.vx = 0f
+                e.vz = 0f
+            } else {
+                // Soft separation from other enemies (squared-distance fast reject, sqrt only on overlap)
+                val er = e.kind.radius
+                for (j in 0 until enemyCount) {
+                    if (i == j) continue
+                    val other = floor.enemies[j]
+                    val sx = e.x - other.x
+                    val sz = e.z - other.z
+                    val minD = er + other.kind.radius + 0.08f
+                    val sdSq = sx * sx + sz * sz
+                    if (sdSq < minD * minD && sdSq > 0.000001f) {
+                        val sd = kotlin.math.sqrt(sdSq)
+                        val push = (minD - sd) * 5.5f * dt
+                        e.vx += (sx / sd) * push * 6f
+                        e.vz += (sz / sd) * push * 6f
+                    }
                 }
-            }
 
-            if (e.vx != 0f || e.vz != 0f) {
-                moveEnemyWithCollision(e, e.vx * dt, e.vz * dt)
-                val spdSq = e.vx * e.vx + e.vz * e.vz
-                if (spdSq > 0.09f) {
-                    e.walkCycle += dt * kotlin.math.sqrt(spdSq) * 2.4f
+                if (e.vx != 0f || e.vz != 0f) {
+                    moveEnemyWithCollision(e, e.vx * dt, e.vz * dt)
+                    val spdSq = e.vx * e.vx + e.vz * e.vz
+                    if (spdSq > 0.09f) {
+                        e.walkCycle += dt * kotlin.math.sqrt(spdSq) * 2.4f
+                    }
                 }
             }
         }
@@ -2814,7 +2890,8 @@ class DungeonSimulation(
         }
 
         val aimYaw = atan2(e.aimDirX, e.aimDirZ)
-        val hitByShape = when (e.attackShape) {
+        val verticalOverlap = abs(hero.y - e.y) <= 1.65f
+        val hitByShape = verticalOverlap && when (e.attackShape) {
             EnemyAttackShape.CIRCLE -> hypot(hero.x - e.x, hero.z - e.z) <= e.telegraphRadius + 0.10f
             EnemyAttackShape.LINE -> pointNearSegment(
                 hero.x, hero.z,
@@ -3330,7 +3407,7 @@ class DungeonSimulation(
                     p.x += sin(elapsedTime * 4.5f + p.z * 3.1f) * 0.35f * dt
                     p.z += cos(elapsedTime * 3.9f + p.x * 2.7f) * 0.35f * dt
                 } else {
-                    val minY = when (p.kind) {
+                    val minY = floor.terrainHeightAtSim(p.x, p.z) + when (p.kind) {
                         ParticleKind.DUST, ParticleKind.SMOKE, ParticleKind.MIST -> 0.06f
                         else -> 0.03f
                     }
@@ -3381,26 +3458,26 @@ class DungeonSimulation(
 
     private fun updateHeroLocomotionVfx(dt: Float, audioQueue: MutableList<AudioEvent>) {
         val isDashing = hero.dashTimer > 0f
-        if (isDashing) {
+        if (isDashing && hero.grounded) {
             hero.dashDustTimer -= dt
             if (hero.dashDustTimer <= 0f) {
                 hero.dashDustTimer = 0.06f
-                spawnDustPuff(hero.x, 0.09f, hero.z, 2, 0.14f, 0.7f, 0.54f, 0.50f, 0.44f, 0.24f, 0.22f)
+                spawnDustPuff(hero.x, hero.y + 0.09f, hero.z, 2, 0.14f, 0.7f, 0.54f, 0.50f, 0.44f, 0.24f, 0.22f)
             }
-        } else if (hero.wasDashing) {
+        } else if (hero.wasDashing && hero.grounded) {
             // Soft landing skid puff when dash ends
-            spawnDustPuff(hero.x + hero.dashDirX * 0.14f, 0.10f, hero.z + hero.dashDirZ * 0.14f, 4, 0.18f, 1.0f, 0.55f, 0.50f, 0.44f, 0.28f, 0.24f)
+            spawnDustPuff(hero.x + hero.dashDirX * 0.14f, hero.y + 0.10f, hero.z + hero.dashDirZ * 0.14f, 4, 0.18f, 1.0f, 0.55f, 0.50f, 0.44f, 0.28f, 0.24f)
         }
         hero.wasDashing = isDashing
 
-        // Heel strike occurs when sin(walkCycle) hits ±1, i.e. cos(walkCycle) crosses zero
+        // Heel strike occurs when sin(walkCycle) hits +-1, i.e. cos(walkCycle) crosses zero
         val c = cos(hero.walkCycle)
-        if (!isDashing && hero.currentSpeed > 0.45f) {
+        if (!isDashing && hero.grounded && hero.currentSpeed > 0.45f) {
             if ((hero.lastStepCos < 0f && c >= 0f) || (hero.lastStepCos > 0f && c <= 0f)) {
                 val side = if (hero.lastStepCos > 0f) -0.14f else 0.14f
                 val px = hero.x + cos(hero.yaw) * side
                 val pz = hero.z - sin(hero.yaw) * side
-                spawnDustPuff(px, 0.06f, pz, 2, 0.08f, 0.48f, 0.52f, 0.48f, 0.42f, 0.22f, 0.19f)
+                spawnDustPuff(px, hero.y + 0.06f, pz, 2, 0.08f, 0.48f, 0.52f, 0.48f, 0.42f, 0.22f, 0.19f)
                 val l1 = floor.level1
                 val inCrypt = l1 != null && hero.x >= l1.crypt.minX && hero.x <= l1.crypt.maxX &&
                     hero.z >= l1.crypt.minY && hero.z <= l1.crypt.maxY
@@ -3525,6 +3602,147 @@ class DungeonSimulation(
         }
     }
 
+    private fun evaluateSupportAt(
+        wx: Float,
+        wz: Float,
+        refY: Float,
+        radius: Float,
+        maxClimb: Float
+    ): Float {
+        var bestY = floor.terrainHeightAtSim(wx, wz)
+        var bestStairs = false
+        var bestStairAlongX = false
+        var bestStairSign = 0
+        var bestSlope = floor.heightField?.slopeDegAt(wx, wz) ?: 0f
+
+        val plats = floor.platforms
+        for (i in plats.indices) {
+            val p = plats[i]
+            if (p.containsPointXZ(wx, wz, radius * 0.28f) && p.topY <= refY + maxClimb && p.topY > bestY) {
+                bestY = p.topY
+                bestStairs = false
+                bestSlope = 0f
+            }
+        }
+
+        val stairs = floor.stairs
+        for (i in stairs.indices) {
+            val s = stairs[i]
+            if (s.containsPointXZ(wx, wz, radius * 0.18f)) {
+                val sy = s.heightAt(wx, wz)
+                if (sy <= refY + maxClimb && sy > bestY) {
+                    bestY = sy
+                    bestStairs = true
+                    bestStairAlongX = s.alongX
+                    bestStairSign = s.dirSign
+                    bestSlope = s.slopeDeg()
+                }
+            }
+        }
+
+        val ramps = floor.ramps
+        for (i in ramps.indices) {
+            val rm = ramps[i]
+            if (rm.containsPointXZ(wx, wz, radius * 0.22f)) {
+                val ry = rm.heightAt(wx, wz)
+                if (ry <= refY + maxClimb && ry > bestY) {
+                    bestY = ry
+                    bestStairs = false
+                    bestSlope = rm.slopeDeg()
+                }
+            }
+        }
+
+        val obs = floor.obstacles
+        for (i in obs.indices) {
+            val o = obs[i]
+            if (!o.alive || o.subBoxes.isNotEmpty()) continue
+            if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
+            if (o.overlapsCircle(wx, wz, radius * 0.22f) && o.topY <= refY + maxClimb && o.topY > bestY) {
+                bestY = o.topY
+                bestStairs = false
+                bestSlope = 0f
+            }
+        }
+
+        tmpSupportOnStairs = bestStairs
+        tmpSupportStairAlongX = bestStairAlongX
+        tmpSupportStairSign = bestStairSign
+        tmpSupportSlopeDeg = bestSlope
+        return bestY
+    }
+
+    private fun integrateHeroVertical(dt: Float, audioQueue: MutableList<AudioEvent>): Boolean {
+        var impactHaptic = false
+        if (!hero.grounded) {
+            hero.vy -= verticalGravity * dt
+            val nextY = hero.y + hero.vy * dt
+            val supportY = evaluateSupportAt(hero.x, hero.z, maxOf(hero.y, nextY), hero.radius, 0.14f)
+            hero.supportGroundY = supportY
+            if (hero.vy <= 0f && nextY <= supportY + 0.005f) {
+                val impactSpeed = (-hero.vy).coerceAtLeast(0f)
+                hero.y = supportY
+                hero.vy = 0f
+                hero.grounded = true
+                hero.isFalling = false
+                hero.onStairs = tmpSupportOnStairs
+                hero.groundSlopeDeg = tmpSupportSlopeDeg
+                val impact = (impactSpeed / 9.5f).coerceIn(0f, 1f)
+                if (impact > 0.15f) {
+                    hero.landingImpact = impact
+                    hero.landingTimer = 0.16f
+                    spawnDustPuff(
+                        hero.x, hero.y + 0.06f, hero.z,
+                        4 + (impact * 6f).toInt(), 0.22f, 1.2f + impact,
+                        0.55f, 0.50f, 0.44f, 0.30f, 0.24f
+                    )
+                    audioQueue.add(
+                        if (stats.dominantArmorClass == ArmorClass.HEAVY) AudioEvent.STEP_HEAVY else AudioEvent.STEP_MEDIUM
+                    )
+                    if (impact > 0.55f) {
+                        shakeIntensity = maxOf(shakeIntensity, 0.08f * impact)
+                        impactHaptic = true
+                    }
+                }
+                hero.airTime = 0f
+            } else {
+                hero.y = nextY
+                hero.airTime += dt
+                hero.isFalling = hero.vy < -0.45f
+                hero.onStairs = false
+                hero.stairClimbDir = 0f
+            }
+        } else {
+            val supportY = evaluateSupportAt(hero.x, hero.z, hero.y, hero.radius, maxStepUpHeightM)
+            val dy = supportY - hero.y
+            if (dy < -stairSnapDistM) {
+                hero.grounded = false
+                hero.isFalling = true
+                hero.vy = -0.35f
+                hero.airTime = 0f
+                hero.onStairs = false
+                hero.stairClimbDir = 0f
+                hero.supportGroundY = supportY
+            } else {
+                if (dy > 0.03f) {
+                    hero.stepUpOffset = (hero.stepUpOffset - dy).coerceIn(-0.45f, 0.45f)
+                }
+                hero.y = supportY
+                hero.vy = 0f
+                hero.supportGroundY = supportY
+                hero.onStairs = tmpSupportOnStairs
+                hero.groundSlopeDeg = tmpSupportSlopeDeg
+                if (hero.onStairs) {
+                    val climbVel = if (tmpSupportStairAlongX) hero.vx * tmpSupportStairSign else hero.vz * tmpSupportStairSign
+                    hero.stairClimbDir = if (climbVel > 0.05f) 1f else if (climbVel < -0.05f) -1f else 0f
+                } else {
+                    hero.stairClimbDir = 0f
+                }
+            }
+        }
+        return impactHaptic
+    }
+
     private fun moveWithCollision(dx: Float, dz: Float) {
         val r = hero.radius
         val dist = hypot(dx, dz)
@@ -3539,13 +3757,13 @@ class DungeonSimulation(
         var blocked = false
         for (i in 0 until steps) {
             val nx = hero.x + sx
-            if (canStepTo(hero.x, hero.z, nx, hero.z, r)) {
+            if (canStepTo(hero.x, hero.z, nx, hero.z, r, hero.y, hero.grounded)) {
                 hero.x = nx
             } else {
                 blocked = true
             }
             val nz = hero.z + sz
-            if (canStepTo(hero.x, hero.z, hero.x, nz, r)) {
+            if (canStepTo(hero.x, hero.z, hero.x, nz, r, hero.y, hero.grounded)) {
                 hero.z = nz
             } else {
                 blocked = true
@@ -3557,9 +3775,10 @@ class DungeonSimulation(
     private fun moveEnemyWithCollision(e: EnemySim, dx: Float, dz: Float) {
         val r = e.kind.radius
         val nx = e.x + dx
-        if (canStepTo(e.x, e.z, nx, e.z, r)) e.x = nx else e.vx *= -0.2f
+        if (canStepTo(e.x, e.z, nx, e.z, r, e.y, grounded = true)) e.x = nx else e.vx *= -0.2f
         val nz = e.z + dz
-        if (canStepTo(e.x, e.z, e.x, nz, r)) e.z = nz else e.vz *= -0.2f
+        if (canStepTo(e.x, e.z, e.x, nz, r, e.y, grounded = true)) e.z = nz else e.vz *= -0.2f
+        e.y = evaluateSupportAt(e.x, e.z, e.y, r, maxStepUpHeightM)
     }
 
     private fun distSqToRotatedBox(
@@ -3585,7 +3804,15 @@ class DungeonSimulation(
         return ox * ox + oz * oz
     }
 
-    private fun canStandWithoutProps(x: Float, z: Float, r: Float): Boolean {
+    private fun canStandWithoutProps(
+        x: Float,
+        z: Float,
+        r: Float,
+        footY: Float = hero.y,
+        grounded: Boolean = hero.grounded,
+        prevX: Float = x,
+        prevZ: Float = z
+    ): Boolean {
         val cs = floor.cellSizeMeters
         if (floor.level1 != null) {
             // Level 1: NEVER block whole cells via TILE_WALL — check only world bounds and real object colliders.
@@ -3599,9 +3826,55 @@ class DungeonSimulation(
                 !floor.isWalkable(kotlin.math.floor((x + r) / cs).toInt(), kotlin.math.floor((z + r) / cs).toInt())
             ) return false
         }
+        val stepThreshold = if (grounded) footY + maxStepUpHeightM else footY + 0.14f
         val obs = floor.obstacles
         for (i in obs.indices) {
-            if (obs[i].overlapsCircle(x, z, r)) return false
+            val o = obs[i]
+            if (!o.alive) continue
+            if (o.topY > stepThreshold + 0.005f && o.baseY < footY + 1.75f && o.overlapsCircle(x, z, r)) {
+                return false
+            }
+        }
+        val plats = floor.platforms
+        for (i in plats.indices) {
+            val p = plats[i]
+            if (p.topY > stepThreshold + 0.005f && p.baseY < footY + 1.75f && p.containsCircleXZ(x, z, r * 0.90f)) {
+                return false
+            }
+        }
+        val stairs = floor.stairs
+        for (i in stairs.indices) {
+            val s = stairs[i]
+            if (s.containsCircleXZ(x, z, r * 0.80f)) {
+                val sy = s.heightAt(x, z)
+                if (sy > stepThreshold + 0.06f && !s.containsPointXZ(prevX, prevZ, r * 0.25f)) {
+                    return false
+                }
+                if (s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f) {
+                    return false
+                }
+            }
+        }
+        val ramps = floor.ramps
+        for (i in ramps.indices) {
+            val rm = ramps[i]
+            if (rm.containsCircleXZ(x, z, r * 0.80f)) {
+                val ry = rm.heightAt(x, z)
+                if (ry > stepThreshold + 0.05f && !rm.containsPointXZ(prevX, prevZ, r * 0.25f)) {
+                    return false
+                }
+                if (rm.slopeDeg() > maxWalkableSlopeDeg && ry > footY + 0.015f) {
+                    return false
+                }
+            }
+        }
+        val hf = floor.heightField
+        if (hf != null && grounded) {
+            val prevH = hf.heightAt(prevX, prevZ)
+            val nextH = hf.heightAt(x, z)
+            if (nextH > prevH + 0.005f && hf.slopeDegAt(x, z) > maxWalkableSlopeDeg) {
+                return false
+            }
         }
         if (floor.level1 != null) {
             val torchR = LEVEL1_CONFIG.standingTorchRadius
@@ -3618,8 +3891,17 @@ class DungeonSimulation(
         return true
     }
 
-    private fun canStepTo(currX: Float, currZ: Float, nextX: Float, nextZ: Float, r: Float): Boolean {
-        if (!canStandWithoutProps(nextX, nextZ, r)) return false
+    private fun canStepTo(
+        currX: Float,
+        currZ: Float,
+        nextX: Float,
+        nextZ: Float,
+        r: Float,
+        footY: Float = hero.y,
+        grounded: Boolean = hero.grounded
+    ): Boolean {
+        if (!canStandWithoutProps(nextX, nextZ, r, footY, grounded, currX, currZ)) return false
+        if (footY > 0.72f) return true
         val isL1 = floor.level1 != null
         val crateHalf = LEVEL1_CONFIG.crateHalfSize
         val minDist = PROP_COLLISION_RADIUS + r
@@ -3666,7 +3948,8 @@ class DungeonSimulation(
     }
 
     fun canStand(x: Float, z: Float, r: Float): Boolean {
-        if (!canStandWithoutProps(x, z, r)) return false
+        if (!canStandWithoutProps(x, z, r, hero.y, hero.grounded, x, z)) return false
+        if (hero.y > 0.72f) return true
         val isL1 = floor.level1 != null
         val crateHalf = LEVEL1_CONFIG.crateHalfSize
         val minDist = PROP_COLLISION_RADIUS + r
@@ -4924,6 +5207,9 @@ class DungeonSimulation(
             }
             sig = sig * 31L + (hero.level1FadeAlpha * 30f).toInt()
             sig = sig * 31L + (if (hero.level1PrototypeEnded) 1 else 0)
+            sig = sig * 31L + (hero.y * 50f).toInt()
+            sig = sig * 31L + (hero.vy * 20f).toInt()
+            sig = sig * 31L + (if (hero.grounded) 1 else 0) + (if (hero.onStairs) 2 else 0) + (if (sandboxMode) 4 else 0)
             sig = sig * 31L + (computeInteractPromptInternal()?.hashCode() ?: 0)
             if (hasLastHudSignature && sig == lastHudSignature) {
                 return@synchronized null
@@ -4943,50 +5229,75 @@ class DungeonSimulation(
         val cryCdMax = (tuning.warCryCooldownSec * stats.cooldownMult).coerceAtLeast(0.01f)
         val cryDurMax = tuning.warCryDurationSec.coerceAtLeast(0.01f)
         val l1 = floor.level1
-        val debugSnap = if (includeLevel1Debug && l1 != null) {
-            val horizCount = l1.graveBlocks.count { it.orientation == GraveOrientation.HORIZONTAL }
-            val vertCount = l1.graveBlocks.size - horizCount
-            val houndsTotal = floor.enemies.count { it.kind == EnemyKind.HOUND }
-            val diggersTotal = floor.enemies.count { it.kind == EnemyKind.GRAVEDIGGER }
-            val totalEnemies = floor.enemies.size
-            val area = l1.mapMetersW * l1.mapMetersH
-            val density = if (area > 0f) (totalEnemies / (area / 1000f)) else 0f
-            val houndPacks = if (houndsTotal > 0) ((houndsTotal + 1) / 2).coerceAtLeast(1) else 0
-            com.example.model.Level1DebugSnapshot(
-                seed = l1.seed,
-                gridWidth = l1.gridWidth,
-                gridHeight = l1.gridHeight,
-                mapMetersW = l1.mapMetersW,
-                mapMetersH = l1.mapMetersH,
-                mapAreaM2 = area,
-                graveOrientationsSummary = "H:$horizCount / V:$vertCount",
-                cryptCellX = l1.crypt.cellX,
-                cryptCellY = l1.crypt.cellY,
-                storehouseCellX = l1.storehouse.cellX,
-                storehouseCellY = l1.storehouse.cellY,
-                houndPacksCount = houndPacks,
-                totalHounds = houndsTotal,
-                gravediggersCount = diggersTotal,
-                totalEnemies = totalEnemies,
-                cratesCount = floor.props.size,
-                chestsCount = floor.chests.size,
-                graveBlocksCount = l1.graveBlocks.size,
-                treesCount = l1.trees.size,
-                enemyDensityPer1000m2 = density,
-                levelTimerSec = hero.level1ElapsedSec,
-                drawCalls = drawCalls,
-                vramMiB = vramMiB,
-                insideBuilding = insideBuilding,
-                cryptRoofHide = cryptRoofHide,
-                storeRoofHide = storeRoofHide,
-                activeCutRInner = activeCutRInner,
-                activeCutROuter = activeCutROuter
-            )
+        val debugSnap = if (includeLevel1Debug || sandboxMode) {
+            if (l1 != null) {
+                val horizCount = l1.graveBlocks.count { it.orientation == GraveOrientation.HORIZONTAL }
+                val vertCount = l1.graveBlocks.size - horizCount
+                val houndsTotal = floor.enemies.count { it.kind == EnemyKind.HOUND }
+                val diggersTotal = floor.enemies.count { it.kind == EnemyKind.GRAVEDIGGER }
+                val totalEnemies = floor.enemies.size
+                val area = l1.mapMetersW * l1.mapMetersH
+                val density = if (area > 0f) (totalEnemies / (area / 1000f)) else 0f
+                val houndPacks = if (houndsTotal > 0) ((houndsTotal + 1) / 2).coerceAtLeast(1) else 0
+                com.example.model.Level1DebugSnapshot(
+                    seed = l1.seed,
+                    gridWidth = l1.gridWidth,
+                    gridHeight = l1.gridHeight,
+                    mapMetersW = l1.mapMetersW,
+                    mapMetersH = l1.mapMetersH,
+                    mapAreaM2 = area,
+                    graveOrientationsSummary = "H:$horizCount / V:$vertCount",
+                    cryptCellX = l1.crypt.cellX,
+                    cryptCellY = l1.crypt.cellY,
+                    storehouseCellX = l1.storehouse.cellX,
+                    storehouseCellY = l1.storehouse.cellY,
+                    houndPacksCount = houndPacks,
+                    totalHounds = houndsTotal,
+                    gravediggersCount = diggersTotal,
+                    totalEnemies = totalEnemies,
+                    cratesCount = floor.props.size,
+                    chestsCount = floor.chests.size,
+                    graveBlocksCount = l1.graveBlocks.size,
+                    treesCount = l1.trees.size,
+                    enemyDensityPer1000m2 = density,
+                    levelTimerSec = hero.level1ElapsedSec,
+                    drawCalls = drawCalls,
+                    vramMiB = vramMiB,
+                    insideBuilding = insideBuilding,
+                    cryptRoofHide = cryptRoofHide,
+                    storeRoofHide = storeRoofHide,
+                    activeCutRInner = activeCutRInner,
+                    activeCutROuter = activeCutROuter,
+                    heroY = hero.y,
+                    heroVy = hero.vy,
+                    heroGrounded = hero.grounded,
+                    heroOnStairs = hero.onStairs,
+                    heroSlopeDeg = hero.groundSlopeDeg,
+                    isSandbox = sandboxMode
+                )
+            } else {
+                com.example.model.Level1DebugSnapshot(
+                    gridWidth = floor.width,
+                    gridHeight = floor.height,
+                    mapMetersW = floor.width * floor.cellSizeMeters,
+                    mapMetersH = floor.height * floor.cellSizeMeters,
+                    mapAreaM2 = (floor.width * floor.height).toFloat(),
+                    totalEnemies = floor.enemies.size,
+                    drawCalls = drawCalls,
+                    vramMiB = vramMiB,
+                    heroY = hero.y,
+                    heroVy = hero.vy,
+                    heroGrounded = hero.grounded,
+                    heroOnStairs = hero.onStairs,
+                    heroSlopeDeg = hero.groundSlopeDeg,
+                    isSandbox = sandboxMode
+                )
+            }
         } else null
 
         HudSnapshot(
             floor = floor.floorNumber,
-            biomeTitle = floor.biome.title,
+            biomeTitle = if (sandboxMode) "Полигон" else floor.biome.title,
             origin = origin,
             level = level,
             xp = xp,
@@ -5037,6 +5348,14 @@ class DungeonSimulation(
             torchSwapFrac = (hero.torchSwapTimer / LEVEL1_CONFIG.torchSwapDurationSec).coerceIn(0f, 1f),
             isLevel1PrototypeEnded = hero.level1PrototypeEnded,
             level1FadeAlpha = hero.level1FadeAlpha,
+            heroY = hero.y,
+            heroVy = hero.vy,
+            heroGrounded = hero.grounded,
+            heroOnStairs = hero.onStairs,
+            heroSlopeDeg = hero.groundSlopeDeg,
+            isSandbox = sandboxMode,
+            jumpEnabled = jumpEnabled,
+            dummyAttacksEnabled = dummyAttacksEnabled,
             level1Debug = debugSnap,
             perfMetrics = if (includePerfMetrics) perfMetrics else null,
             fps = fps

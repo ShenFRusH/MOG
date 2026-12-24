@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMartialArts
+import androidx.compose.material.icons.filled.Stairs
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -87,6 +88,7 @@ fun CampScreen(
     onOpenSettings: () -> Unit,
     onBackToMenu: () -> Unit,
     onOpenDevMenu: () -> Unit,
+    onStartSandbox: () -> Unit = {},
     availableUpdateVersion: String? = null,
     onOpenUpdate: () -> Unit = {}
 ) {
@@ -284,6 +286,15 @@ fun CampScreen(
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                IronSecondaryButton(
+                    text = stringResource(R.string.camp_sandbox_button),
+                    onClick = onStartSandbox,
+                    icon = Icons.Filled.Stairs,
+                    borderColor = BrassBright.copy(alpha = 0.85f),
+                    modifier = Modifier.fillMaxWidth(),
+                    tag = "camp_sandbox_button"
+                )
                 Spacer(Modifier.height(8.dp))
                 IronSecondaryButton(
                     text = stringResource(R.string.dev_menu_open_button),

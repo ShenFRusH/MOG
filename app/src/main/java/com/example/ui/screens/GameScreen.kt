@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMartialArts
 import androidx.compose.material.icons.filled.Stairs
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -151,7 +153,10 @@ fun GameScreen(
     qualityMode: QualityMode = QualityMode.MAX,
     soakTestLogger: SoakTestLogger = remember { SoakTestLogger() },
     soakActive: Boolean = false,
-    onToggleSoakTest: () -> Unit = {}
+    onToggleSoakTest: () -> Unit = {},
+    onJump: () -> Unit = {},
+    onResetSandbox: () -> Unit = {},
+    onExitSandbox: () -> Unit = {}
 ) {
     BackHandler(enabled = overlay is GameOverlay.None) {
         onOpenPause()
@@ -181,6 +186,7 @@ fun GameScreen(
             simulation = simulation,
             onHudSnapshot = onHudSnapshot,
             heroPreview = heroPreview,
+            greyboxMode = hud.isSandbox,
             debugLevel1Enabled = debugLevel1Enabled,
             level1DebugState = level1DebugState,
             qualityMode = qualityMode,
@@ -314,9 +320,13 @@ fun GameScreen(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.hud_floor_format, hud.floor, hud.biomeTitle),
+                                text = if (hud.isSandbox) {
+                                    stringResource(R.string.sandbox_hud_label)
+                                } else {
+                                    stringResource(R.string.hud_floor_format, hud.floor, hud.biomeTitle)
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = AshLinen,
+                                color = if (hud.isSandbox) BrassBright else AshLinen,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
@@ -417,6 +427,47 @@ fun GameScreen(
                                         tint = ParchmentInk,
                                         modifier = Modifier.size(22.dp)
                                     )
+                                }
+                            }
+                        }
+                        if (hud.isSandbox) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = ObsidianVoid.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, AntiqueBrass)
+                                ) {
+                                    IconButton(
+                                        onClick = onResetSandbox,
+                                        modifier = Modifier.testTag("sandbox_reset_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = stringResource(R.string.sandbox_reset_cd),
+                                            tint = BrassBright,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = ObsidianVoid.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, BrassDim)
+                                ) {
+                                    IconButton(
+                                        onClick = onExitSandbox,
+                                        modifier = Modifier.testTag("sandbox_exit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                                            contentDescription = stringResource(R.string.sandbox_exit_camp_cd),
+                                            tint = ParchmentInk,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -766,6 +817,24 @@ fun GameScreen(
                         enabled = hud.canAffordAttack,
                         tag = "hud_attack_button",
                         modifier = Modifier.align(Alignment.TopStart).offset(x = 108.dp, y = 114.dp)
+                    )
+                }
+
+                // Jump button positioned cleanly above the action cluster so it never overlaps the thumbstick
+                if (hud.jumpEnabled || hud.isSandbox) {
+                    CombatActionButton(
+                        icon = Icons.Filled.ArrowUpward,
+                        label = stringResource(R.string.hud_jump_label),
+                        contentDesc = stringResource(R.string.hud_jump_cd),
+                        sizeDp = 54.dp,
+                        onPress = onJump,
+                        accentColor = if (hud.heroGrounded) BrassBright else AshLinen,
+                        fillColor = CharcoalIron,
+                        enabled = hud.jumpEnabled,
+                        tag = "hud_jump_button",
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 6.dp, bottom = 198.dp)
                     )
                 }
             }

@@ -114,6 +114,7 @@ private fun IronVowApp(viewModel: GameViewModel) {
                     onOpenSettings = { viewModel.openSettingsFrom(ScreenRoute.CAMP) },
                     onBackToMenu = viewModel::openMenu,
                     onOpenDevMenu = viewModel::openDevMenu,
+                    onStartSandbox = viewModel::startSandbox,
                     availableUpdateVersion = availableUpdateVersion,
                     onOpenUpdate = viewModel::openUpdateDialog
                 )
@@ -189,7 +190,10 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 qualityMode = qualityMode,
                 soakTestLogger = viewModel.soakTestLogger,
                 soakActive = soakActive,
-                onToggleSoakTest = viewModel::toggleSoakTest
+                onToggleSoakTest = viewModel::toggleSoakTest,
+                onJump = viewModel::triggerJump,
+                onResetSandbox = viewModel::resetSandbox,
+                onExitSandbox = viewModel::exitSandboxToCamp
                 )
             }
         }
@@ -199,7 +203,7 @@ private fun IronVowApp(viewModel: GameViewModel) {
             DevTuningOverlay(
             visible = devMenuOpen,
             config = devTuning,
-            isSandbox = false,
+            isSandbox = viewModel.simulation.sandboxMode,
             onUpdate = viewModel::updateDevTuning,
             onResetCategory = viewModel::resetDevCategory,
             onResetAll = viewModel::resetAllDevTuning,

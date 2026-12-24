@@ -207,8 +207,8 @@ data class Level1Config(
         const val CUT_FADE_SEC = 0.20f
         const val CUT_HERO_MARGIN_M = 0.28f
         const val ROOF_FADE_SEC = 0.25f
-        const val ARM_COLLISION_MARGIN_M = 0.22f
-        const val ARM_MAX_ELBOW_BEND_DEG = 126f
+        const val ARM_COLLISION_MARGIN_M = 0.28f
+        const val ARM_MAX_ELBOW_BEND_DEG = 120f
 
         // Simulation, AI, A*, and HUD pacing constants (v1.2.10)
         const val SIM_HZ = 60
@@ -307,7 +307,18 @@ data class Level1RuntimeDebugState(
     val perfEcoRenderScale: Boolean = true,
     val perfEcoShadowSkip: Boolean = true,
     val perfEcoFogSingleLayer: Boolean = true,
-    val perfAdpf: Boolean = true
+    val perfAdpf: Boolean = true,
+
+    // Vertical Movement & Polygon Testing Arena (v1.2.15)
+    val jumpEnabled: Boolean = true,
+    val verticalGravity: Float = 22.0f,
+    val jumpVelocity: Float = 7.4f,
+    val maxStepUpHeightM: Float = 0.44f,
+    val maxWalkableSlopeDeg: Float = 34f,
+    val stairSnapDistM: Float = 0.35f,
+    val stepSmoothRate: Float = 16.0f,
+    val dummyAttacksEnabled: Boolean = true,
+    val showVerticalDebug: Boolean = true
 ) {
     fun effectiveGroundFogDensity(): Float = if (fogGroundEnabled) fogGroundDensity else 0f
 

@@ -586,15 +586,90 @@ class HeroAnimator {
             if (!pose.holdingFlask) pose.rightArmPitch -= 8f * k
         }
 
+        // 8b. Vertical Movement: Stairs, Jump Takeoff/Rise, Airborne Fall & Landing Squash
+        val upperBodyBusy = isAttacking || isSkillAnim || h.flaskAnimTimer > 0f || (h.isBlocking && hasShield)
+        if (h.grounded && h.onStairs && walkBlend > 0.05f && h.dashTimer <= 0f) {
+            val w = walkBlend
+            if (h.stairClimbDir > 0.05f) {
+                pose.rootY += 0.035f * w
+                pose.spinePitch += 9f * w
+                pose.headPitch -= 5f * w
+                pose.leftThighPitch -= 12f * w
+                pose.leftKneePitch += 24f * w
+                pose.rightThighPitch -= 12f * w
+                pose.rightKneePitch += 24f * w
+            } else if (h.stairClimbDir < -0.05f) {
+                pose.spinePitch -= 6f * w
+                pose.leftKneePitch += 18f * w
+                pose.rightKneePitch += 18f * w
+                pose.leftAnklePitch -= 8f * w
+                pose.rightAnklePitch -= 8f * w
+            }
+        }
+        if (!h.grounded) {
+            val airAlpha = (h.airTime / 0.09f).coerceIn(0.25f, 1f)
+            if (h.vy > 0.25f) {
+                val rise = (h.vy / 6.5f).coerceIn(0f, 1f) * airAlpha
+                pose.rootY += 0.03f * rise
+                pose.spinePitch = lerp(pose.spinePitch, -4f, rise)
+                pose.headPitch = lerp(pose.headPitch, 4f, rise)
+                pose.leftThighPitch = lerp(pose.leftThighPitch, -38f, rise)
+                pose.leftKneePitch = lerp(pose.leftKneePitch, 56f, rise)
+                pose.leftAnklePitch = lerp(pose.leftAnklePitch, 14f, rise)
+                pose.rightThighPitch = lerp(pose.rightThighPitch, 20f, rise)
+                pose.rightKneePitch = lerp(pose.rightKneePitch, 18f, rise)
+                pose.rightAnklePitch = lerp(pose.rightAnklePitch, 18f, rise)
+                if (!upperBodyBusy) {
+                    pose.leftArmPitch -= 22f * rise
+                    pose.leftElbowPitch -= 14f * rise
+                    pose.rightArmPitch -= 18f * rise
+                    pose.rightArmRoll += 10f * rise
+                }
+            } else {
+                val fall = ((-h.vy) / 7.5f).coerceIn(0.15f, 1f) * airAlpha
+                pose.spinePitch = lerp(pose.spinePitch, 10f, fall)
+                pose.headPitch = lerp(pose.headPitch, -10f, fall)
+                pose.leftThighPitch = lerp(pose.leftThighPitch, -22f, airAlpha)
+                pose.leftKneePitch = lerp(pose.leftKneePitch, 44f, airAlpha)
+                pose.leftAnklePitch = lerp(pose.leftAnklePitch, -10f, airAlpha)
+                pose.rightThighPitch = lerp(pose.rightThighPitch, -16f, airAlpha)
+                pose.rightKneePitch = lerp(pose.rightKneePitch, 36f, airAlpha)
+                pose.rightAnklePitch = lerp(pose.rightAnklePitch, -8f, airAlpha)
+                if (!upperBodyBusy) {
+                    pose.leftArmPitch -= 14f * airAlpha
+                    pose.leftArmRoll -= 14f * airAlpha
+                    pose.rightArmPitch -= 12f * airAlpha
+                    pose.rightArmRoll += 14f * airAlpha
+                }
+            }
+        } else if (h.landingTimer > 0f && h.landingImpact > 0.01f) {
+            val k = (h.landingTimer / 0.22f).coerceIn(0f, 1f)
+            val squash = sin(k * PI.toFloat()) * h.landingImpact.coerceIn(0f, 1f)
+            pose.rootY -= 0.16f * squash
+            pose.spinePitch += 14f * squash
+            pose.headPitch -= 8f * squash
+            pose.leftThighPitch -= 20f * squash
+            pose.leftKneePitch += 36f * squash
+            pose.leftAnklePitch -= 16f * squash
+            pose.rightThighPitch -= 20f * squash
+            pose.rightKneePitch += 36f * squash
+            pose.rightAnklePitch -= 16f * squash
+            if (!upperBodyBusy) {
+                pose.leftArmPitch += 12f * squash
+                pose.rightArmPitch += 10f * squash
+            }
+        }
+
         // 9. Secondary Cloak Physics (substepped spring + frame-rate-independent exponential damping)
         val forwardDashFactor = if (h.dashTimer > 0f) {
             val forwardDot = sin(renderYaw) * h.dashDirX + cos(renderYaw) * h.dashDirZ
             if (forwardDot >= -0.2f) 58f else -24f
         } else 0f
         val spinFlare = if (abs(pose.extraSpinYaw) > 10f) 46f else 0f
+        val airCloakLift = if (!h.grounded) (-h.vy * 4.5f).coerceIn(-16f, 38f) else 0f
         val strideSway = sin(renderWalkCycle) * walkBlend
         val strideBounce = abs(cos(renderWalkCycle)) * walkBlend
-        val targetCloakUpper = (10f + walkBlend * 24f + forwardDashFactor + spinFlare +
+        val targetCloakUpper = (10f + walkBlend * 24f + forwardDashFactor + spinFlare + airCloakLift +
             strideBounce * 3.5f + sin(t * 2.4f) * (1.8f + walkBlend * 1.2f)).coerceIn(-22f, 74f)
         val subSteps = if (dt > 0.025f) 3 else if (dt > 0.012f) 2 else 1
         val subDt = dt / subSteps

@@ -500,6 +500,23 @@ fun Level1DebugPanel(
                                 color = BrassBright,
                                 fontWeight = FontWeight.Bold
                             )
+                            snapshot.level1Debug?.let { l1Dbg ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.debug_cut_readout,
+                                        l1Dbg.activeCutRInner,
+                                        l1Dbg.activeCutROuter,
+                                        stringResource(
+                                            if (l1Dbg.insideBuilding) R.string.debug_cut_state_inside
+                                            else R.string.debug_cut_state_outside
+                                        ),
+                                        l1Dbg.cryptRoofHide,
+                                        l1Dbg.storeRoofHide
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (l1Dbg.insideBuilding) PositiveGreen else AshLinen
+                                )
+                            }
                             DebugToggleRow(
                                 label = stringResource(R.string.debug_cut_enabled_toggle),
                                 checked = debugState.cutEnabled,
@@ -525,25 +542,32 @@ fun Level1DebugPanel(
                                 onCheckedChange = { onUpdateDebugState(debugState.copy(showCutDebug = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cyl_radius, debugState.cutCylinderRadiusM),
-                                value = debugState.cutCylinderRadiusM,
-                                valueRange = 0.60f..3.00f,
-                                tag = "debug_slider_cut_cyl_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(cutCylinderRadiusM = it)) }
+                                label = stringResource(R.string.debug_cut_cone_hero_radius, debugState.cutConeHeroRadiusM),
+                                value = debugState.cutConeHeroRadiusM,
+                                valueRange = 0.20f..2.50f,
+                                tag = "debug_slider_cut_cone_hero_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(cutConeHeroRadiusM = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cyl_inside_radius, debugState.cutCylinderInsideRadiusM),
-                                value = debugState.cutCylinderInsideRadiusM,
-                                valueRange = 0.80f..3.50f,
-                                tag = "debug_slider_cut_cyl_inside_radius",
-                                onChange = { onUpdateDebugState(debugState.copy(cutCylinderInsideRadiusM = it)) }
+                                label = stringResource(R.string.debug_cut_cone_screen_radius, debugState.cutConeScreenRadiusM),
+                                value = debugState.cutConeScreenRadiusM,
+                                valueRange = 0.50f..12.00f,
+                                tag = "debug_slider_cut_cone_screen_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(cutConeScreenRadiusM = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_cyl_rim, debugState.cutCylinderRimM),
-                                value = debugState.cutCylinderRimM,
+                                label = stringResource(R.string.debug_cut_cone_inside_scale, debugState.cutConeInsideScale),
+                                value = debugState.cutConeInsideScale,
+                                valueRange = 1.00f..2.00f,
+                                tag = "debug_slider_cut_cone_inside_scale",
+                                onChange = { onUpdateDebugState(debugState.copy(cutConeInsideScale = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_cone_rim, debugState.cutConeRimM),
+                                value = debugState.cutConeRimM,
                                 valueRange = 0.00f..0.30f,
-                                tag = "debug_slider_cut_cyl_rim",
-                                onChange = { onUpdateDebugState(debugState.copy(cutCylinderRimM = it)) }
+                                tag = "debug_slider_cut_cone_rim",
+                                onChange = { onUpdateDebugState(debugState.copy(cutConeRimM = it)) }
                             )
                             DebugSliderRow(
                                 label = stringResource(R.string.debug_cut_behind_guard, debugState.cutBehindGuardM),

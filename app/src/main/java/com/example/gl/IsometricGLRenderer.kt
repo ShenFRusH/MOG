@@ -582,8 +582,9 @@ class IsometricGLRenderer(
                     heroZ = renderHeroZ,
                     dt = dt,
                     cutEnabled = dbg.cutEnabled,
-                    cutCylinderRadiusM = dbg.cutCylinderRadiusM,
-                    cutCylinderInsideRadiusM = dbg.cutCylinderInsideRadiusM,
+                    cutConeHeroRadiusM = dbg.cutConeHeroRadiusM,
+                    cutConeScreenRadiusM = dbg.cutConeScreenRadiusM,
+                    cutConeInsideScale = dbg.cutConeInsideScale,
                     cutFadeSec = dbg.cutFadeSec,
                     roofFadeSec = dbg.roofFadeSec,
                     heroMarginM = dbg.cutHeroMarginM
@@ -968,12 +969,13 @@ class IsometricGLRenderer(
             val litOpaqueStartTri = lit.triangleCount
 
             if (l1 != null && cm != null) {
-                lit.setCutCylinder(
-                    radiusM = cutawayController.activeCylinderRadiusM,
-                    rimM = dbg.cutCylinderRimM,
+                lit.setCutCone(
+                    heroRadiusM = cutawayController.activeConeHeroRadiusM,
+                    screenRadiusM = cutawayController.activeConeScreenRadiusM,
+                    rimM = dbg.cutConeRimM,
                     behindGuardM = dbg.cutBehindGuardM,
                     targetX = renderHeroX,
-                    targetY = cutawayController.heroFloorY + CutawayController.HERO_TARGET_OFFSET_Y,
+                    targetY = cutawayController.heroFloorY + CutawayController.HERO_FEET_OFFSET_Y,
                     targetZ = renderHeroZ,
                     debugZone = dbg.showCutDebug
                 )
@@ -1892,8 +1894,8 @@ class IsometricGLRenderer(
                         insideBuilding = cutawayController.insideBuilding,
                         cryptRoofHide = cutawayController.cryptRoofHide,
                         storeRoofHide = cutawayController.storeRoofHide,
-                        activeCutRInner = if (dbg.cutEnabled) cutawayController.activeCylinderRadiusM else 0f,
-                        activeCutROuter = dbg.cutBehindGuardM,
+                        activeCutRInner = if (dbg.cutEnabled) cutawayController.activeConeHeroRadiusM else 0f,
+                        activeCutROuter = if (dbg.cutEnabled) cutawayController.activeConeScreenRadiusM else 0f,
                         perfMetrics = perfSnap,
                         projectOutXY = projOutXY,
                         projectInto = ::projectWorldToNormScreenInto
@@ -1908,8 +1910,8 @@ class IsometricGLRenderer(
                         insideBuilding = cutawayController.insideBuilding,
                         cryptRoofHide = cutawayController.cryptRoofHide,
                         storeRoofHide = cutawayController.storeRoofHide,
-                        activeCutRInner = if (dbg.cutEnabled) cutawayController.activeCylinderRadiusM else 0f,
-                        activeCutROuter = dbg.cutBehindGuardM,
+                        activeCutRInner = if (dbg.cutEnabled) cutawayController.activeConeHeroRadiusM else 0f,
+                        activeCutROuter = if (dbg.cutEnabled) cutawayController.activeConeScreenRadiusM else 0f,
                         perfMetrics = perfSnap,
                         projectOutXY = projOutXY,
                         projectInto = ::projectWorldToNormScreenInto

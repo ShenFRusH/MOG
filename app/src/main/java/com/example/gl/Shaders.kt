@@ -63,6 +63,7 @@ class LitProgram {
     val uCutBlend: Int
     val uCutTargetPos: Int
     val uCutParams: Int
+    val uCutDebugZone: Int
     val uCutBoxCount: Int
     val uCutBoxRect0: Int
     val uCutBoxRect1: Int
@@ -158,6 +159,7 @@ class LitProgram {
         uCutBlend = GLES20.glGetUniformLocation(programId, "uCutBlend")
         uCutTargetPos = GLES20.glGetUniformLocation(programId, "uCutTargetPos")
         uCutParams = GLES20.glGetUniformLocation(programId, "uCutParams")
+        uCutDebugZone = GLES20.glGetUniformLocation(programId, "uCutDebugZone")
         uCutBoxCount = GLES20.glGetUniformLocation(programId, "uCutBoxCount")
         uCutBoxRect0 = GLES20.glGetUniformLocation(programId, "uCutBoxRect0")
         uCutBoxRect1 = GLES20.glGetUniformLocation(programId, "uCutBoxRect1")
@@ -218,12 +220,14 @@ class LitProgram {
         GLES20.glUniform1f(uCutMode, 0f)
         GLES20.glUniform1f(uCutBlend, 0f)
         GLES20.glUniform1i(uCutBoxCount, 0)
-        GLES20.glUniform4f(uCutParams, 0f, 0.12f, 0.18f, 0f)
+        GLES20.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
+        GLES20.glUniform1f(uCutDebugZone, 0f)
         GLES20.glUniform1f(uWallMaskEnabled, 0f)
     }
 
-    fun setCutCylinder(
-        radiusM: Float,
+    fun setCutCone(
+        heroRadiusM: Float,
+        screenRadiusM: Float,
         rimM: Float,
         behindGuardM: Float,
         targetX: Float,
@@ -234,14 +238,15 @@ class LitProgram {
         GLES20.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
         GLES20.glUniform4f(
             uCutParams,
-            radiusM.coerceAtLeast(0f),
+            heroRadiusM.coerceAtLeast(0f),
+            screenRadiusM.coerceAtLeast(0f),
             rimM.coerceAtLeast(0f),
-            behindGuardM.coerceAtLeast(0f),
-            if (debugZone) 1f else 0f
+            behindGuardM.coerceAtLeast(0f)
         )
+        GLES20.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
     }
 
-    /** mode: 0 = off, 1 = solid cylinder cutaway (with back-face void seal), 2 = clip-only cylinder (thin iron fences). */
+    /** mode: 0 = off, 1 = solid cone cutaway (with back-face void seal), 2 = clip-only cone (thin iron fences). */
     fun setCutMode(mode: Int, blend: Float = 1f) {
         if (lastCutMode != mode) {
             GLES20.glUniform1f(uCutMode, mode.toFloat())
@@ -502,6 +507,7 @@ uniform float uOpacity;
 uniform float uCutMode;
 uniform vec3 uCutTargetPos;
 uniform vec4 uCutParams;
+uniform float uCutDebugZone;
 uniform sampler2D uWallMaskTex;
 uniform vec4 uWallMaskBounds;
 uniform float uWallMaskMaxDist;
@@ -651,33 +657,37 @@ vec3 acesFilm(vec3 x) {
 void main() {
     float cutRimFactor = 0.0;
     bool cutBackCore = false;
-    if (uCutMode > 0.5 && vCutBlend > 0.002 && uCutParams.x > 0.01) {
+    if (uCutMode > 0.5 && vCutBlend > 0.002 && (uCutParams.x > 0.01 || uCutParams.y > 0.01)) {
         vec3 ray = uCutTargetPos - uCameraPos;
         float segLen = max(length(ray), 0.001);
         vec3 rayDir = ray / segLen;
         vec3 rel = vWorldPos - uCameraPos;
         float proj = dot(rel, rayDir);
-        float maxProj = segLen - uCutParams.z;
+        float maxProj = segLen - uCutParams.w;
         if (proj >= 0.25 && proj <= maxProj) {
             vec3 perp = rel - rayDir * proj;
-            float dCyl = length(perp);
+            float dCone = length(perp);
+            float tAlong = clamp(proj / segLen, 0.0, 1.0);
             float sBlend = vCutBlend * vCutBlend * (3.0 - 2.0 * vCutBlend);
-            float activeR = uCutParams.x * sBlend;
-            if (dCyl < activeR) {
+            float coneRadius = mix(uCutParams.y, uCutParams.x, tAlong);
+            float activeR = coneRadius * sBlend;
+            if (dCone < activeR) {
                 discard;
             }
             if (uCutMode < 1.5 && !gl_FrontFacing) {
-                if (dCyl < activeR + 1.10) {
+                if (dCone < activeR + 1.10) {
                     cutBackCore = true;
                 } else {
                     discard;
                 }
-            } else if (uCutMode < 1.5 && uCutParams.y > 0.002 && dCyl < activeR + uCutParams.y) {
-                cutRimFactor = 1.0 - smoothstep(activeR, activeR + uCutParams.y, dCyl);
+            } else if (uCutMode < 1.5 && uCutParams.z > 0.002 && dCone < activeR + uCutParams.z) {
+                cutRimFactor = 1.0 - smoothstep(activeR, activeR + uCutParams.z, dCone);
             }
         } else if (uCutMode < 1.5 && !gl_FrontFacing) {
             discard;
         }
+    } else if (uCutMode > 0.5 && uCutMode < 1.5 && !gl_FrontFacing) {
+        discard;
     }
     vec4 texel = texture2D(uTex, vUv);
     if (uAlphaCutoff > 0.001 && texel.a < uAlphaCutoff) discard;
@@ -688,7 +698,7 @@ void main() {
         float coreFog = clamp((coreDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
         coreFog = coreFog * coreFog * (3.0 - 2.0 * coreFog);
         coreCol = mix(coreCol, uFogColor, coreFog);
-        if (uCutParams.w > 0.5) {
+        if (uCutDebugZone > 0.5) {
             coreCol = mix(coreCol, vec3(0.98, 0.24, 0.14), 0.65);
         }
         gl_FragColor = vec4(coreCol, uOpacity);
@@ -842,7 +852,7 @@ void main() {
     float fogFactor = clamp((heroDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
     fogFactor = fogFactor * fogFactor * (3.0 - 2.0 * fogFactor);
     if (cutRimFactor > 0.002) {
-        vec3 rimCol = mix(vec3(0.055, 0.060, 0.072), vec3(0.98, 0.24, 0.14), step(0.5, uCutParams.w));
+        vec3 rimCol = mix(vec3(0.055, 0.060, 0.072), vec3(0.98, 0.24, 0.14), step(0.5, uCutDebugZone));
         color = mix(color, rimCol, cutRimFactor * 0.85);
     }
     color = mix(color, uFogColor, fogFactor);

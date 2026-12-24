@@ -84,7 +84,11 @@ jobs:
 
       - name: Resolve release version
         id: ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           read_prop() {
             (grep -E "^${1}=" gradle.properties || true) | tail -n 1 | cut -d'=' -f2- | tr -d '\r'
           }
@@ -93,14 +97,16 @@ jobs:
           STAGE="$(read_prop app.versionStage)"
           test -n "$MAJOR" && test -n "$MINOR"
 
-          git fetch --tags --force
+          git fetch --tags --force || true
           HEAD_TAG="$(git tag --points-at HEAD "v${MAJOR}.${MINOR}.*" \
             | sed -nE "s/^(v${MAJOR}\.${MINOR}\.[0-9]+)$/\1/p" \
             | sort -V | tail -n 1)"
           if [ -n "$HEAD_TAG" ]; then
             PATCH="${HEAD_TAG##*.}"
           else
-            MAX_PATCH="$(git tag -l "v${MAJOR}.${MINOR}.*" \
+            GIT_TAGS="$(git tag -l "v${MAJOR}.${MINOR}.*" || true)"
+            REL_TAGS="$(gh release list --repo "$GH_REPO" --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+            MAX_PATCH="$(printf '%s\n%s\n' "$GIT_TAGS" "$REL_TAGS" \
               | sed -nE "s/^v${MAJOR}\.${MINOR}\.([0-9]+)$/\1/p" \
               | sort -n | tail -n 1)"
             if [ -z "$MAX_PATCH" ]; then
@@ -180,24 +186,28 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 
-      - name: Publish versioned prerelease APK to Releases
+      - name: Publish APK to GitHub Releases
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.ver.outputs.version }}
           TAG: ${{ steps.ver.outputs.tag }}
           STAGE: ${{ steps.ver.outputs.stage }}
           SIGN_SHA256: ${{ steps.sign.outputs.sha256 }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          APK_OUT="${RUNNER_TEMP}/IronVow-${TAG}.apk"
-          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
-          else
-            exit 1
-          fi
+          set -euo pipefail
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_NAME="IronVow-${TAG}.apk"
+          APK_OUT="${RUNNER_TEMP}/${APK_NAME}"
+          test -s "$APK_SRC"
+          cp -f "$APK_SRC" "$APK_OUT"
+
           case "$STAGE" in
             mechanics) STAGE_LABEL="механики и физика" ;;
             graphics) STAGE_LABEL="графика и рендер" ;;
+            cemetery) STAGE_LABEL="кладбище" ;;
             *) STAGE_LABEL="$STAGE" ;;
           esac
           if [ -n "$STAGE_LABEL" ]; then
@@ -206,13 +216,45 @@ jobs:
             TITLE="Сборка ${VERSION}"
           fi
           NOTES="Автосборка #${GITHUB_RUN_NUMBER} из ветки ${GITHUB_REF_NAME}, коммит ${GITHUB_SHA::7}. Подпись SHA-256: ${SIGN_SHA256}."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_OUT" --clobber || true
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease || true
-          else
-            gh release create "$TAG" "$APK_OUT" \
-              --target "$GITHUB_SHA" \
+
+          LATEST_FLAG="--latest=false"
+          if [ -z "$DEFAULT_BRANCH" ] || [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            LATEST_FLAG="--latest"
+          fi
+
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Updating existing release ${TAG} in ${GH_REPO}..."
+            gh release upload "$TAG" "$APK_OUT" --repo "$GH_REPO" --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" \
               --title "$TITLE" \
               --notes "$NOTES" \
-              --prerelease || echo "::warning::Could not publish GitHub release (continuing successfully)."
+              --draft=false \
+              --prerelease=false \
+              "$LATEST_FLAG"
+          else
+            echo "Creating release ${TAG} in ${GH_REPO}..."
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+              gh release create "$TAG" "$APK_OUT" --repo "$GH_REPO" \
+                --title "$TITLE" \
+                --notes "$NOTES" \
+                --prerelease=false \
+                "$LATEST_FLAG"
+            else
+              gh release create "$TAG" "$APK_OUT" --repo "$GH_REPO" \
+                --target "$GITHUB_SHA" \
+                --title "$TITLE" \
+                --notes "$NOTES" \
+                --prerelease=false \
+                "$LATEST_FLAG"
+            fi
           fi
+
+          UPLOADED_ASSETS="$(gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name')"
+          echo "Published assets on ${TAG}: ${UPLOADED_ASSETS}"
+          printf '%s\n' "$UPLOADED_ASSETS" | grep -Fxq "$APK_NAME"
+
+          RELEASE_URL="https://github.com/${GH_REPO}/releases/tag/${TAG}"
+          {
+            echo "- Релиз: [${TAG}](${RELEASE_URL})"
+            echo "- Файл в релизе: \`${APK_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

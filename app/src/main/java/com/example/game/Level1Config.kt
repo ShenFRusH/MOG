@@ -149,11 +149,12 @@ data class Level1Config(
     val fogStartDim: Float = 5.0f,
     val fogEndDim: Float = 38.9f,
 
-    // Line-of-sight cylinder cutaway, roof fade, Room Fog of War & wall torch occlusion (v1.2.13)
+    // Line-of-sight truncated cone cutaway (narrows at hero feet), roof fade, Room Fog of War & wall torch occlusion (v1.2.13)
     val cutEnabled: Boolean = true,
-    val cutCylinderRadiusM: Float = CUT_CYLINDER_RADIUS_M,
-    val cutCylinderInsideRadiusM: Float = CUT_CYLINDER_INSIDE_RADIUS_M,
-    val cutCylinderRimM: Float = CUT_CYLINDER_RIM_M,
+    val cutConeHeroRadiusM: Float = CUT_CONE_HERO_RADIUS_M,
+    val cutConeScreenRadiusM: Float = CUT_CONE_SCREEN_RADIUS_M,
+    val cutConeInsideScale: Float = CUT_CONE_INSIDE_SCALE,
+    val cutConeRimM: Float = CUT_CONE_RIM_M,
     val cutBehindGuardM: Float = CUT_BEHIND_GUARD_M,
     val cutFadeSec: Float = CUT_FADE_SEC,
     val cutHeroMarginM: Float = CUT_HERO_MARGIN_M,
@@ -193,9 +194,10 @@ data class Level1Config(
         const val SECTOR_GAP_CELLS = 2
         const val PERIMETER_MARGIN_CELLS = 2
         const val SPAWN_DAMPER_ZONE_CELLS = 8
-        const val CUT_CYLINDER_RADIUS_M = 1.45f
-        const val CUT_CYLINDER_INSIDE_RADIUS_M = 2.20f
-        const val CUT_CYLINDER_RIM_M = 0.12f
+        const val CUT_CONE_HERO_RADIUS_M = 0.65f
+        const val CUT_CONE_SCREEN_RADIUS_M = 5.50f
+        const val CUT_CONE_INSIDE_SCALE = 1.35f
+        const val CUT_CONE_RIM_M = 0.12f
         const val CUT_BEHIND_GUARD_M = 0.18f
         const val CUT_FADE_SEC = 0.20f
         const val CUT_HERO_MARGIN_M = 0.28f
@@ -252,11 +254,12 @@ data class Level1RuntimeDebugState(
     val showAutoAimRadius: Boolean = false,
     val showCutDebug: Boolean = false,
 
-    // Single Camera-Ray Cylinder Cutaway, Roof Fade, Interior Fog of War & Wall-Blocked Torch Light (v1.2.13)
+    // Single Camera-Ray Truncated Cone Cutaway, Roof Fade, Interior Fog of War & Wall-Blocked Torch Light (v1.2.13)
     val cutEnabled: Boolean = LEVEL1_CONFIG.cutEnabled,
-    val cutCylinderRadiusM: Float = LEVEL1_CONFIG.cutCylinderRadiusM,
-    val cutCylinderInsideRadiusM: Float = LEVEL1_CONFIG.cutCylinderInsideRadiusM,
-    val cutCylinderRimM: Float = LEVEL1_CONFIG.cutCylinderRimM,
+    val cutConeHeroRadiusM: Float = LEVEL1_CONFIG.cutConeHeroRadiusM,
+    val cutConeScreenRadiusM: Float = LEVEL1_CONFIG.cutConeScreenRadiusM,
+    val cutConeInsideScale: Float = LEVEL1_CONFIG.cutConeInsideScale,
+    val cutConeRimM: Float = LEVEL1_CONFIG.cutConeRimM,
     val cutBehindGuardM: Float = LEVEL1_CONFIG.cutBehindGuardM,
     val cutFadeSec: Float = LEVEL1_CONFIG.cutFadeSec,
     val cutHeroMarginM: Float = LEVEL1_CONFIG.cutHeroMarginM,
@@ -325,9 +328,10 @@ data class Level1RuntimeDebugState(
         appendLine("fogCutNoiseBreakup = ${"%.2f".format(fogCutNoiseBreakup)}f,")
         appendLine("fogCutMinVisibility = ${"%.2f".format(fogCutMinVisibility)}f,")
         appendLine("cutEnabled = $cutEnabled,")
-        appendLine("cutCylinderRadiusM = ${"%.2f".format(cutCylinderRadiusM)}f,")
-        appendLine("cutCylinderInsideRadiusM = ${"%.2f".format(cutCylinderInsideRadiusM)}f,")
-        appendLine("cutCylinderRimM = ${"%.2f".format(cutCylinderRimM)}f,")
+        appendLine("cutConeHeroRadiusM = ${"%.2f".format(cutConeHeroRadiusM)}f,")
+        appendLine("cutConeScreenRadiusM = ${"%.2f".format(cutConeScreenRadiusM)}f,")
+        appendLine("cutConeInsideScale = ${"%.2f".format(cutConeInsideScale)}f,")
+        appendLine("cutConeRimM = ${"%.2f".format(cutConeRimM)}f,")
         appendLine("cutBehindGuardM = ${"%.2f".format(cutBehindGuardM)}f,")
         appendLine("cutFadeSec = ${"%.2f".format(cutFadeSec)}f,")
         appendLine("cutHeroMarginM = ${"%.2f".format(cutHeroMarginM)}f,")

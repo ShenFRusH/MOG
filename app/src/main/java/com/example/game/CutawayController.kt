@@ -6,12 +6,12 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Allocation-free controller for the single, refined camera-ray cylinder cutaway,
- * smooth building roof fading, per-wall/per-obstacle camera-ray occlusion,
- * and unentered-room Fog of War on Location 1 («Кладбище»).
+ * Allocation-free controller for the single camera-ray truncated cone cutaway
+ * (narrowing at the hero's feet and widening toward the screen), smooth building roof fading,
+ * per-wall/per-obstacle camera-ray occlusion, and unentered-room Fog of War on Location 1 («Кладбище»).
  *
  * Design guarantees:
- * 1. Single cylinder cutaway around the camera-to-hero view ray (zero overlapping horizontal slice).
+ * 1. Single truncated cone cutaway around the camera-to-hero-feet ray (zero overlapping horizontal slice).
  * 2. Strict camera-ray vs AABB occlusion: walls in front of hero (on the far side from camera)
  *    are NEVER cut when approaching them.
  * 3. Rooms not entered by the hero keep opaque interior Fog of War even if roof/front walls open.
@@ -28,7 +28,9 @@ class CutawayController {
     val insideBuilding: Boolean
         get() = insideCrypt || insideStorehouse
 
-    var activeCylinderRadiusM: Float = Level1Config.CUT_CYLINDER_RADIUS_M
+    var activeConeHeroRadiusM: Float = Level1Config.CUT_CONE_HERO_RADIUS_M
+        private set
+    var activeConeScreenRadiusM: Float = Level1Config.CUT_CONE_SCREEN_RADIUS_M
         private set
 
     // Roof fade (0 = opaque roof, 1 = completely hidden)
@@ -86,7 +88,8 @@ class CutawayController {
     fun reset() {
         insideCrypt = false
         insideStorehouse = false
-        activeCylinderRadiusM = Level1Config.CUT_CYLINDER_RADIUS_M
+        activeConeHeroRadiusM = Level1Config.CUT_CONE_HERO_RADIUS_M
+        activeConeScreenRadiusM = Level1Config.CUT_CONE_SCREEN_RADIUS_M
         cryptRoofHide = 0f
         storeRoofHide = 0f
         cryptInteriorFogAlpha = 1f
@@ -117,8 +120,9 @@ class CutawayController {
         heroZ: Float,
         dt: Float,
         cutEnabled: Boolean = true,
-        cutCylinderRadiusM: Float = Level1Config.CUT_CYLINDER_RADIUS_M,
-        cutCylinderInsideRadiusM: Float = Level1Config.CUT_CYLINDER_INSIDE_RADIUS_M,
+        cutConeHeroRadiusM: Float = Level1Config.CUT_CONE_HERO_RADIUS_M,
+        cutConeScreenRadiusM: Float = Level1Config.CUT_CONE_SCREEN_RADIUS_M,
+        cutConeInsideScale: Float = Level1Config.CUT_CONE_INSIDE_SCALE,
         cutFadeSec: Float = Level1Config.CUT_FADE_SEC,
         roofFadeSec: Float = Level1Config.ROOF_FADE_SEC,
         heroMarginM: Float = Level1Config.CUT_HERO_MARGIN_M
@@ -151,12 +155,11 @@ class CutawayController {
             s.doorX, sDoorHalf, s.doorFacingDirY, doorBroken = !storeDoorAlive
         )
 
-        val targetCylRad = if (insideBuilding) {
-            max(cutCylinderRadiusM, cutCylinderInsideRadiusM)
-        } else {
-            cutCylinderRadiusM
-        }
-        activeCylinderRadiusM = stepValueToward(activeCylinderRadiusM, targetCylRad, stepDt, roofFadeSec)
+        val insideMult = if (insideBuilding) cutConeInsideScale.coerceAtLeast(1f) else 1f
+        val targetHeroRad = cutConeHeroRadiusM * insideMult
+        val targetScreenRad = cutConeScreenRadiusM * insideMult
+        activeConeHeroRadiusM = stepValueToward(activeConeHeroRadiusM, targetHeroRad, stepDt, roofFadeSec)
+        activeConeScreenRadiusM = stepValueToward(activeConeScreenRadiusM, targetScreenRad, stepDt, roofFadeSec)
 
         cryptInteriorFogAlpha = stepToward(cryptInteriorFogAlpha, if (insideCrypt) 0f else 1f, stepDt, roofFadeSec)
         storeInteriorFogAlpha = stepToward(storeInteriorFogAlpha, if (insideStorehouse) 0f else 1f, stepDt, roofFadeSec)
@@ -378,7 +381,7 @@ class CutawayController {
 
     companion object {
         const val HERO_MODEL_HEIGHT = 1.73f
-        const val HERO_TARGET_OFFSET_Y = 0.88f
+        const val HERO_FEET_OFFSET_Y = 0.14f
         const val MAX_ACTIVE_OCCLUDERS = 4
         const val MAX_TRACKED_OBSTACLES = 16
         const val OBSTACLE_OCCLUSION_SCAN_RADIUS_M = 8.5f
@@ -412,19 +415,21 @@ class CutawayController {
         }
 
         /**
-         * Pure-Kotlin mirror of fragment cylinder cut eligibility & distance calculation.
-         * Returns `true` ONLY when point `(px, py, pz)` lies inside the open cylinder tunnel strictly
-         * between `camEye` and `target - behindGuardM` (guaranteeing far-side walls in front of hero never cut).
+         * Pure-Kotlin mirror of fragment truncated cone cut eligibility & distance calculation.
+         * The cone has radius [screenRadiusM] near `cam` (`t = 0`) and narrows to [heroRadiusM] at
+         * `target` (`t = 1`, hero feet). Returns `true` ONLY when point `(px, py, pz)` lies inside
+         * the truncated cone strictly between `cam` and `target - behindGuardM`.
          */
-        fun isPointInsideCylinderCut(
+        fun isPointInsideConeCut(
             px: Float, py: Float, pz: Float,
             camX: Float, camY: Float, camZ: Float,
             tgtX: Float, tgtY: Float, tgtZ: Float,
-            radiusM: Float,
+            heroRadiusM: Float,
+            screenRadiusM: Float,
             blend: Float,
             behindGuardM: Float
         ): Boolean {
-            if (blend <= 0.002f || radiusM <= 0.01f) return false
+            if (blend <= 0.002f || (heroRadiusM <= 0.01f && screenRadiusM <= 0.01f)) return false
             val rx = tgtX - camX
             val ry = tgtY - camY
             val rz = tgtZ - camZ
@@ -438,7 +443,9 @@ class CutawayController {
             val perpY = vy - dy * proj
             val perpZ = vz - dz * proj
             val dist = sqrt(perpX * perpX + perpY * perpY + perpZ * perpZ)
-            val activeR = radiusM * smoothstep(0f, 1f, blend.coerceIn(0f, 1f))
+            val tAlong = (proj / segLen).coerceIn(0f, 1f)
+            val coneR = screenRadiusM + (heroRadiusM - screenRadiusM) * tAlong
+            val activeR = coneR * smoothstep(0f, 1f, blend.coerceIn(0f, 1f))
             return dist < activeR
         }
 

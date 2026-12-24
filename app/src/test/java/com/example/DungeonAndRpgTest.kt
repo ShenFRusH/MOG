@@ -2241,23 +2241,33 @@ class DungeonAndRpgTest {
         assertEquals(1.0f, controller.cryptWallEastCut, 0.001f)
         assertEquals(0.0f, controller.cryptWallNorthCut, 0.001f)
         assertEquals(0.0f, controller.cryptWallWestCut, 0.001f)
-        assertEquals(2.20f, controller.activeCylinderRadiusM, 0.001f)
+        assertEquals(0.65f * 1.35f, controller.activeConeHeroRadiusM, 0.001f)
+        assertEquals(5.50f * 1.35f, controller.activeConeScreenRadiusM, 0.001f)
 
-        // 5. Cylinder fragment math strictly carves between camera and hero - behindGuardM, NEVER behind hero
+        // 5. Truncated cone fragment math narrows at hero feet, widens toward screen, and NEVER cuts behind hero
         assertTrue(
-            com.example.game.CutawayController.isPointInsideCylinderCut(
-                px = cryptHeroX + 2.0f, py = c.floorZ + 2.0f, pz = cryptHeroZ + 2.0f,
-                camX = cryptHeroX + 10.5f, camY = c.floorZ + 12.6f, camZ = cryptHeroZ + 10.5f,
-                tgtX = cryptHeroX, tgtY = c.floorZ + 0.88f, tgtZ = cryptHeroZ,
-                radiusM = 1.45f, blend = 1.0f, behindGuardM = 0.18f
+            com.example.game.CutawayController.isPointInsideConeCut(
+                px = cryptHeroX + 4.0f, py = c.floorZ + 4.5f, pz = cryptHeroZ + 4.0f,
+                camX = cryptHeroX + 7.4f, camY = c.floorZ + 9.4f, camZ = cryptHeroZ + 7.4f,
+                tgtX = cryptHeroX, tgtY = c.floorZ + 0.14f, tgtZ = cryptHeroZ,
+                heroRadiusM = 0.65f, screenRadiusM = 5.50f, blend = 1.0f, behindGuardM = 0.18f
+            )
+        )
+        // Point 1.0m off-axis right at hero feet is outside narrow heroRadiusM (0.65m), while wider screen end accepts it
+        assertTrue(
+            !com.example.game.CutawayController.isPointInsideConeCut(
+                px = cryptHeroX + 1.0f, py = c.floorZ + 0.14f, pz = cryptHeroZ - 0.3f,
+                camX = cryptHeroX + 7.4f, camY = c.floorZ + 9.4f, camZ = cryptHeroZ + 7.4f,
+                tgtX = cryptHeroX, tgtY = c.floorZ + 0.14f, tgtZ = cryptHeroZ,
+                heroRadiusM = 0.65f, screenRadiusM = 5.50f, blend = 1.0f, behindGuardM = 0.18f
             )
         )
         assertTrue(
-            !com.example.game.CutawayController.isPointInsideCylinderCut(
+            !com.example.game.CutawayController.isPointInsideConeCut(
                 px = cryptHeroX - 0.5f, py = c.floorZ + 0.4f, pz = cryptHeroZ - 0.5f,
-                camX = cryptHeroX + 10.5f, camY = c.floorZ + 12.6f, camZ = cryptHeroZ + 10.5f,
-                tgtX = cryptHeroX, tgtY = c.floorZ + 0.88f, tgtZ = cryptHeroZ,
-                radiusM = 1.45f, blend = 1.0f, behindGuardM = 0.18f
+                camX = cryptHeroX + 7.4f, camY = c.floorZ + 9.4f, camZ = cryptHeroZ + 7.4f,
+                tgtX = cryptHeroX, tgtY = c.floorZ + 0.14f, tgtZ = cryptHeroZ,
+                heroRadiusM = 0.65f, screenRadiusM = 5.50f, blend = 1.0f, behindGuardM = 0.18f
             )
         )
 
@@ -2595,9 +2605,10 @@ class DungeonAndRpgTest {
         assertEquals(7.0f, cfg.envTorchLightRadiusCells, 0.0001f)
         assertEquals(5, cfg.maxDynamicLights)
         assertTrue(cfg.groundDetail)
-        assertEquals(1.45f, cfg.cutCylinderRadiusM, 0.0001f)
-        assertEquals(2.20f, cfg.cutCylinderInsideRadiusM, 0.0001f)
-        assertEquals(0.12f, cfg.cutCylinderRimM, 0.0001f)
+        assertEquals(0.65f, cfg.cutConeHeroRadiusM, 0.0001f)
+        assertEquals(5.50f, cfg.cutConeScreenRadiusM, 0.0001f)
+        assertEquals(1.35f, cfg.cutConeInsideScale, 0.0001f)
+        assertEquals(0.12f, cfg.cutConeRimM, 0.0001f)
         assertEquals(0.18f, cfg.cutBehindGuardM, 0.0001f)
         assertEquals(0.25f, cfg.roofFadeSec, 0.0001f)
         assertEquals(0.28f, cfg.treeFillProb, 0.0001f)

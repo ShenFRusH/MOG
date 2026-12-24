@@ -1630,6 +1630,7 @@ class IsometricGLRenderer(
 
             // Prepare unlit state for Room Fog of War, Overlays + Transparent passes
             GLES20.glUseProgram(unlit.programId)
+            unlit.resetFrameState()
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glDepthMask(false)
@@ -1638,8 +1639,20 @@ class IsometricGLRenderer(
 
             // Interior Fog of War shroud for unentered Crypt and Storehouse buildings
             if (l1 != null && dbg.roomFogEnabled) {
+                val coneHeroR = cutawayController.activeConeHeroRadiusM
+                val coneScreenR = cutawayController.activeConeScreenRadiusM
+                val coneTargetY = cutawayController.heroFloorY + CutawayController.HERO_FEET_OFFSET_Y
                 if (cutawayController.cryptInteriorFogAlpha > 0.01f) {
                     val c = l1.crypt
+                    val cryptCutBlend = if (dbg.cutEnabled) {
+                        maxOf(
+                            cutawayController.cryptRoofHide,
+                            cutawayController.cryptWallNorthCut,
+                            cutawayController.cryptWallSouthCut,
+                            cutawayController.cryptWallWestCut,
+                            cutawayController.cryptWallEastCut
+                        )
+                    } else 0f
                     drawBuildingFogOfWar(
                         minX = c.minX + 0.14f,
                         maxX = c.maxX - 0.14f,
@@ -1648,11 +1661,32 @@ class IsometricGLRenderer(
                         floorY = c.floorZ,
                         height = (c.wallHeight * 0.72f).coerceAtLeast(1.35f),
                         alpha = cutawayController.cryptInteriorFogAlpha,
-                        time = time
+                        time = time,
+                        cutBlend = cryptCutBlend,
+                        camX = camEyeX,
+                        camY = camEyeY,
+                        camZ = camEyeZ,
+                        heroRadiusM = coneHeroR,
+                        screenRadiusM = coneScreenR,
+                        rimM = dbg.cutConeRimM,
+                        behindGuardM = dbg.cutBehindGuardM,
+                        targetX = renderHeroX,
+                        targetY = coneTargetY,
+                        targetZ = renderHeroZ,
+                        debugZone = dbg.showCutDebug
                     )
                 }
                 if (cutawayController.storeInteriorFogAlpha > 0.01f) {
                     val s = l1.storehouse
+                    val storeCutBlend = if (dbg.cutEnabled) {
+                        maxOf(
+                            cutawayController.storeRoofHide,
+                            cutawayController.storeWallNorthCut,
+                            cutawayController.storeWallSouthCut,
+                            cutawayController.storeWallWestCut,
+                            cutawayController.storeWallEastCut
+                        )
+                    } else 0f
                     drawBuildingFogOfWar(
                         minX = s.minX + 0.12f,
                         maxX = s.maxX - 0.12f,
@@ -1661,7 +1695,19 @@ class IsometricGLRenderer(
                         floorY = s.floorZ,
                         height = (s.wallHeight * 0.72f).coerceAtLeast(1.25f),
                         alpha = cutawayController.storeInteriorFogAlpha,
-                        time = time
+                        time = time,
+                        cutBlend = storeCutBlend,
+                        camX = camEyeX,
+                        camY = camEyeY,
+                        camZ = camEyeZ,
+                        heroRadiusM = coneHeroR,
+                        screenRadiusM = coneScreenR,
+                        rimM = dbg.cutConeRimM,
+                        behindGuardM = dbg.cutBehindGuardM,
+                        targetX = renderHeroX,
+                        targetY = coneTargetY,
+                        targetZ = renderHeroZ,
+                        debugZone = dbg.showCutDebug
                     )
                 }
             }
@@ -2021,28 +2067,74 @@ class IsometricGLRenderer(
         floorY: Float,
         height: Float,
         alpha: Float,
-        time: Float
+        time: Float,
+        cutBlend: Float = 0f,
+        camX: Float = 0f,
+        camY: Float = 0f,
+        camZ: Float = 0f,
+        heroRadiusM: Float = 0f,
+        screenRadiusM: Float = 0f,
+        rimM: Float = 0.12f,
+        behindGuardM: Float = 0.18f,
+        targetX: Float = 0f,
+        targetY: Float = 0f,
+        targetZ: Float = 0f,
+        debugZone: Boolean = false
     ) {
         val sx = (maxX - minX).coerceAtLeast(0.5f)
         val sz = (maxZ - minZ).coerceAtLeast(0.5f)
         val cx = (minX + maxX) * 0.5f
         val cz = (minZ + maxZ) * 0.5f
+        val useConeCut = cutBlend > 0.002f && (heroRadiusM > 0.01f || screenRadiusM > 0.01f)
 
-        // 1. Opaque midnight-slate shroud hiding room interior until hero steps inside
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, cx, floorY + height * 0.5f + 0.02f, cz)
-        Matrix.scaleM(modelMatrix, 0, sx, height, sz)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(unlit.uColor, 0.048f, 0.060f, 0.088f, (alpha * 0.94f).coerceIn(0f, 0.96f))
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
-        cube.drawUnlit(unlit)
+        try {
+            if (useConeCut) {
+                unlit.setCutCone(
+                    camX = camX,
+                    camY = camY,
+                    camZ = camZ,
+                    heroRadiusM = heroRadiusM,
+                    screenRadiusM = screenRadiusM,
+                    rimM = rimM,
+                    behindGuardM = behindGuardM,
+                    targetX = targetX,
+                    targetY = targetY,
+                    targetZ = targetZ,
+                    debugZone = debugZone
+                )
+            }
 
-        // 2. Swirling mist surface sheets across top of unentered interior volume
-        val driftX = sin(time * 0.35f) * 0.12f
-        val driftZ = cos(time * 0.28f) * 0.12f
-        drawGroundSprite(cx + driftX, floorY + height * 0.72f, cz + driftZ, sx * 0.96f, sz * 0.96f, 0f, textures.groundNoiseTex, 0.12f, 0.15f, 0.21f, (alpha * 0.62f).coerceIn(0f, 0.8f))
-        drawGroundSprite(cx - driftX, floorY + height + 0.03f, cz - driftZ, sx * 0.98f, sz * 0.98f, 0f, textures.groundNoiseTex, 0.14f, 0.18f, 0.25f, (alpha * 0.58f).coerceIn(0f, 0.8f))
+            // 1. Opaque midnight-slate shroud hiding room interior until hero steps inside
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, cx, floorY + height * 0.5f + 0.02f, cz)
+            Matrix.scaleM(modelMatrix, 0, sx, height, sz)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+            GLES20.glUniform4f(unlit.uColor, 0.048f, 0.060f, 0.088f, (alpha * 0.94f).coerceIn(0f, 0.96f))
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
+            if (useConeCut) {
+                unlit.setCutMode(1, cutBlend)
+                GLES20.glUniformMatrix4fv(unlit.uModel, 1, false, modelMatrix, 0)
+                GLES20.glDisable(GLES20.GL_CULL_FACE)
+                try {
+                    cube.drawUnlit(unlit)
+                } finally {
+                    GLES20.glEnable(GLES20.GL_CULL_FACE)
+                }
+            } else {
+                unlit.setCutMode(0)
+                cube.drawUnlit(unlit)
+            }
+
+            // 2. Swirling mist surface sheets across top of unentered interior volume (clip-only cone cut)
+            unlit.setCutMode(if (useConeCut) 2 else 0, cutBlend)
+            val driftX = sin(time * 0.35f) * 0.12f
+            val driftZ = cos(time * 0.28f) * 0.12f
+            drawGroundSprite(cx + driftX, floorY + height * 0.72f, cz + driftZ, sx * 0.96f, sz * 0.96f, 0f, textures.groundNoiseTex, 0.12f, 0.15f, 0.21f, (alpha * 0.62f).coerceIn(0f, 0.8f))
+            drawGroundSprite(cx - driftX, floorY + height + 0.03f, cz - driftZ, sx * 0.98f, sz * 0.98f, 0f, textures.groundNoiseTex, 0.14f, 0.18f, 0.25f, (alpha * 0.58f).coerceIn(0f, 0.8f))
+        } finally {
+            unlit.setCutMode(0)
+        }
     }
 
     private fun drawLevel1SingleObstacle(
@@ -3505,6 +3597,9 @@ class IsometricGLRenderer(
         Matrix.scaleM(modelMatrix, 0, sx, 1f, sz)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        if (unlit.lastCutMode > 0) {
+            GLES20.glUniformMatrix4fv(unlit.uModel, 1, false, modelMatrix, 0)
+        }
         GLES20.glUniform4f(unlit.uColor, r, g, b, a)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
         drawUnlitMesh(groundQuad)

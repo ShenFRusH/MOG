@@ -868,8 +868,19 @@ class UnlitProgram {
     val aPos: Int
     val aUv: Int
     val uMvp: Int
+    val uModel: Int
     val uTex: Int
     val uColor: Int
+    val uCameraPos: Int
+    val uCutMode: Int
+    val uCutBlend: Int
+    val uCutTargetPos: Int
+    val uCutParams: Int
+    val uCutDebugZone: Int
+
+    var lastCutMode: Int = 0
+        private set
+    private var lastCutBlend: Float = 0f
 
     init {
         val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
@@ -878,8 +889,62 @@ class UnlitProgram {
         aPos = GLES20.glGetAttribLocation(programId, "aPos")
         aUv = GLES20.glGetAttribLocation(programId, "aUv")
         uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
+        uModel = GLES20.glGetUniformLocation(programId, "uModel")
         uTex = GLES20.glGetUniformLocation(programId, "uTex")
         uColor = GLES20.glGetUniformLocation(programId, "uColor")
+        uCameraPos = GLES20.glGetUniformLocation(programId, "uCameraPos")
+        uCutMode = GLES20.glGetUniformLocation(programId, "uCutMode")
+        uCutBlend = GLES20.glGetUniformLocation(programId, "uCutBlend")
+        uCutTargetPos = GLES20.glGetUniformLocation(programId, "uCutTargetPos")
+        uCutParams = GLES20.glGetUniformLocation(programId, "uCutParams")
+        uCutDebugZone = GLES20.glGetUniformLocation(programId, "uCutDebugZone")
+    }
+
+    fun resetFrameState() {
+        lastCutMode = 0
+        lastCutBlend = 0f
+        GLES20.glUniform1f(uCutMode, 0f)
+        GLES20.glUniform1f(uCutBlend, 0f)
+        GLES20.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
+        GLES20.glUniform1f(uCutDebugZone, 0f)
+    }
+
+    fun setCutCone(
+        camX: Float,
+        camY: Float,
+        camZ: Float,
+        heroRadiusM: Float,
+        screenRadiusM: Float,
+        rimM: Float,
+        behindGuardM: Float,
+        targetX: Float,
+        targetY: Float,
+        targetZ: Float,
+        debugZone: Boolean
+    ) {
+        GLES20.glUniform3f(uCameraPos, camX, camY, camZ)
+        GLES20.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
+        GLES20.glUniform4f(
+            uCutParams,
+            heroRadiusM.coerceAtLeast(0f),
+            screenRadiusM.coerceAtLeast(0f),
+            rimM.coerceAtLeast(0f),
+            behindGuardM.coerceAtLeast(0f)
+        )
+        GLES20.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
+    }
+
+    /** mode: 0 = off, 1 = solid cone cutaway (with back-face seal), 2 = clip-only cone. */
+    fun setCutMode(mode: Int, blend: Float = 1f) {
+        if (lastCutMode != mode) {
+            GLES20.glUniform1f(uCutMode, mode.toFloat())
+            lastCutMode = mode
+        }
+        val clamped = blend.coerceIn(0f, 1f)
+        if (mode > 0 && clamped != lastCutBlend) {
+            GLES20.glUniform1f(uCutBlend, clamped)
+            lastCutBlend = clamped
+        }
     }
 
     fun dispose() {
@@ -891,21 +956,79 @@ class UnlitProgram {
             attribute vec3 aPos;
             attribute vec2 aUv;
             uniform mat4 uMvp;
+            uniform mat4 uModel;
+            uniform float uCutMode;
             varying vec2 vUv;
+            varying vec3 vWorldPos;
             void main() {
                 vUv = aUv;
+                if (uCutMode > 0.5) {
+                    vWorldPos = (uModel * vec4(aPos, 1.0)).xyz;
+                } else {
+                    vWorldPos = vec3(0.0);
+                }
                 gl_Position = uMvp * vec4(aPos, 1.0);
             }
         """
 
         private const val FRAGMENT_SRC = """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             uniform sampler2D uTex;
             uniform vec4 uColor;
+            uniform vec3 uCameraPos;
+            uniform float uCutMode;
+            uniform float uCutBlend;
+            uniform vec3 uCutTargetPos;
+            uniform vec4 uCutParams;
+            uniform float uCutDebugZone;
             varying vec2 vUv;
+            varying vec3 vWorldPos;
             void main() {
                 vec4 t = texture2D(uTex, vUv);
-                gl_FragColor = vec4(t.rgb * uColor.rgb, t.a * uColor.a);
+                vec3 col = t.rgb * uColor.rgb;
+                float outAlpha = t.a * uColor.a;
+                if (uCutMode > 0.5 && uCutBlend > 0.002 && (uCutParams.x > 0.01 || uCutParams.y > 0.01)) {
+                    vec3 ray = uCutTargetPos - uCameraPos;
+                    float segLen = max(length(ray), 0.001);
+                    vec3 rayDir = ray / segLen;
+                    vec3 rel = vWorldPos - uCameraPos;
+                    float proj = dot(rel, rayDir);
+                    float maxProj = segLen - uCutParams.w;
+                    if (proj >= 0.25 && proj <= maxProj) {
+                        vec3 perp = rel - rayDir * proj;
+                        float dCone = length(perp);
+                        float tAlong = clamp(proj / segLen, 0.0, 1.0);
+                        float sBlend = uCutBlend * uCutBlend * (3.0 - 2.0 * uCutBlend);
+                        float coneRadius = mix(uCutParams.y, uCutParams.x, tAlong);
+                        float activeR = coneRadius * sBlend;
+                        if (dCone < activeR) {
+                            discard;
+                        }
+                        if (uCutMode < 1.5) {
+                            if (!gl_FrontFacing) {
+                                if (dCone >= activeR + 1.10) {
+                                    discard;
+                                }
+                                if (uCutDebugZone > 0.5) {
+                                    col = mix(col, vec3(0.98, 0.24, 0.14), 0.65);
+                                }
+                            } else if (uCutParams.z > 0.002 && dCone < activeR + uCutParams.z) {
+                                float rimF = 1.0 - smoothstep(activeR, activeR + uCutParams.z, dCone);
+                                vec3 rimCol = mix(vec3(0.055, 0.060, 0.072), vec3(0.98, 0.24, 0.14), step(0.5, uCutDebugZone));
+                                col = mix(col, rimCol, rimF * 0.85);
+                            }
+                        }
+                    } else if (uCutMode < 1.5 && !gl_FrontFacing) {
+                        discard;
+                    }
+                } else if (uCutMode > 0.5 && uCutMode < 1.5 && !gl_FrontFacing) {
+                    discard;
+                }
+                gl_FragColor = vec4(col, outAlpha);
             }
         """
     }

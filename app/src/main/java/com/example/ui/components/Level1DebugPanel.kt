@@ -525,11 +525,32 @@ fun Level1DebugPanel(
                                 onCheckedChange = { onUpdateDebugState(debugState.copy(showCutDebug = it)) }
                             )
                             DebugSliderRow(
-                                label = stringResource(R.string.debug_cut_wall_height, debugState.cutWallHeightM),
-                                value = debugState.cutWallHeightM,
-                                valueRange = 0.25f..2.20f,
-                                tag = "debug_slider_cut_wall_height",
-                                onChange = { onUpdateDebugState(debugState.copy(cutWallHeightM = it)) }
+                                label = stringResource(R.string.debug_cut_cyl_radius, debugState.cutCylinderRadiusM),
+                                value = debugState.cutCylinderRadiusM,
+                                valueRange = 0.60f..3.00f,
+                                tag = "debug_slider_cut_cyl_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(cutCylinderRadiusM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_cyl_inside_radius, debugState.cutCylinderInsideRadiusM),
+                                value = debugState.cutCylinderInsideRadiusM,
+                                valueRange = 0.80f..3.50f,
+                                tag = "debug_slider_cut_cyl_inside_radius",
+                                onChange = { onUpdateDebugState(debugState.copy(cutCylinderInsideRadiusM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_cyl_rim, debugState.cutCylinderRimM),
+                                value = debugState.cutCylinderRimM,
+                                valueRange = 0.00f..0.30f,
+                                tag = "debug_slider_cut_cyl_rim",
+                                onChange = { onUpdateDebugState(debugState.copy(cutCylinderRimM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_cut_behind_guard, debugState.cutBehindGuardM),
+                                value = debugState.cutBehindGuardM,
+                                valueRange = 0.00f..0.80f,
+                                tag = "debug_slider_cut_behind_guard",
+                                onChange = { onUpdateDebugState(debugState.copy(cutBehindGuardM = it)) }
                             )
                             DebugSliderRow(
                                 label = stringResource(R.string.debug_cut_fade_sec, debugState.cutFadeSec),

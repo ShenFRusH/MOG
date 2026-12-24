@@ -149,17 +149,14 @@ data class Level1Config(
     val fogStartDim: Float = 5.0f,
     val fogEndDim: Float = 38.9f,
 
-    // Line-of-sight cutaway & roof hide parameters (v1.2.9 + v1.2.13 solid cross-section redesign)
+    // Line-of-sight cylinder cutaway, roof fade, Room Fog of War & wall torch occlusion (v1.2.13)
     val cutEnabled: Boolean = true,
-    val cutWallHeightM: Float = CUT_WALL_HEIGHT_M,
+    val cutCylinderRadiusM: Float = CUT_CYLINDER_RADIUS_M,
+    val cutCylinderInsideRadiusM: Float = CUT_CYLINDER_INSIDE_RADIUS_M,
+    val cutCylinderRimM: Float = CUT_CYLINDER_RIM_M,
+    val cutBehindGuardM: Float = CUT_BEHIND_GUARD_M,
     val cutFadeSec: Float = CUT_FADE_SEC,
     val cutHeroMarginM: Float = CUT_HERO_MARGIN_M,
-    val cutRadiusInnerM: Float = CUT_RADIUS_INNER_M,
-    val cutRadiusOuterM: Float = CUT_RADIUS_OUTER_M,
-    val cutRadiusInsideInnerM: Float = CUT_RADIUS_INSIDE_INNER_M,
-    val cutRadiusInsideOuterM: Float = CUT_RADIUS_INSIDE_OUTER_M,
-    val cutFloorBandM: Float = CUT_FLOOR_BAND_M,
-    val cutBehindMarginM: Float = CUT_BEHIND_MARGIN_M,
     val roofFadeSec: Float = ROOF_FADE_SEC,
     val roomFogEnabled: Boolean = true,
     val torchWallOcclusionEnabled: Boolean = true,
@@ -196,15 +193,12 @@ data class Level1Config(
         const val SECTOR_GAP_CELLS = 2
         const val PERIMETER_MARGIN_CELLS = 2
         const val SPAWN_DAMPER_ZONE_CELLS = 8
-        const val CUT_WALL_HEIGHT_M = 0.85f
+        const val CUT_CYLINDER_RADIUS_M = 1.45f
+        const val CUT_CYLINDER_INSIDE_RADIUS_M = 2.20f
+        const val CUT_CYLINDER_RIM_M = 0.12f
+        const val CUT_BEHIND_GUARD_M = 0.18f
         const val CUT_FADE_SEC = 0.20f
         const val CUT_HERO_MARGIN_M = 0.28f
-        const val CUT_RADIUS_INNER_M = 1.2f
-        const val CUT_RADIUS_OUTER_M = 2.4f
-        const val CUT_RADIUS_INSIDE_INNER_M = 2.0f
-        const val CUT_RADIUS_INSIDE_OUTER_M = 3.2f
-        const val CUT_FLOOR_BAND_M = 1.0f
-        const val CUT_BEHIND_MARGIN_M = 0.3f
         const val ROOF_FADE_SEC = 0.25f
 
         // Simulation, AI, A*, and HUD pacing constants (v1.2.10)
@@ -258,17 +252,14 @@ data class Level1RuntimeDebugState(
     val showAutoAimRadius: Boolean = false,
     val showCutDebug: Boolean = false,
 
-    // Solid Cross-Section Cutaway, Roof Fade, Interior Fog of War & Wall-Blocked Torch Light (v1.2.13)
+    // Single Camera-Ray Cylinder Cutaway, Roof Fade, Interior Fog of War & Wall-Blocked Torch Light (v1.2.13)
     val cutEnabled: Boolean = LEVEL1_CONFIG.cutEnabled,
-    val cutWallHeightM: Float = LEVEL1_CONFIG.cutWallHeightM,
+    val cutCylinderRadiusM: Float = LEVEL1_CONFIG.cutCylinderRadiusM,
+    val cutCylinderInsideRadiusM: Float = LEVEL1_CONFIG.cutCylinderInsideRadiusM,
+    val cutCylinderRimM: Float = LEVEL1_CONFIG.cutCylinderRimM,
+    val cutBehindGuardM: Float = LEVEL1_CONFIG.cutBehindGuardM,
     val cutFadeSec: Float = LEVEL1_CONFIG.cutFadeSec,
     val cutHeroMarginM: Float = LEVEL1_CONFIG.cutHeroMarginM,
-    val cutRadiusInnerM: Float = LEVEL1_CONFIG.cutRadiusInnerM,
-    val cutRadiusOuterM: Float = LEVEL1_CONFIG.cutRadiusOuterM,
-    val cutRadiusInsideInnerM: Float = LEVEL1_CONFIG.cutRadiusInsideInnerM,
-    val cutRadiusInsideOuterM: Float = LEVEL1_CONFIG.cutRadiusInsideOuterM,
-    val cutFloorBandM: Float = LEVEL1_CONFIG.cutFloorBandM,
-    val cutBehindMarginM: Float = LEVEL1_CONFIG.cutBehindMarginM,
     val roofFadeSec: Float = LEVEL1_CONFIG.roofFadeSec,
     val roomFogEnabled: Boolean = LEVEL1_CONFIG.roomFogEnabled,
     val torchWallOcclusionEnabled: Boolean = LEVEL1_CONFIG.torchWallOcclusionEnabled,
@@ -334,7 +325,10 @@ data class Level1RuntimeDebugState(
         appendLine("fogCutNoiseBreakup = ${"%.2f".format(fogCutNoiseBreakup)}f,")
         appendLine("fogCutMinVisibility = ${"%.2f".format(fogCutMinVisibility)}f,")
         appendLine("cutEnabled = $cutEnabled,")
-        appendLine("cutWallHeightM = ${"%.2f".format(cutWallHeightM)}f,")
+        appendLine("cutCylinderRadiusM = ${"%.2f".format(cutCylinderRadiusM)}f,")
+        appendLine("cutCylinderInsideRadiusM = ${"%.2f".format(cutCylinderInsideRadiusM)}f,")
+        appendLine("cutCylinderRimM = ${"%.2f".format(cutCylinderRimM)}f,")
+        appendLine("cutBehindGuardM = ${"%.2f".format(cutBehindGuardM)}f,")
         appendLine("cutFadeSec = ${"%.2f".format(cutFadeSec)}f,")
         appendLine("cutHeroMarginM = ${"%.2f".format(cutHeroMarginM)}f,")
         appendLine("roofFadeSec = ${"%.2f".format(roofFadeSec)}f,")

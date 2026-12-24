@@ -2124,10 +2124,10 @@ class DungeonAndRpgTest {
     @Test
     fun level1LineOfSightCutawayAndRoofFade() {
         val cfg = com.example.game.LEVEL1_CONFIG
-        assertEquals(1.2f, com.example.game.Level1Config.CUT_RADIUS_INNER_M, 0.0001f)
-        assertEquals(2.4f, com.example.game.Level1Config.CUT_RADIUS_OUTER_M, 0.0001f)
-        assertEquals(2.0f, com.example.game.Level1Config.CUT_RADIUS_INSIDE_INNER_M, 0.0001f)
-        assertEquals(0.85f, com.example.game.Level1Config.CUT_WALL_HEIGHT_M, 0.0001f)
+        assertEquals(1.45f, com.example.game.Level1Config.CUT_CYLINDER_RADIUS_M, 0.0001f)
+        assertEquals(2.20f, com.example.game.Level1Config.CUT_CYLINDER_INSIDE_RADIUS_M, 0.0001f)
+        assertEquals(0.12f, com.example.game.Level1Config.CUT_CYLINDER_RIM_M, 0.0001f)
+        assertEquals(0.18f, com.example.game.Level1Config.CUT_BEHIND_GUARD_M, 0.0001f)
         assertEquals(0.20f, com.example.game.Level1Config.CUT_FADE_SEC, 0.0001f)
         assertEquals(0.28f, com.example.game.Level1Config.CUT_HERO_MARGIN_M, 0.0001f)
         assertEquals(0.25f, com.example.game.Level1Config.ROOF_FADE_SEC, 0.0001f)
@@ -2241,9 +2241,27 @@ class DungeonAndRpgTest {
         assertEquals(1.0f, controller.cryptWallEastCut, 0.001f)
         assertEquals(0.0f, controller.cryptWallNorthCut, 0.001f)
         assertEquals(0.0f, controller.cryptWallWestCut, 0.001f)
-        assertEquals(c.floorZ + 0.85f, controller.wallCutYForCryptSouth(flatL1, 0.85f), 0.001f)
+        assertEquals(2.20f, controller.activeCylinderRadiusM, 0.001f)
 
-        // 5. Ray-AABB slab math strictly checks t in [0.005, 0.985] (objects beyond target never trigger)
+        // 5. Cylinder fragment math strictly carves between camera and hero - behindGuardM, NEVER behind hero
+        assertTrue(
+            com.example.game.CutawayController.isPointInsideCylinderCut(
+                px = cryptHeroX + 2.0f, py = c.floorZ + 2.0f, pz = cryptHeroZ + 2.0f,
+                camX = cryptHeroX + 10.5f, camY = c.floorZ + 12.6f, camZ = cryptHeroZ + 10.5f,
+                tgtX = cryptHeroX, tgtY = c.floorZ + 0.88f, tgtZ = cryptHeroZ,
+                radiusM = 1.45f, blend = 1.0f, behindGuardM = 0.18f
+            )
+        )
+        assertTrue(
+            !com.example.game.CutawayController.isPointInsideCylinderCut(
+                px = cryptHeroX - 0.5f, py = c.floorZ + 0.4f, pz = cryptHeroZ - 0.5f,
+                camX = cryptHeroX + 10.5f, camY = c.floorZ + 12.6f, camZ = cryptHeroZ + 10.5f,
+                tgtX = cryptHeroX, tgtY = c.floorZ + 0.88f, tgtZ = cryptHeroZ,
+                radiusM = 1.45f, blend = 1.0f, behindGuardM = 0.18f
+            )
+        )
+
+        // 6. Ray-AABB slab math strictly checks t in [0.005, 0.985] (objects beyond target never trigger)
         assertTrue(
             com.example.game.CutawayController.segmentIntersectsAabb(
                 10f, 10f, 10f,
@@ -2577,12 +2595,10 @@ class DungeonAndRpgTest {
         assertEquals(7.0f, cfg.envTorchLightRadiusCells, 0.0001f)
         assertEquals(5, cfg.maxDynamicLights)
         assertTrue(cfg.groundDetail)
-        assertEquals(1.20f, cfg.cutRadiusInnerM, 0.0001f)
-        assertEquals(2.40f, cfg.cutRadiusOuterM, 0.0001f)
-        assertEquals(2.00f, cfg.cutRadiusInsideInnerM, 0.0001f)
-        assertEquals(3.20f, cfg.cutRadiusInsideOuterM, 0.0001f)
-        assertEquals(1.00f, cfg.cutFloorBandM, 0.0001f)
-        assertEquals(0.30f, cfg.cutBehindMarginM, 0.0001f)
+        assertEquals(1.45f, cfg.cutCylinderRadiusM, 0.0001f)
+        assertEquals(2.20f, cfg.cutCylinderInsideRadiusM, 0.0001f)
+        assertEquals(0.12f, cfg.cutCylinderRimM, 0.0001f)
+        assertEquals(0.18f, cfg.cutBehindGuardM, 0.0001f)
         assertEquals(0.25f, cfg.roofFadeSec, 0.0001f)
         assertEquals(0.28f, cfg.treeFillProb, 0.0001f)
 

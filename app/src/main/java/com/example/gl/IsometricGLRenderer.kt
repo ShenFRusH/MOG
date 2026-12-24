@@ -626,7 +626,13 @@ class IsometricGLRenderer(
                 renderAttackTimer = renderHeroAttackTimer,
                 renderSkillAnimTimer = renderHeroSkillTimer,
                 renderFlaskAnimTimer = renderHeroFlaskTimer,
-                renderTime = time
+                renderTime = time,
+                renderX = renderHeroX,
+                renderY = heroGroundY,
+                renderZ = renderHeroZ,
+                armCollisionEnabled = dbg.armCollisionEnabled,
+                armCollisionMarginM = dbg.armCollisionMarginM,
+                armMaxElbowBendDeg = dbg.armMaxElbowBendDeg
             )
             lit.resetDrawCalls()
 

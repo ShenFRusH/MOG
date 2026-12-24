@@ -598,6 +598,49 @@ fun Level1DebugPanel(
                         }
                     }
 
+                    // Section 6: Procedural Arm & Elbow Obstacle Collision Bending
+                    Surface(
+                        color = CharcoalIron.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(5.dp),
+                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .testTag("debug_arm_section")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.debug_arm_section).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrassBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                            DebugToggleRow(
+                                label = stringResource(R.string.debug_arm_enabled_toggle),
+                                checked = debugState.armCollisionEnabled,
+                                tag = "debug_toggle_arm_collision",
+                                onCheckedChange = { onUpdateDebugState(debugState.copy(armCollisionEnabled = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_arm_margin, debugState.armCollisionMarginM),
+                                value = debugState.armCollisionMarginM,
+                                valueRange = 0.05f..0.45f,
+                                tag = "debug_slider_arm_margin",
+                                onChange = { onUpdateDebugState(debugState.copy(armCollisionMarginM = it)) }
+                            )
+                            DebugSliderRow(
+                                label = stringResource(R.string.debug_arm_max_elbow, debugState.armMaxElbowBendDeg),
+                                value = debugState.armMaxElbowBendDeg,
+                                valueRange = 85f..140f,
+                                tag = "debug_slider_arm_max_elbow",
+                                onChange = { onUpdateDebugState(debugState.copy(armMaxElbowBendDeg = it)) }
+                            )
+                        }
+                    }
+
                     // Copy config + reset defaults
                     Row(
                         modifier = Modifier

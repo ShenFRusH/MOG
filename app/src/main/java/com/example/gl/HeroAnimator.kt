@@ -1,6 +1,10 @@
 package com.example.gl
 
+import com.example.game.ArmCollisionSolver
 import com.example.game.DungeonSimulation
+import com.example.game.LEVEL1_CONFIG
+import com.example.model.ArmorClass
+import com.example.model.ArmorSetId
 import com.example.model.HeroOrigin
 import com.example.model.WeaponKind
 import kotlin.math.PI
@@ -73,6 +77,7 @@ class HeroPose {
     var holdingFlask = false
     var holdingTorch = false
     var torchRaiseAlpha = 0f
+    var torchPitchOffset = 0f
 
     // Secondary cloak hinges (positive X swings backward toward -Z)
     var cloakUpperPitch = 10f
@@ -108,6 +113,7 @@ class HeroPose {
         holdingFlask = false
         holdingTorch = false
         torchRaiseAlpha = 0f
+        torchPitchOffset = 0f
         cloakUpperPitch = 10f; cloakLowerPitch = 8f; cloakRoll = 0f
         extraSpinYaw = 0f
         swingActive = false
@@ -217,6 +223,7 @@ class HeroAnimator {
     private val swordIdleReturn = SwordKeyframe()
     private var swordPrevValid = false
     private var swordRecoveryCaptured = false
+    private val armSolver = ArmCollisionSolver()
 
     fun update(
         sim: DungeonSimulation,
@@ -227,7 +234,13 @@ class HeroAnimator {
         renderAttackTimer: Float = sim.hero.attackTimer,
         renderSkillAnimTimer: Float = sim.hero.skillAnimTimer,
         renderFlaskAnimTimer: Float = sim.hero.flaskAnimTimer,
-        renderTime: Float = sim.elapsedTime
+        renderTime: Float = sim.elapsedTime,
+        renderX: Float = sim.hero.x,
+        renderY: Float = sim.floor.terrainHeightAtSim(sim.hero.x, sim.hero.z),
+        renderZ: Float = sim.hero.z,
+        armCollisionEnabled: Boolean = LEVEL1_CONFIG.armCollisionEnabled,
+        armCollisionMarginM: Float = LEVEL1_CONFIG.armCollisionMarginM,
+        armMaxElbowBendDeg: Float = LEVEL1_CONFIG.armMaxElbowBendDeg
     ): HeroPose {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         val h = sim.hero
@@ -603,6 +616,67 @@ class HeroAnimator {
         if (h.dashTimer > 0f || h.flaskAnimTimer > 0f || (h.isBlocking && hasShield)) {
             pose.swingActive = false
         }
+
+        // 10. Real-Time Arm & Elbow Obstacle/Wall Collision Solver (post-keyframe so combo anchors stay clean)
+        val offhandItem = sim.equippedOffhand
+        val isBuckler = offhandItem != null && (offhandItem.armorSet ?: when (offhandItem.armorClass ?: ArmorClass.MEDIUM) {
+            ArmorClass.LIGHT -> ArmorSetId.SCOUT_LEATHER
+            ArmorClass.MEDIUM -> ArmorSetId.GARRISON_MAIL
+            ArmorClass.HEAVY -> ArmorSetId.IRON_VOW_PLATE
+        }) == ArmorSetId.SCOUT_LEATHER
+        armSolver.solve(
+            floor = sim.floor,
+            heroX = renderX,
+            heroY = renderY,
+            heroZ = renderZ,
+            heroYawRad = renderYaw,
+            extraSpinYawDeg = pose.extraSpinYaw,
+            rootX = pose.rootX,
+            rootY = pose.rootY,
+            rootZ = pose.rootZ,
+            pelvisYaw = pose.pelvisYaw,
+            pelvisPitch = pose.pelvisPitch,
+            pelvisRoll = pose.pelvisRoll,
+            spineYaw = pose.spineYaw,
+            spinePitch = pose.spinePitch,
+            spineRoll = pose.spineRoll,
+            baseLeftArmPitch = pose.leftArmPitch,
+            baseLeftArmRoll = pose.leftArmRoll,
+            baseLeftArmYaw = pose.leftArmYaw,
+            baseLeftElbowPitch = pose.leftElbowPitch,
+            baseWeaponPitch = pose.weaponPitch,
+            baseWeaponRoll = pose.weaponRoll,
+            baseWeaponYaw = pose.weaponYaw,
+            baseRightArmPitch = pose.rightArmPitch,
+            baseRightArmRoll = pose.rightArmRoll,
+            baseRightArmYaw = pose.rightArmYaw,
+            baseRightElbowPitch = pose.rightElbowPitch,
+            baseShieldPushZ = pose.shieldPushZ,
+            baseShieldYaw = pose.shieldYaw,
+            hasWeapon = true,
+            weaponKind = wpn,
+            hasShield = hasShield,
+            isBuckler = isBuckler,
+            holdingTorch = pose.holdingTorch,
+            holdingFlask = pose.holdingFlask,
+            swingActive = pose.swingActive,
+            enabled = armCollisionEnabled,
+            marginM = armCollisionMarginM,
+            maxElbowBendDeg = armMaxElbowBendDeg,
+            dt = dt
+        )
+        pose.leftArmPitch = armSolver.outLeftArmPitch
+        pose.leftArmRoll = armSolver.outLeftArmRoll
+        pose.leftArmYaw = armSolver.outLeftArmYaw
+        pose.leftElbowPitch = armSolver.outLeftElbowPitch
+        pose.weaponPitch = armSolver.outWeaponPitch
+        pose.rightArmPitch = armSolver.outRightArmPitch
+        pose.rightArmRoll = armSolver.outRightArmRoll
+        pose.rightArmYaw = armSolver.outRightArmYaw
+        pose.rightElbowPitch = armSolver.outRightElbowPitch
+        pose.shieldPushZ = armSolver.outShieldPushZ
+        pose.shieldYaw = armSolver.outShieldYaw
+        pose.torchPitchOffset = armSolver.outTorchPitchOffset
 
         return pose
     }

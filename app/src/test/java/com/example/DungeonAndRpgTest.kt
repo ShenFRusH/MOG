@@ -2679,4 +2679,144 @@ class DungeonAndRpgTest {
             assertTrue("Bare bush variant $variant tris ($bushTris) must be in 24..40", bushTris in 24..40)
         }
     }
+
+    @Test
+    fun armCollisionBendsElbowsNearWallsAndKeepsItemsInHand() {
+        val cfg = com.example.game.LEVEL1_CONFIG
+        val dbg = com.example.game.Level1RuntimeDebugState()
+        assertTrue(cfg.armCollisionEnabled)
+        assertEquals(0.22f, cfg.armCollisionMarginM, 0.0001f)
+        assertEquals(126f, cfg.armMaxElbowBendDeg, 0.0001f)
+        assertEquals(cfg.armCollisionEnabled, dbg.armCollisionEnabled)
+        assertEquals(cfg.armCollisionMarginM, dbg.armCollisionMarginM, 0.0001f)
+        assertEquals(cfg.armMaxElbowBendDeg, dbg.armMaxElbowBendDeg, 0.0001f)
+        assertTrue(dbg.toConfigKotlinSnippet().contains("armCollisionEnabled = true"))
+
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        val baseL1 = sim.floor.level1!!
+        val flatL1 = baseL1.copy(
+            gridWidth = 24,
+            gridHeight = 24,
+            cellSize = 2.0f,
+            heightGrid = FloatArray(baseL1.heightSamplesW * baseL1.heightSamplesH) { 0f },
+            trees = emptyList()
+        )
+        val floorField = DungeonSimulation::class.java.getDeclaredField("floor").apply { isAccessible = true }
+
+        fun makeFloorWithObstacles(obs: List<ObstacleSim>): com.example.game.DungeonFloor =
+            com.example.game.DungeonFloor(
+                1, Biome.CEMETERY, 24, 24,
+                ByteArray(24 * 24) { com.example.game.TILE_FLOOR },
+                10f, 10f, 18f, 18f,
+                false, emptyList(), mutableListOf(), mutableListOf(), 9500L + obs.size,
+                obstacles = obs,
+                level1 = flatL1
+            )
+
+        // 1. Open space: zero arm bending, identical to collision disabled
+        floorField.set(sim, makeFloorWithObstacles(emptyList()))
+        sim.hero.x = 12.0f
+        sim.hero.z = 12.0f
+        sim.hero.yaw = 0f
+
+        val openAnim = com.example.gl.HeroAnimator()
+        val openPose = openAnim.update(sim, 0.016f, armCollisionEnabled = true)
+        val baseAnim = com.example.gl.HeroAnimator()
+        val basePose = baseAnim.update(sim, 0.016f, armCollisionEnabled = false)
+        assertEquals(basePose.leftElbowPitch, openPose.leftElbowPitch, 0.001f)
+        assertEquals(basePose.rightElbowPitch, openPose.rightElbowPitch, 0.001f)
+
+        // 2. Wall directly ahead (+Z) at z = 12.75 (halfD = 0.25 -> front surface at z = 12.50):
+        // Hero stands at z = 12.14 facing +Z (0.36m from surface); BOTH elbows bend deeply & weapon/shield tuck inward!
+        val frontWall = ObstacleSim(1, ObstacleKind.WALL_SEGMENT, x = 12.0f, z = 12.75f, halfW = 3.0f, halfD = 0.25f, height = 2.6f)
+        floorField.set(sim, makeFloorWithObstacles(listOf(frontWall)))
+        sim.hero.x = 12.0f
+        sim.hero.z = 12.14f
+        sim.hero.yaw = 0f
+
+        val frontAnim = com.example.gl.HeroAnimator()
+        repeat(15) {
+            frontAnim.update(sim, 0.03f, renderTime = it * 0.03f, armCollisionEnabled = true)
+        }
+        val bentPose = frontAnim.update(sim, 0.03f, renderTime = 0.45f, armCollisionEnabled = true)
+        assertTrue(
+            "Left elbow must bend deeply near front wall (was ${bentPose.leftElbowPitch}, base ${basePose.leftElbowPitch})",
+            bentPose.leftElbowPitch < basePose.leftElbowPitch - 35f
+        )
+        assertTrue(
+            "Right elbow must bend deeply near front wall (was ${bentPose.rightElbowPitch}, base ${basePose.rightElbowPitch})",
+            bentPose.rightElbowPitch < basePose.rightElbowPitch - 35f
+        )
+        assertTrue("Left sword wrist pitches upward clear of wall (${bentPose.weaponPitch})", bentPose.weaponPitch < -5f)
+        assertTrue("Right shield tucks inward clear of wall (${bentPose.shieldYaw})", bentPose.shieldYaw < -5f)
+
+        // 3. Shield block right against front wall retracts shieldPushZ safely
+        sim.hero.isBlocking = true
+        val blockBase = baseAnim.update(sim, 0.03f, armCollisionEnabled = false)
+        repeat(12) {
+            frontAnim.update(sim, 0.03f, renderTime = 0.5f + it * 0.03f, armCollisionEnabled = true)
+        }
+        val blockBent = frontAnim.update(sim, 0.03f, renderTime = 0.9f, armCollisionEnabled = true)
+        assertTrue("Shield block must retract shieldPushZ near wall (${blockBent.shieldPushZ} < ${blockBase.shieldPushZ})", blockBent.shieldPushZ < blockBase.shieldPushZ - 0.04f)
+        sim.hero.isBlocking = false
+
+        // 4. Held torch right against front wall keeps torch in hand, bends elbow & adjusts torchPitchOffset
+        sim.hero.hasTorch = true
+        sim.hero.torchActive = true
+        sim.hero.torchSwapTimer = 0f
+        repeat(15) {
+            frontAnim.update(sim, 0.03f, renderTime = 1.0f + it * 0.03f, armCollisionEnabled = true)
+        }
+        val torchBent = frontAnim.update(sim, 0.03f, renderTime = 1.5f, armCollisionEnabled = true)
+        assertTrue(torchBent.holdingTorch)
+        assertTrue("Torch arm elbow must bend near front wall (${torchBent.rightElbowPitch})", torchBent.rightElbowPitch < -80f)
+        assertTrue("Torch pitch offset must keep torch upright (${torchBent.torchPitchOffset})", kotlin.math.abs(torchBent.torchPitchOffset) > 1f)
+        sim.hero.torchActive = false
+
+        // 5. Side wall on LEFT (-X) side only bends LEFT arm, leaving RIGHT arm nearly unbent
+        val solver = com.example.game.ArmCollisionSolver()
+        val leftSideWall = ObstacleSim(2, ObstacleKind.WALL_SEGMENT, x = 11.42f, z = 12.0f, halfW = 0.20f, halfD = 3.0f, height = 2.6f)
+        val sideFloor = makeFloorWithObstacles(listOf(leftSideWall))
+        repeat(15) {
+            solver.solve(
+                floor = sideFloor, heroX = 12.0f, heroY = 0f, heroZ = 12.0f, heroYawRad = 0f,
+                extraSpinYawDeg = 0f, rootX = 0f, rootY = 0f, rootZ = 0f,
+                pelvisYaw = 0f, pelvisPitch = 0f, pelvisRoll = 0f,
+                spineYaw = 0f, spinePitch = 0f, spineRoll = 0f,
+                baseLeftArmPitch = -18f, baseLeftArmRoll = -14f, baseLeftArmYaw = 6f, baseLeftElbowPitch = -46f,
+                baseWeaponPitch = 0f, baseWeaponRoll = 0f, baseWeaponYaw = 0f,
+                baseRightArmPitch = -28f, baseRightArmRoll = 14f, baseRightArmYaw = -18f, baseRightElbowPitch = -62f,
+                baseShieldPushZ = 0f, baseShieldYaw = 0f,
+                hasWeapon = true, weaponKind = com.example.model.WeaponKind.SWORD,
+                hasShield = true, isBuckler = false, holdingTorch = false, holdingFlask = false,
+                swingActive = false, enabled = true, marginM = 0.22f, maxElbowBendDeg = 126f, dt = 0.03f
+            )
+        }
+        assertTrue("Left side wall must fold left arm (${solver.leftFold})", solver.leftFold > 0.45f)
+        assertTrue("Right arm must stay clear when obstacle is only on left (${solver.rightFold})", solver.rightFold < 0.05f)
+
+        // 6. Rear wall (-Z while hero faces +Z): elbow folds forward rather than pulling upper arm backward into wall
+        solver.reset()
+        val rearWall = ObstacleSim(3, ObstacleKind.WALL_SEGMENT, x = 12.0f, z = 11.46f, halfW = 3.0f, halfD = 0.25f, height = 2.6f)
+        val rearFloor = makeFloorWithObstacles(listOf(rearWall))
+        repeat(15) {
+            solver.solve(
+                floor = rearFloor, heroX = 12.0f, heroY = 0f, heroZ = 12.0f, heroYawRad = 0f,
+                extraSpinYawDeg = 0f, rootX = 0f, rootY = 0f, rootZ = 0f,
+                pelvisYaw = 0f, pelvisPitch = 0f, pelvisRoll = 0f,
+                spineYaw = 0f, spinePitch = 0f, spineRoll = 0f,
+                baseLeftArmPitch = 28f, baseLeftArmRoll = -14f, baseLeftArmYaw = 6f, baseLeftElbowPitch = -32f,
+                baseWeaponPitch = 0f, baseWeaponRoll = 0f, baseWeaponYaw = 0f,
+                baseRightArmPitch = 28f, baseRightArmRoll = 14f, baseRightArmYaw = -18f, baseRightElbowPitch = -32f,
+                baseShieldPushZ = 0f, baseShieldYaw = 0f,
+                hasWeapon = true, weaponKind = com.example.model.WeaponKind.SWORD,
+                hasShield = true, isBuckler = false, holdingTorch = false, holdingFlask = false,
+                swingActive = false, enabled = true, marginM = 0.22f, maxElbowBendDeg = 126f, dt = 0.03f
+            )
+        }
+        assertTrue("Rear obstacle must bend left elbow forward (${solver.outLeftElbowPitch})", solver.outLeftElbowPitch < -70f)
+        assertTrue("Rear obstacle must NOT pull left upper arm backward (${solver.outLeftArmPitch})", solver.outLeftArmPitch <= 28f)
+    }
 }

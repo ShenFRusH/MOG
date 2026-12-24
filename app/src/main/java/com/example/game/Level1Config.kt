@@ -162,6 +162,11 @@ data class Level1Config(
     val roomFogEnabled: Boolean = true,
     val torchWallOcclusionEnabled: Boolean = true,
 
+    // Procedural Arm & Held-Item Wall/Object Collision Bending (v1.2.14)
+    val armCollisionEnabled: Boolean = true,
+    val armCollisionMarginM: Float = ARM_COLLISION_MARGIN_M,
+    val armMaxElbowBendDeg: Float = ARM_MAX_ELBOW_BEND_DEG,
+
     // Melee Auto-Aim (v1.2.1)
     val autoAimExtraRangeCells: Float = 1.0f,
     val autoAimConeHalfDeg: Float = 45.0f,
@@ -202,6 +207,8 @@ data class Level1Config(
         const val CUT_FADE_SEC = 0.20f
         const val CUT_HERO_MARGIN_M = 0.28f
         const val ROOF_FADE_SEC = 0.25f
+        const val ARM_COLLISION_MARGIN_M = 0.22f
+        const val ARM_MAX_ELBOW_BEND_DEG = 126f
 
         // Simulation, AI, A*, and HUD pacing constants (v1.2.10)
         const val SIM_HZ = 60
@@ -266,6 +273,11 @@ data class Level1RuntimeDebugState(
     val roofFadeSec: Float = LEVEL1_CONFIG.roofFadeSec,
     val roomFogEnabled: Boolean = LEVEL1_CONFIG.roomFogEnabled,
     val torchWallOcclusionEnabled: Boolean = LEVEL1_CONFIG.torchWallOcclusionEnabled,
+
+    // Procedural Arm & Held-Item Wall/Object Collision Bending (v1.2.14)
+    val armCollisionEnabled: Boolean = LEVEL1_CONFIG.armCollisionEnabled,
+    val armCollisionMarginM: Float = LEVEL1_CONFIG.armCollisionMarginM,
+    val armMaxElbowBendDeg: Float = LEVEL1_CONFIG.armMaxElbowBendDeg,
 
     // Profiling Debug-HUD (OFF by default) & Scene A/B Toggles
     val perfDebugHudEnabled: Boolean = false,
@@ -338,6 +350,9 @@ data class Level1RuntimeDebugState(
         appendLine("roofFadeSec = ${"%.2f".format(roofFadeSec)}f,")
         appendLine("roomFogEnabled = $roomFogEnabled,")
         appendLine("torchWallOcclusionEnabled = $torchWallOcclusionEnabled,")
+        appendLine("armCollisionEnabled = $armCollisionEnabled,")
+        appendLine("armCollisionMarginM = ${"%.2f".format(armCollisionMarginM)}f,")
+        appendLine("armMaxElbowBendDeg = ${"%.0f".format(armMaxElbowBendDeg)}f,")
         append("maxDynamicLights = $maxDynamicLights")
     }
 }

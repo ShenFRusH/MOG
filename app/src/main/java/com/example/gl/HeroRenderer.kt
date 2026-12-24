@@ -635,7 +635,7 @@ class HeroRenderer(
             if (pose.holdingFlask) {
                 drawFlask(lit, vpMatrix, flash)
             } else if (pose.holdingTorch) {
-                drawHeldTorch(lit, vpMatrix, textures, flash)
+                drawHeldTorch(lit, vpMatrix, textures, pose, flash)
             }
         }
         pop()
@@ -645,12 +645,13 @@ class HeroRenderer(
         lit: LitProgram,
         vpMatrix: FloatArray,
         textures: TextureAtlas,
+        pose: HeroPose,
         flash: Float
     ) {
         push()
         translate(0.02f, -0.02f, 0.05f)
-        // Angle torch upright relative to world while gripped in the raised right hand
-        rotX(108f)
+        // Angle torch upright relative to world while gripped in the raised/bent right hand
+        rotX(108f + pose.torchPitchOffset)
         // Wooden handle & pitch-soaked burning head
         emitScaled(lit, vpMatrix, meshes.cylinder, textures.torchTex, 0f, 0.16f, 0f, 0.055f, 0.52f, 0.055f, 0.90f, 0.78f, 0.66f, 0.12f, flash)
         emitScaled(lit, vpMatrix, meshes.cylinder, textures.iron, 0f, 0.36f, 0f, 0.095f, 0.045f, 0.095f, 0.50f, 0.46f, 0.44f, 0.45f, flash)

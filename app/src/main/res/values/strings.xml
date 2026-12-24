@@ -296,6 +296,10 @@
     <string name="debug_cut_readout">R ног: %1$.2f · R экр: %2$.2f м (%3$s) · крыши С:%4$.2f Х:%5$.2f</string>
     <string name="debug_cut_state_inside">в здании</string>
     <string name="debug_cut_state_outside">снаружи</string>
+    <string name="debug_arm_section">Коллизия рук и локтей</string>
+    <string name="debug_arm_enabled_toggle">Сгибание рук у стен и объектов</string>
+    <string name="debug_arm_margin">Запас сгибания у препятствий: %1$.2f м</string>
+    <string name="debug_arm_max_elbow">Макс. сгиб локтя: %1$.0f°</string>
     <string name="debug_copy_config">Скопировать конфиг</string>
     <string name="debug_config_copied">Конфиг скопирован</string>
     <string name="debug_reset_config">Сброс</string>

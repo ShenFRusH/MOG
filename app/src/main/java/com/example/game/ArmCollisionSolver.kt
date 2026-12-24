@@ -62,7 +62,7 @@ class ArmCollisionSolver {
     private var nearPropCount = 0
     private val nearChests = arrayOfNulls<ChestSim>(MAX_NEAR_CHESTS)
     private var nearChestCount = 0
-    private val nearBraziers = arrayOfNulls<BrazierSim>(MAX_NEAR_BRAZIERS)
+    private val nearBraziers = arrayOfNulls<BrazierLight>(MAX_NEAR_BRAZIERS)
     private var nearBrazierCount = 0
 
     // Pure Kotlin 4x4 matrix scratch buffers
@@ -894,8 +894,8 @@ class ArmCollisionSolver {
             if (qz < bestDist) { bestDist = qz; bestNx = 0f; bestNz = 1f }
             if (worldH - qz < bestDist) { bestDist = worldH - qz; bestNx = 0f; bestNz = -1f }
         } else {
-            val cx = floor(qx / cs).toInt()
-            val cz = floor(qz / cs).toInt()
+            val cx = kotlin.math.floor(qx / cs).toInt()
+            val cz = kotlin.math.floor(qz / cs).toInt()
             for (tz in (cz - 1)..(cz + 1)) {
                 for (tx in (cx - 1)..(cx + 1)) {
                     if (!floor.isWalkable(tx, tz)) {
@@ -1152,7 +1152,7 @@ class ArmCollisionSolver {
         private const val MAX_NEAR_CHESTS = 16
         private const val MAX_NEAR_BRAZIERS = 16
 
-        private const val DEG_TO_RAD = (PI / 180.0).toFloat()
-        private const val RAD_TO_DEG = (180.0 / PI).toFloat()
+        private const val DEG_TO_RAD = 0.017453292f
+        private const val RAD_TO_DEG = 57.29578f
     }
 }

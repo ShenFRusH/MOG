@@ -167,6 +167,17 @@ data class Level1Config(
     val armCollisionMarginM: Float = ARM_COLLISION_MARGIN_M,
     val armMaxElbowBendDeg: Float = ARM_MAX_ELBOW_BEND_DEG,
 
+    // Vertical Movement & Polygon Testing Arena (v1.2.15)
+    val jumpEnabled: Boolean = true,
+    val verticalGravity: Float = 22.0f,
+    val jumpVelocity: Float = 7.4f,
+    val maxStepUpHeightM: Float = 0.44f,
+    val maxWalkableSlopeDeg: Float = 34f,
+    val stairSnapDistM: Float = 0.35f,
+    val stepSmoothRate: Float = 16.0f,
+    val dummyAttacksEnabled: Boolean = true,
+    val showVerticalDebug: Boolean = true,
+
     // Melee Auto-Aim (v1.2.1)
     val autoAimExtraRangeCells: Float = 1.0f,
     val autoAimConeHalfDeg: Float = 45.0f,
@@ -310,15 +321,15 @@ data class Level1RuntimeDebugState(
     val perfAdpf: Boolean = true,
 
     // Vertical Movement & Polygon Testing Arena (v1.2.15)
-    val jumpEnabled: Boolean = true,
-    val verticalGravity: Float = 22.0f,
-    val jumpVelocity: Float = 7.4f,
-    val maxStepUpHeightM: Float = 0.44f,
-    val maxWalkableSlopeDeg: Float = 34f,
-    val stairSnapDistM: Float = 0.35f,
-    val stepSmoothRate: Float = 16.0f,
-    val dummyAttacksEnabled: Boolean = true,
-    val showVerticalDebug: Boolean = true
+    val jumpEnabled: Boolean = LEVEL1_CONFIG.jumpEnabled,
+    val verticalGravity: Float = LEVEL1_CONFIG.verticalGravity,
+    val jumpVelocity: Float = LEVEL1_CONFIG.jumpVelocity,
+    val maxStepUpHeightM: Float = LEVEL1_CONFIG.maxStepUpHeightM,
+    val maxWalkableSlopeDeg: Float = LEVEL1_CONFIG.maxWalkableSlopeDeg,
+    val stairSnapDistM: Float = LEVEL1_CONFIG.stairSnapDistM,
+    val stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate,
+    val dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled,
+    val showVerticalDebug: Boolean = LEVEL1_CONFIG.showVerticalDebug
 ) {
     fun effectiveGroundFogDensity(): Float = if (fogGroundEnabled) fogGroundDensity else 0f
 

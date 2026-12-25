@@ -669,7 +669,11 @@ data class Level1DebugSnapshot(
     val heroGrounded: Boolean = true,
     val heroOnStairs: Boolean = false,
     val heroSlopeDeg: Float = 0f,
-    val isSandbox: Boolean = false
+    val isSandbox: Boolean = false,
+    val heroMoveSpeedMps: Float = 0f,
+    val heroMovePhaseCode: Int = 0,
+    val speedGraphSamples: List<Float> = emptyList(),
+    val speedGraphPhases: List<Int> = emptyList()
 )
 
 data class StatBreakdown(

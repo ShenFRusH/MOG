@@ -30,6 +30,7 @@ import com.example.game.FixedTimestepAccumulator
 import com.example.game.LEVEL1_CONFIG
 import com.example.game.Level1Config
 import com.example.game.Level1RuntimeDebugState
+import com.example.game.LocomotionProfile
 import com.example.game.LootKind
 import com.example.game.NaturePropData
 import com.example.game.NaturePropKind
@@ -235,6 +236,9 @@ class IsometricGLRenderer(
     private var camX = 0f
     private var camY = 0f
     private var camZ = 0f
+    private var camVelX = 0f
+    private var camVelY = 0f
+    private var camVelZ = 0f
     private var camInitialized = false
     private var torchLightBlend = 0f
     private var lastFrameDrawCalls = 0
@@ -323,6 +327,9 @@ class IsometricGLRenderer(
         dungeonMeshes = null
         cemeteryMeshes = null
         camInitialized = false
+        camVelX = 0f
+        camVelY = 0f
+        camVelZ = 0f
         torchLightBlend = 0f
         resetLightAndOcclusionState()
         lastShadowHeroX = Float.NaN
@@ -480,6 +487,9 @@ class IsometricGLRenderer(
                 camX = hero.x
                 camZ = hero.z
                 camY = hero.supportGroundY
+                camVelX = 0f
+                camVelY = 0f
+                camVelZ = 0f
                 camInitialized = true
                 shadowDirty = true
                 lastShadowHeroX = Float.NaN
@@ -544,16 +554,23 @@ class IsometricGLRenderer(
                 lastAppliedAspect = aspect
             }
 
-            if (!camInitialized) {
+            val camJumpSq = (renderHeroX - camX) * (renderHeroX - camX) + (renderHeroZ - camZ) * (renderHeroZ - camZ)
+            val isTeleportSnap = hdx == 0f && hdz == 0f && camJumpSq > 16f
+            if (!camInitialized || isTeleportSnap) {
                 camX = renderHeroX
                 camZ = renderHeroZ
                 camY = camTargetY
+                camVelX = 0f
+                camVelY = 0f
+                camVelZ = 0f
                 camInitialized = true
             } else {
-                val smooth = (1f - kotlin.math.exp(-cfg.cameraSmoothRate * dt))
-                camX += (renderHeroX - camX) * smooth
-                camZ += (renderHeroZ - camZ) * smooth
-                camY += (camTargetY - camY) * smooth
+                val (nx, vx) = LocomotionProfile.criticallyDampedStep(camX, renderHeroX, camVelX, dbg.cameraFollowTauSec, dt)
+                val (nz, vz) = LocomotionProfile.criticallyDampedStep(camZ, renderHeroZ, camVelZ, dbg.cameraFollowTauSec, dt)
+                val (ny, vy) = LocomotionProfile.criticallyDampedStep(camY, camTargetY, camVelY, dbg.cameraFollowTauSec, dt)
+                camX = nx; camVelX = vx
+                camZ = nz; camVelZ = vz
+                camY = ny; camVelY = vy
             }
 
             val shake = if (greyboxMode) 0f else simulation.shakeIntensity * cfg.cameraShakeFactor
@@ -623,6 +640,7 @@ class IsometricGLRenderer(
                 cutawayController.reset()
             }
 
+            val renderGaitPhase = hero.prevGaitPhase + (hero.gaitPhase - hero.prevGaitPhase) * hAlpha
             val heroPose = heroAnimator.update(
                 sim = simulation,
                 dtRaw = dt,
@@ -638,7 +656,16 @@ class IsometricGLRenderer(
                 renderZ = renderHeroZ,
                 armCollisionEnabled = dbg.armCollisionEnabled,
                 armCollisionMarginM = dbg.armCollisionMarginM,
-                armMaxElbowBendDeg = dbg.armMaxElbowBendDeg
+                armMaxElbowBendDeg = dbg.armMaxElbowBendDeg,
+                renderGaitPhase = renderGaitPhase,
+                stepLengthM = dbg.stepLengthM,
+                gaitK0Deg = dbg.gaitK0Deg,
+                gaitK1Deg = dbg.gaitK1Deg,
+                gaitRootBounceM = dbg.gaitRootBounceM,
+                gaitRootSwayM = dbg.gaitRootSwayM,
+                gaitPelvisYawDeg = dbg.gaitPelvisYawDeg,
+                gaitArmSwingDeg = dbg.gaitArmSwingDeg,
+                poseBlendSec = dbg.poseBlendSec
             )
             lit.resetDrawCalls()
 

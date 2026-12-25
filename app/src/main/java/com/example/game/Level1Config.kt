@@ -178,27 +178,42 @@ data class Level1Config(
     val dummyAttacksEnabled: Boolean = true,
     val showVerticalDebug: Boolean = false,
 
-    // Step-based floor locomotion (v1.2.16)
+    // Step-based floor locomotion & continuous profiles (v1.2.17)
     val stepMoveEnabled: Boolean = true,
     val stepLengthM: Float = 0.78f,
     val stepDurationSec: Float = 0.28f,
-    val stepSettleSec: Float = 0.18f,
-    val stepTurnRateRad: Float = 14.0f,
+    val stepRipple: Float = LocomotionProfile.DEFAULT_STEP_RIPPLE,
+    val stepSettleSec: Float = 0.28f,
+    val stepCommitPhase: Float = LocomotionProfile.DEFAULT_STEP_COMMIT_PHASE,
+    val stickStartThreshold: Float = LocomotionProfile.DEFAULT_STICK_START_THRESHOLD,
+    val stickHoldThreshold: Float = LocomotionProfile.DEFAULT_STICK_HOLD_THRESHOLD,
+    val stepTurnRateDeg: Float = LocomotionProfile.DEFAULT_STEP_TURN_RATE_DEG,
+    val stepTurnRateRad: Float = 12.56637f,
+
+    // Path-driven gait & pose blending & camera follow
+    val gaitK0Deg: Float = LocomotionProfile.DEFAULT_GAIT_K0_DEG,
+    val gaitK1Deg: Float = LocomotionProfile.DEFAULT_GAIT_K1_DEG,
+    val gaitRootBounceM: Float = LocomotionProfile.DEFAULT_GAIT_ROOT_BOUNCE_M,
+    val gaitRootSwayM: Float = LocomotionProfile.DEFAULT_GAIT_ROOT_SWAY_M,
+    val gaitPelvisYawDeg: Float = LocomotionProfile.DEFAULT_GAIT_PELVIS_YAW_DEG,
+    val gaitArmSwingDeg: Float = LocomotionProfile.DEFAULT_GAIT_ARM_SWING_DEG,
+    val poseBlendSec: Float = LocomotionProfile.DEFAULT_POSE_BLEND_SEC,
+    val cameraFollowTauSec: Float = LocomotionProfile.DEFAULT_CAMERA_FOLLOW_TAU_SEC,
 
     // 3-phase Dash (prep half-step -> 2-cell burst -> inertia step) with full i-frames
-    val dashPrepDistM: Float = 0.40f,
-    val dashPrepSec: Float = 0.11f,
+    val dashPrepDistM: Float = 0.39f,
+    val dashPrepSec: Float = 0.0975f,
     val dashBurstDistM: Float = 2.00f,
     val dashBurstSec: Float = 0.20f,
-    val dashRecoveryDistM: Float = 0.72f,
-    val dashRecoverySec: Float = 0.16f,
+    val dashRecoveryDistM: Float = 0.78f,
+    val dashRecoverySec: Float = 0.195f,
 
     // 3-phase Jump (prep half-step -> locked 2-cell leap -> inertia step)
-    val jumpPrepDistM: Float = 0.40f,
-    val jumpPrepSec: Float = 0.12f,
+    val jumpPrepDistM: Float = 0.39f,
+    val jumpPrepSec: Float = 0.167f,
     val jumpAirDistM: Float = 2.00f,
-    val jumpRecoveryDistM: Float = 0.68f,
-    val jumpRecoverySec: Float = 0.18f,
+    val jumpRecoveryDistM: Float = 0.78f,
+    val jumpRecoverySec: Float = 0.334f,
 
     // Melee Auto-Aim (v1.2.1)
     val autoAimExtraRangeCells: Float = 1.0f,
@@ -353,12 +368,27 @@ data class Level1RuntimeDebugState(
     val dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled,
     val showVerticalDebug: Boolean = LEVEL1_CONFIG.showVerticalDebug,
 
-    // Step-based floor locomotion (v1.2.16)
+    // Step-based floor locomotion & continuous profiles (v1.2.17)
     val stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled,
     val stepLengthM: Float = LEVEL1_CONFIG.stepLengthM,
     val stepDurationSec: Float = LEVEL1_CONFIG.stepDurationSec,
+    val stepRipple: Float = LEVEL1_CONFIG.stepRipple,
     val stepSettleSec: Float = LEVEL1_CONFIG.stepSettleSec,
+    val stepCommitPhase: Float = LEVEL1_CONFIG.stepCommitPhase,
+    val stickStartThreshold: Float = LEVEL1_CONFIG.stickStartThreshold,
+    val stickHoldThreshold: Float = LEVEL1_CONFIG.stickHoldThreshold,
+    val stepTurnRateDeg: Float = LEVEL1_CONFIG.stepTurnRateDeg,
     val stepTurnRateRad: Float = LEVEL1_CONFIG.stepTurnRateRad,
+
+    // Path-driven gait, pose blend & camera follow
+    val gaitK0Deg: Float = LEVEL1_CONFIG.gaitK0Deg,
+    val gaitK1Deg: Float = LEVEL1_CONFIG.gaitK1Deg,
+    val gaitRootBounceM: Float = LEVEL1_CONFIG.gaitRootBounceM,
+    val gaitRootSwayM: Float = LEVEL1_CONFIG.gaitRootSwayM,
+    val gaitPelvisYawDeg: Float = LEVEL1_CONFIG.gaitPelvisYawDeg,
+    val gaitArmSwingDeg: Float = LEVEL1_CONFIG.gaitArmSwingDeg,
+    val poseBlendSec: Float = LEVEL1_CONFIG.poseBlendSec,
+    val cameraFollowTauSec: Float = LEVEL1_CONFIG.cameraFollowTauSec,
 
     // 3-phase Dash
     val dashPrepDistM: Float = LEVEL1_CONFIG.dashPrepDistM,
@@ -375,6 +405,19 @@ data class Level1RuntimeDebugState(
     val jumpRecoveryDistM: Float = LEVEL1_CONFIG.jumpRecoveryDistM,
     val jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec
 ) {
+    val computedDashPrepDistM: Float get() = LocomotionProfile.dashPrepDistM(stepLengthM)
+    val computedDashPrepSec: Float get() = LocomotionProfile.dashPrepSec(stepLengthM, dashBurstDistM, dashBurstSec)
+    val computedDashRecoveryDistM: Float get() = LocomotionProfile.dashRecoveryDistM(stepLengthM)
+    val computedDashRecoverySec: Float get() = LocomotionProfile.dashRecoverySec(stepLengthM, dashBurstDistM, dashBurstSec)
+    val computedDashEdgeSpeedMps: Float get() = LocomotionProfile.dashEdgeSpeed(dashBurstDistM, dashBurstSec)
+    val computedDashPeakSpeedMps: Float get() = LocomotionProfile.dashPeakSpeed(dashBurstDistM, dashBurstSec)
+
+    val computedJumpPrepDistM: Float get() = LocomotionProfile.jumpPrepDistM(stepLengthM)
+    val computedJumpPrepSec: Float get() = LocomotionProfile.jumpPrepSec(stepLengthM, jumpAirDistM, jumpVelocity, verticalGravity)
+    val computedJumpRecoveryDistM: Float get() = LocomotionProfile.jumpRecoveryDistM(stepLengthM)
+    val computedJumpRecoverySec: Float get() = LocomotionProfile.jumpRecoverySec(stepLengthM, jumpAirDistM, jumpVelocity, verticalGravity)
+    val computedJumpAirSpeedMps: Float get() = LocomotionProfile.jumpAirSpeed(jumpAirDistM, jumpVelocity, verticalGravity)
+
     fun effectiveGroundFogDensity(): Float = if (fogGroundEnabled) fogGroundDensity else 0f
 
     fun effectiveFogPlaneY(): Float = fogGroundHeight * fogLayerHeightFrac

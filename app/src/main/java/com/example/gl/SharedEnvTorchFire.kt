@@ -168,26 +168,31 @@ object SharedEnvTorchFire {
 }
 
 /**
- * Allocation-free ring/queue tracker of recent hero XZ positions for optional ground-fog
- * wake carving that smoothly closes back in after [fadeSec].
+ * Allocation-free ring/queue tracker of recent hero XZ positions for ground-fog
+ * wake carving whose length and fade are driven by traveled path distance.
  */
 class HeroFogTrailTracker {
     companion object {
         const val MAX_NODES = 7
+        const val DEFAULT_PATH_REF_SPEED_MPS = 2.2f
     }
 
     private val nodeX = FloatArray(MAX_NODES)
     private val nodeZ = FloatArray(MAX_NODES)
-    private val nodeAgeSec = FloatArray(MAX_NODES)
+    private val nodeSpawnDistM = FloatArray(MAX_NODES)
     var nodeCount: Int = 0
         private set
 
+    private var cumulativeDistM = 0f
+    private var prevHeroX = 0f
+    private var prevHeroZ = 0f
     private var anchorX = 0f
     private var anchorZ = 0f
     private var anchorInitialized = false
 
     fun reset() {
         nodeCount = 0
+        cumulativeDistM = 0f
         anchorInitialized = false
     }
 
@@ -203,32 +208,41 @@ class HeroFogTrailTracker {
             reset()
             return 0
         }
-        val safeDt = dt.coerceIn(0f, 0.25f)
+        val fadeDistM = (fadeSec * DEFAULT_PATH_REF_SPEED_MPS).coerceAtLeast(0.4f)
         val safeStep = sampleStepM.coerceIn(0.15f, 1.50f)
 
         if (!anchorInitialized) {
+            prevHeroX = heroX
+            prevHeroZ = heroZ
             anchorX = heroX
             anchorZ = heroZ
+            cumulativeDistM = 0f
             anchorInitialized = true
             nodeCount = 0
             return 0
         }
 
         // Guard against teleports / level transitions
-        val jumpSq = (heroX - anchorX) * (heroX - anchorX) + (heroZ - anchorZ) * (heroZ - anchorZ)
-        if (jumpSq > 16f) {
+        val stepMoveDist = hypot(heroX - prevHeroX, heroZ - prevHeroZ)
+        if (stepMoveDist > 4.0f) {
             nodeCount = 0
+            prevHeroX = heroX
+            prevHeroZ = heroZ
             anchorX = heroX
             anchorZ = heroZ
+            cumulativeDistM = 0f
             return 0
         }
+        cumulativeDistM += stepMoveDist
+        prevHeroX = heroX
+        prevHeroZ = heroZ
 
-        // Advance node ages and expire oldest head nodes once they exceed fadeSec
+        // Expire oldest head nodes once hero has walked at least fadeDistM past them
         if (nodeCount > 0) {
             var drop = 0
             for (i in 0 until nodeCount) {
-                nodeAgeSec[i] += safeDt
-                if (i == drop && nodeAgeSec[i] >= fadeSec) {
+                val distSinceSpawn = cumulativeDistM - nodeSpawnDistM[i]
+                if (i == drop && distSinceSpawn >= fadeDistM) {
                     drop++
                 }
             }
@@ -239,7 +253,7 @@ class HeroFogTrailTracker {
                 } else {
                     System.arraycopy(nodeX, drop, nodeX, 0, rem)
                     System.arraycopy(nodeZ, drop, nodeZ, 0, rem)
-                    System.arraycopy(nodeAgeSec, drop, nodeAgeSec, 0, rem)
+                    System.arraycopy(nodeSpawnDistM, drop, nodeSpawnDistM, 0, rem)
                     nodeCount = rem
                 }
             }
@@ -248,11 +262,11 @@ class HeroFogTrailTracker {
         // Record anchor when hero starts moving from idle, or record a new node every sampleStepM
         val moveDist = hypot(heroX - anchorX, heroZ - anchorZ)
         if (nodeCount == 0 && moveDist >= 0.08f) {
-            pushNode(anchorX, anchorZ)
+            pushNode(anchorX, anchorZ, cumulativeDistM)
             anchorX = heroX
             anchorZ = heroZ
         } else if (moveDist >= safeStep) {
-            pushNode(heroX, heroZ)
+            pushNode(heroX, heroZ, cumulativeDistM)
             anchorX = heroX
             anchorZ = heroZ
         }
@@ -260,29 +274,31 @@ class HeroFogTrailTracker {
         return nodeCount
     }
 
-    private fun pushNode(x: Float, z: Float) {
+    private fun pushNode(x: Float, z: Float, spawnDistM: Float) {
         if (nodeCount >= MAX_NODES) {
             val rem = MAX_NODES - 1
             System.arraycopy(nodeX, 1, nodeX, 0, rem)
             System.arraycopy(nodeZ, 1, nodeZ, 0, rem)
-            System.arraycopy(nodeAgeSec, 1, nodeAgeSec, 0, rem)
+            System.arraycopy(nodeSpawnDistM, 1, nodeSpawnDistM, 0, rem)
             nodeCount = rem
         }
         val idx = nodeCount++
         nodeX[idx] = x
         nodeZ[idx] = z
-        nodeAgeSec[idx] = 0f
+        nodeSpawnDistM[idx] = spawnDistM
     }
 
     /** Packs [MAX_NODES] vec4 uniforms `(x, z, life, 0.0)` into [outVec4] (length >= 28). */
     fun packUniforms(fadeSec: Float, outVec4: FloatArray) {
-        val invFade = if (fadeSec > 0.01f) 1f / fadeSec else 0f
+        val fadeDistM = (fadeSec * DEFAULT_PATH_REF_SPEED_MPS).coerceAtLeast(0.4f)
+        val invFadeDist = 1f / fadeDistM
         for (i in 0 until MAX_NODES) {
             val base = i * 4
             if (i < nodeCount) {
+                val traveled = (cumulativeDistM - nodeSpawnDistM[i]).coerceAtLeast(0f)
                 outVec4[base] = nodeX[i]
                 outVec4[base + 1] = nodeZ[i]
-                outVec4[base + 2] = (1f - nodeAgeSec[i] * invFade).coerceIn(0f, 1f)
+                outVec4[base + 2] = (1f - traveled * invFadeDist).coerceIn(0f, 1f)
                 outVec4[base + 3] = 0f
             } else {
                 outVec4[base] = 0f

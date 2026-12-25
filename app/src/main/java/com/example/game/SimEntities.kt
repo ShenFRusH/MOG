@@ -847,6 +847,7 @@ class HeroSim(
     var dashPhaseTimer: Float = 0f,
     var dashPhaseDuration: Float = 0f,
     var dashTotalDuration: Float = 0f,
+    var dashPhaseCommandedM: Float = 0f,
     // Phased Jump (prep half-step -> locked 2-cell leap -> inertia step)
     var jumpPhase: JumpPhase = JumpPhase.NONE,
     var jumpPhaseTimer: Float = 0f,
@@ -854,14 +855,28 @@ class HeroSim(
     var jumpDirX: Float = 0f,
     var jumpDirZ: Float = 1f,
     var jumpAirSpeed: Float = 0f,
-    // Step-based floor locomotion
+    var jumpPhaseCommandedM: Float = 0f,
+    // Step-based floor locomotion & path-driven gait
     var stepMovePhase: StepMovePhase = StepMovePhase.IDLE,
     var stepPhaseTimer: Float = 0f,
     var stepPhaseDuration: Float = 0f,
+    var stepRefDurationSec: Float = 0.28f,
+    var stepFirstFromIdle: Boolean = true,
+    var stepPhaseCommandedM: Float = 0f,
     var stepDirX: Float = 0f,
     var stepDirZ: Float = 1f,
+    var stepTravelYaw: Float = 0f,
     var stepTargetYaw: Float = 0f,
-    var stepLeadFootRight: Boolean = false
+    var stepLeadFootRight: Boolean = false,
+    var stepCommittedThisStep: Boolean = false,
+    var queuedStepValid: Boolean = false,
+    var queuedStepDirX: Float = 0f,
+    var queuedStepDirZ: Float = 1f,
+    var stickEngaged: Boolean = false,
+    var gaitPhase: Float = 0f,
+    var prevGaitPhase: Float = 0f,
+    var prevFootULeft: Float = 0.25f,
+    var prevFootURight: Float = 0.75f
 ) {
     var radius: Float = 0.40f
     var prevX: Float = x
@@ -881,6 +896,7 @@ class HeroSim(
         prevZ = z
         prevYaw = yaw
         prevWalkCycle = walkCycle
+        prevGaitPhase = gaitPhase
         prevCurrentSpeed = currentSpeed
         prevAttackTimer = attackTimer
         prevSkillAnimTimer = skillAnimTimer

@@ -96,6 +96,7 @@ fun Level1DebugPanel(
 
     // Persistent collapsible section states
     var secStep by rememberSaveable { mutableStateOf(true) }
+    var secGait by rememberSaveable { mutableStateOf(false) }
     var secDash by rememberSaveable { mutableStateOf(true) }
     var secJump by rememberSaveable { mutableStateOf(true) }
     var secVert by rememberSaveable { mutableStateOf(false) }
@@ -184,6 +185,13 @@ fun Level1DebugPanel(
                         overflow = TextOverflow.Ellipsis
                     )
 
+                    SpeedGraphCard(
+                        samples = snapshot.speedGraphSamples,
+                        phases = snapshot.speedGraphPhases,
+                        currentSpeedMps = snapshot.heroMoveSpeedMps,
+                        currentPhaseCode = snapshot.heroMovePhaseCode
+                    )
+
                     // Section 1: Step-Based Floor Locomotion
                     CompactDebugSection(
                         title = stringResource(R.string.debug_step_section),
@@ -212,6 +220,13 @@ fun Level1DebugPanel(
                             onChange = { onUpdateDebugState(debugState.copy(stepDurationSec = it)) }
                         )
                         DebugSliderRow(
+                            label = stringResource(R.string.debug_step_ripple, debugState.stepRipple),
+                            value = debugState.stepRipple,
+                            valueRange = 0.00f..0.45f,
+                            tag = "debug_slider_step_ripple",
+                            onChange = { onUpdateDebugState(debugState.copy(stepRipple = it)) }
+                        )
+                        DebugSliderRow(
                             label = stringResource(R.string.debug_step_settle, debugState.stepSettleSec),
                             value = debugState.stepSettleSec,
                             valueRange = 0.06f..0.45f,
@@ -219,35 +234,120 @@ fun Level1DebugPanel(
                             onChange = { onUpdateDebugState(debugState.copy(stepSettleSec = it)) }
                         )
                         DebugSliderRow(
-                            label = stringResource(R.string.debug_step_turn, debugState.stepTurnRateRad),
-                            value = debugState.stepTurnRateRad,
-                            valueRange = 4f..28f,
+                            label = stringResource(R.string.debug_step_commit, debugState.stepCommitPhase),
+                            value = debugState.stepCommitPhase,
+                            valueRange = 0.40f..0.95f,
+                            tag = "debug_slider_step_commit",
+                            onChange = { onUpdateDebugState(debugState.copy(stepCommitPhase = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_stick_start, debugState.stickStartThreshold),
+                            value = debugState.stickStartThreshold,
+                            valueRange = 0.15f..0.55f,
+                            tag = "debug_slider_stick_start",
+                            onChange = {
+                                val nextStart = it.coerceAtLeast(debugState.stickHoldThreshold + 0.05f)
+                                onUpdateDebugState(debugState.copy(stickStartThreshold = nextStart))
+                            }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_stick_hold, debugState.stickHoldThreshold),
+                            value = debugState.stickHoldThreshold,
+                            valueRange = 0.05f..0.35f,
+                            tag = "debug_slider_stick_hold",
+                            onChange = {
+                                val nextHold = it.coerceAtMost(debugState.stickStartThreshold - 0.05f)
+                                onUpdateDebugState(debugState.copy(stickHoldThreshold = nextHold))
+                            }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_step_turn_deg, debugState.stepTurnRateDeg),
+                            value = debugState.stepTurnRateDeg,
+                            valueRange = 180f..1080f,
                             tag = "debug_slider_step_turn",
-                            onChange = { onUpdateDebugState(debugState.copy(stepTurnRateRad = it)) }
+                            onChange = {
+                                onUpdateDebugState(
+                                    debugState.copy(
+                                        stepTurnRateDeg = it,
+                                        stepTurnRateRad = Math.toRadians(it.toDouble()).toFloat()
+                                    )
+                                )
+                            }
                         )
                     }
 
-                    // Section 2: 3-Phase Dash
+                    // Section 1b: Path-driven Gait, Pose Blend & Camera Follow
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_gait_section),
+                        expanded = secGait,
+                        tag = "debug_gait_section",
+                        onToggle = { secGait = !secGait }
+                    ) {
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_gait_k0, debugState.gaitK0Deg),
+                            value = debugState.gaitK0Deg,
+                            valueRange = 0f..18f,
+                            tag = "debug_slider_gait_k0",
+                            onChange = { onUpdateDebugState(debugState.copy(gaitK0Deg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_gait_k1, debugState.gaitK1Deg),
+                            value = debugState.gaitK1Deg,
+                            valueRange = 25f..80f,
+                            tag = "debug_slider_gait_k1",
+                            onChange = { onUpdateDebugState(debugState.copy(gaitK1Deg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_gait_bounce, debugState.gaitRootBounceM),
+                            value = debugState.gaitRootBounceM,
+                            valueRange = 0.000f..0.060f,
+                            tag = "debug_slider_gait_bounce",
+                            onChange = { onUpdateDebugState(debugState.copy(gaitRootBounceM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_gait_sway, debugState.gaitRootSwayM),
+                            value = debugState.gaitRootSwayM,
+                            valueRange = 0.000f..0.060f,
+                            tag = "debug_slider_gait_sway",
+                            onChange = { onUpdateDebugState(debugState.copy(gaitRootSwayM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_gait_pelvis, debugState.gaitPelvisYawDeg),
+                            value = debugState.gaitPelvisYawDeg,
+                            valueRange = 0f..16f,
+                            tag = "debug_slider_gait_pelvis",
+                            onChange = { onUpdateDebugState(debugState.copy(gaitPelvisYawDeg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_gait_arm, debugState.gaitArmSwingDeg),
+                            value = debugState.gaitArmSwingDeg,
+                            valueRange = 0f..30f,
+                            tag = "debug_slider_gait_arm",
+                            onChange = { onUpdateDebugState(debugState.copy(gaitArmSwingDeg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pose_blend, debugState.poseBlendSec),
+                            value = debugState.poseBlendSec,
+                            valueRange = 0.02f..0.18f,
+                            tag = "debug_slider_pose_blend",
+                            onChange = { onUpdateDebugState(debugState.copy(poseBlendSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_camera_tau, debugState.cameraFollowTauSec),
+                            value = debugState.cameraFollowTauSec,
+                            valueRange = 0.04f..0.30f,
+                            tag = "debug_slider_camera_tau",
+                            onChange = { onUpdateDebugState(debugState.copy(cameraFollowTauSec = it)) }
+                        )
+                    }
+
+                    // Section 2: 3-Phase Dash (Burst editable, Prep/Recovery & seam speeds read-only)
                     CompactDebugSection(
                         title = stringResource(R.string.debug_dash_section),
                         expanded = secDash,
                         tag = "debug_dash_section",
                         onToggle = { secDash = !secDash }
                     ) {
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_dash_prep_dist, debugState.dashPrepDistM),
-                            value = debugState.dashPrepDistM,
-                            valueRange = 0.05f..1.00f,
-                            tag = "debug_slider_dash_prep_dist",
-                            onChange = { onUpdateDebugState(debugState.copy(dashPrepDistM = it)) }
-                        )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_dash_prep_sec, debugState.dashPrepSec),
-                            value = debugState.dashPrepSec,
-                            valueRange = 0.04f..0.35f,
-                            tag = "debug_slider_dash_prep_sec",
-                            onChange = { onUpdateDebugState(debugState.copy(dashPrepSec = it)) }
-                        )
                         DebugSliderRow(
                             label = stringResource(R.string.debug_dash_burst_dist, debugState.dashBurstDistM),
                             value = debugState.dashBurstDistM,
@@ -262,23 +362,33 @@ fun Level1DebugPanel(
                             tag = "debug_slider_dash_burst_sec",
                             onChange = { onUpdateDebugState(debugState.copy(dashBurstSec = it)) }
                         )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_dash_rec_dist, debugState.dashRecoveryDistM),
-                            value = debugState.dashRecoveryDistM,
-                            valueRange = 0.05f..1.50f,
-                            tag = "debug_slider_dash_rec_dist",
-                            onChange = { onUpdateDebugState(debugState.copy(dashRecoveryDistM = it)) }
+                        DebugReadoutRow(
+                            text = stringResource(
+                                R.string.debug_dash_computed_prep,
+                                debugState.computedDashPrepDistM,
+                                debugState.computedDashPrepSec
+                            ),
+                            tag = "debug_dash_computed_prep"
                         )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_dash_rec_sec, debugState.dashRecoverySec),
-                            value = debugState.dashRecoverySec,
-                            valueRange = 0.04f..0.45f,
-                            tag = "debug_slider_dash_rec_sec",
-                            onChange = { onUpdateDebugState(debugState.copy(dashRecoverySec = it)) }
+                        DebugReadoutRow(
+                            text = stringResource(
+                                R.string.debug_dash_computed_rec,
+                                debugState.computedDashRecoveryDistM,
+                                debugState.computedDashRecoverySec
+                            ),
+                            tag = "debug_dash_computed_rec"
+                        )
+                        DebugReadoutRow(
+                            text = stringResource(
+                                R.string.debug_dash_computed_speeds,
+                                debugState.computedDashEdgeSpeedMps,
+                                debugState.computedDashPeakSpeedMps
+                            ),
+                            tag = "debug_dash_computed_speeds"
                         )
                     }
 
-                    // Section 3: 3-Phase Jump
+                    // Section 3: 3-Phase Jump (Air editable, Prep/Recovery & vAir read-only)
                     CompactDebugSection(
                         title = stringResource(R.string.debug_jump_section),
                         expanded = secJump,
@@ -296,20 +406,6 @@ fun Level1DebugPanel(
                             checked = debugState.showVerticalDebug,
                             tag = "debug_toggle_show_vertical_debug",
                             onCheckedChange = { onUpdateDebugState(debugState.copy(showVerticalDebug = it)) }
-                        )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_jump_prep_dist, debugState.jumpPrepDistM),
-                            value = debugState.jumpPrepDistM,
-                            valueRange = 0.05f..1.00f,
-                            tag = "debug_slider_jump_prep_dist",
-                            onChange = { onUpdateDebugState(debugState.copy(jumpPrepDistM = it)) }
-                        )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_jump_prep_sec, debugState.jumpPrepSec),
-                            value = debugState.jumpPrepSec,
-                            valueRange = 0.04f..0.35f,
-                            tag = "debug_slider_jump_prep_sec",
-                            onChange = { onUpdateDebugState(debugState.copy(jumpPrepSec = it)) }
                         )
                         DebugSliderRow(
                             label = stringResource(R.string.debug_jump_air_dist, debugState.jumpAirDistM),
@@ -332,19 +428,28 @@ fun Level1DebugPanel(
                             tag = "debug_slider_vertical_gravity",
                             onChange = { onUpdateDebugState(debugState.copy(verticalGravity = it)) }
                         )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_jump_rec_dist, debugState.jumpRecoveryDistM),
-                            value = debugState.jumpRecoveryDistM,
-                            valueRange = 0.05f..1.50f,
-                            tag = "debug_slider_jump_rec_dist",
-                            onChange = { onUpdateDebugState(debugState.copy(jumpRecoveryDistM = it)) }
+                        DebugReadoutRow(
+                            text = stringResource(
+                                R.string.debug_jump_computed_prep,
+                                debugState.computedJumpPrepDistM,
+                                debugState.computedJumpPrepSec
+                            ),
+                            tag = "debug_jump_computed_prep"
                         )
-                        DebugSliderRow(
-                            label = stringResource(R.string.debug_jump_rec_sec, debugState.jumpRecoverySec),
-                            value = debugState.jumpRecoverySec,
-                            valueRange = 0.04f..0.45f,
-                            tag = "debug_slider_jump_rec_sec",
-                            onChange = { onUpdateDebugState(debugState.copy(jumpRecoverySec = it)) }
+                        DebugReadoutRow(
+                            text = stringResource(
+                                R.string.debug_jump_computed_rec,
+                                debugState.computedJumpRecoveryDistM,
+                                debugState.computedJumpRecoverySec
+                            ),
+                            tag = "debug_jump_computed_rec"
+                        )
+                        DebugReadoutRow(
+                            text = stringResource(
+                                R.string.debug_jump_computed_speed,
+                                debugState.computedJumpAirSpeedMps
+                            ),
+                            tag = "debug_jump_computed_speed"
                         )
                     }
 
@@ -434,22 +539,26 @@ fun Level1DebugPanel(
                                     appendLine("stepMoveEnabled = ${debugState.stepMoveEnabled},")
                                     appendLine("stepLengthM = ${"%.2f".format(debugState.stepLengthM)}f,")
                                     appendLine("stepDurationSec = ${"%.2f".format(debugState.stepDurationSec)}f,")
+                                    appendLine("stepRipple = ${"%.2f".format(debugState.stepRipple)}f,")
                                     appendLine("stepSettleSec = ${"%.2f".format(debugState.stepSettleSec)}f,")
-                                    appendLine("stepTurnRateRad = ${"%.1f".format(debugState.stepTurnRateRad)}f,")
-                                    appendLine("dashPrepDistM = ${"%.2f".format(debugState.dashPrepDistM)}f,")
-                                    appendLine("dashPrepSec = ${"%.2f".format(debugState.dashPrepSec)}f,")
+                                    appendLine("stepCommitPhase = ${"%.2f".format(debugState.stepCommitPhase)}f,")
+                                    appendLine("stickStartThreshold = ${"%.2f".format(debugState.stickStartThreshold)}f,")
+                                    appendLine("stickHoldThreshold = ${"%.2f".format(debugState.stickHoldThreshold)}f,")
+                                    appendLine("stepTurnRateDeg = ${"%.0f".format(debugState.stepTurnRateDeg)}f,")
+                                    appendLine("gaitK0Deg = ${"%.0f".format(debugState.gaitK0Deg)}f,")
+                                    appendLine("gaitK1Deg = ${"%.0f".format(debugState.gaitK1Deg)}f,")
+                                    appendLine("gaitRootBounceM = ${"%.3f".format(debugState.gaitRootBounceM)}f,")
+                                    appendLine("gaitRootSwayM = ${"%.3f".format(debugState.gaitRootSwayM)}f,")
+                                    appendLine("gaitPelvisYawDeg = ${"%.1f".format(debugState.gaitPelvisYawDeg)}f,")
+                                    appendLine("gaitArmSwingDeg = ${"%.1f".format(debugState.gaitArmSwingDeg)}f,")
+                                    appendLine("poseBlendSec = ${"%.2f".format(debugState.poseBlendSec)}f,")
+                                    appendLine("cameraFollowTauSec = ${"%.2f".format(debugState.cameraFollowTauSec)}f,")
                                     appendLine("dashBurstDistM = ${"%.2f".format(debugState.dashBurstDistM)}f,")
                                     appendLine("dashBurstSec = ${"%.2f".format(debugState.dashBurstSec)}f,")
-                                    appendLine("dashRecoveryDistM = ${"%.2f".format(debugState.dashRecoveryDistM)}f,")
-                                    appendLine("dashRecoverySec = ${"%.2f".format(debugState.dashRecoverySec)}f,")
                                     appendLine("jumpEnabled = ${debugState.jumpEnabled},")
-                                    appendLine("jumpPrepDistM = ${"%.2f".format(debugState.jumpPrepDistM)}f,")
-                                    appendLine("jumpPrepSec = ${"%.2f".format(debugState.jumpPrepSec)}f,")
                                     appendLine("jumpAirDistM = ${"%.2f".format(debugState.jumpAirDistM)}f,")
                                     appendLine("jumpVelocity = ${"%.1f".format(debugState.jumpVelocity)}f,")
                                     appendLine("verticalGravity = ${"%.1f".format(debugState.verticalGravity)}f,")
-                                    appendLine("jumpRecoveryDistM = ${"%.2f".format(debugState.jumpRecoveryDistM)}f,")
-                                    appendLine("jumpRecoverySec = ${"%.2f".format(debugState.jumpRecoverySec)}f,")
                                     appendLine("maxStepUpHeightM = ${"%.2f".format(debugState.maxStepUpHeightM)}f,")
                                     appendLine("maxWalkableSlopeDeg = ${"%.0f".format(debugState.maxWalkableSlopeDeg)}f,")
                                     appendLine("stairSnapDistM = ${"%.2f".format(debugState.stairSnapDistM)}f,")
@@ -645,4 +754,22 @@ private fun DebugToggleRow(
                 .testTag(tag)
         )
     }
+}
+
+@Composable
+private fun DebugReadoutRow(
+    text: String,
+    tag: String
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
+        color = AshLinen,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp)
+            .testTag(tag)
+    )
 }

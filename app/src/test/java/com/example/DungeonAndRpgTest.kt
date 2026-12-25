@@ -461,7 +461,7 @@ class DungeonAndRpgTest {
         assertTrue(audio.contains(com.example.model.AudioEvent.FLASK_OPEN))
         assertTrue(!sim.buildHudSnapshot { _, _, _ -> null }.canAffordAttack)
 
-        // Dash immediately cancels drink & refunds charge
+        // Dash immediately cancels drink & refunds charge (AudioEvent.DASH triggers at PREP -> BURST seam)
         input.triggerDash()
         nowMs += 16L
         sim.step(0.016f)
@@ -469,13 +469,16 @@ class DungeonAndRpgTest {
         assertTrue(!sim.hero.flaskHealPending)
         assertEquals(initialCharges, sim.hero.flaskCharges)
         assertEquals(10f, sim.hero.hp, 0.001f)
-        assertTrue(audio.contains(com.example.model.AudioEvent.DASH))
+        assertEquals(com.example.game.DashPhase.PREP, sim.hero.dashPhase)
 
-        // Wait for dash to finish, then drink to completion
-        repeat(15) {
+        // Advance past PREP (~0.10s) into BURST and then until dash completes
+        var dashLoops = 0
+        while (sim.hero.dashPhase != com.example.game.DashPhase.NONE && dashLoops < 45) {
             nowMs += 16L
             sim.step(0.016f)
+            dashLoops++
         }
+        assertTrue(audio.contains(com.example.model.AudioEvent.DASH))
         audio.clear()
         input.triggerFlask()
         // Advance ~0.40s past first gulp (0.22s) and heal (0.32s)
@@ -3042,7 +3045,157 @@ class DungeonAndRpgTest {
         assertTrue("Jump must traverse RECOVERY phase", sawJumpRecovery)
         assertTrue("Jump must finish cleanly within 60 frames", finishedJump)
         val jumpDist = sim.hero.z - 16.0f
-        assertTrue("Phased jump must travel ~3.08m forward (got $jumpDist)", jumpDist > 2.7f && jumpDist < 3.5f)
+        assertTrue("Phased jump must travel ~3.47m forward (got $jumpDist)", jumpDist > 2.7f && jumpDist < 3.7f)
+    }
+
+    @Test
+    fun smoothLocomotionProfilesContinuityAndFootSlipMath() {
+        val s = 0.78f
+        val t = 0.22f
+        val a = com.example.game.LocomotionProfile.DEFAULT_STEP_RIPPLE
+        val vMin = com.example.game.LocomotionProfile.stepVMin(s, t, a)
+
+        // 1. Exact boundary continuity: 0 -> vMin -> vMin -> 0 and exact distances S/2, S, S/2
+        assertEquals(0f, com.example.game.LocomotionProfile.firstStepVel(0f, s, t, a), 0.0001f)
+        assertEquals(vMin, com.example.game.LocomotionProfile.firstStepVel(1f, s, t, a), 0.0001f)
+        assertEquals(vMin, com.example.game.LocomotionProfile.contStepVel(0f, s, t, a), 0.0001f)
+        assertEquals(vMin, com.example.game.LocomotionProfile.contStepVel(1f, s, t, a), 0.0001f)
+        assertEquals(vMin, com.example.game.LocomotionProfile.settleVel(0f, s, t, t, a), 0.0001f)
+        assertEquals(0f, com.example.game.LocomotionProfile.settleVel(1f, s, t, t, a), 0.0001f)
+
+        assertEquals(s * 0.5f, com.example.game.LocomotionProfile.firstStepDist(1f, s, t, a), 0.0001f)
+        assertEquals(s, com.example.game.LocomotionProfile.contStepDist(1f, s, a), 0.0001f)
+        assertEquals(s * 0.5f, com.example.game.LocomotionProfile.settleDist(1f, s, t, a), 0.0001f)
+
+        // 2. Dash profile: PREP + BURST + RECOVERY derived durations & continuous seam speeds
+        val burstDist = 2.0f
+        val burstSec = 0.20f
+        val dashAvg = com.example.game.LocomotionProfile.dashAvgSpeed(burstDist, burstSec)
+        val dashEdge = com.example.game.LocomotionProfile.dashEdgeSpeed(burstDist, burstSec)
+        val dashPeak = com.example.game.LocomotionProfile.dashPeakSpeed(burstDist, burstSec)
+        assertEquals(10.0f, dashAvg, 0.001f)
+        assertEquals(8.0f, dashEdge, 0.001f)
+        assertEquals(8.0f + kotlin.math.PI.toFloat() * 1.0f, dashPeak, 0.001f)
+        assertEquals(burstDist, com.example.game.LocomotionProfile.dashBurstDistAt(1f, burstDist, burstSec), 0.0001f)
+        assertEquals(s * 0.5f, com.example.game.LocomotionProfile.dashPrepDistAt(1f, s), 0.0001f)
+        assertEquals(s, com.example.game.LocomotionProfile.dashRecoveryDistAt(1f, s), 0.0001f)
+
+        // 3. Zero foot-slip math check in stance u in [0, 0.5):
+        // Root advances by deltaS = S * (u / 0.5) = 2 * S * u, while foot local f(u) = (0.5 - 2*u) * S = S/2 - deltaS,
+        // so foot world offset = rootDeltaS + f(u) remains constant at S/2!
+        val worldFootConst = s * 0.5f
+        for (i in 0 until 20) {
+            val u = 0.49f * (i / 20f)
+            val fLocal = (0.5f - 2f * u) * s
+            val rootDelta = 2f * u * s
+            assertEquals("Stance world foot position must stay anchored", worldFootConst, rootDelta + fLocal, 0.0001f)
+        }
+    }
+
+    @Test
+    fun smoothStepHysteresisCommitTurningAndZeroSpeedJumps() {
+        var nowMs = 1_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        val warnings = mutableListOf<String>()
+        val audioEvents = mutableListOf<Pair<AudioEvent, Float>>()
+        sim.listener = object : DungeonSimulation.Listener {
+            override fun onAudio(event: AudioEvent) = Unit
+            override fun onAudioScaled(event: AudioEvent, volumeScale: Float) {
+                audioEvents.add(event to volumeScale)
+            }
+            override fun onLogWarning(tag: String, message: String) {
+                warnings.add("$tag: $message")
+            }
+            override fun onHaptic(heavy: Boolean) = Unit
+            override fun onLevelUp(offer: com.example.model.LevelUpOffer) = Unit
+            override fun onOpenAnvil(state: com.example.model.AnvilState) = Unit
+            override fun onFloorChanged(snapshot: com.example.model.ActiveRunData) = Unit
+            override fun onRunEnded(summary: com.example.model.RunSummaryData) = Unit
+        }
+        sim.startSandbox()
+        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState())
+
+        // 1. Stick hysteresis: 0.22 stays IDLE (< 0.30 start threshold)
+        sim.hero.x = 12.0f
+        sim.hero.z = 16.0f
+        sim.hero.yaw = 0f
+        input.setMove(0.155f, -0.155f) // mag ~0.22
+        repeat(6) {
+            nowMs += 16L
+            sim.step(0.016f)
+        }
+        assertEquals(com.example.game.StepMovePhase.IDLE, sim.hero.stepMovePhase)
+
+        // 0.35 engages (>= 0.30), then 0.20 keeps walking (>= 0.15)
+        input.setMove(0f, -0.35f)
+        nowMs += 16L
+        sim.step(0.016f)
+        assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
+        input.setMove(0f, -0.20f)
+        repeat(18) {
+            nowMs += 16L
+            sim.step(0.016f)
+            assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
+        }
+
+        // 2. Commit buffer at >= 0.75 queues 1 more step even when stick releases right after 0.75
+        while (sim.hero.stepPhase < 0.78f) {
+            nowMs += 16L
+            sim.step(0.016f)
+        }
+        input.setMove(0f, 0f)
+        var sawQueuedStep = false
+        var prevGait = sim.hero.gaitPhase
+        repeat(35) {
+            nowMs += 16L
+            sim.step(0.016f)
+            assertTrue("gaitPhase must be monotonic", sim.hero.gaitPhase >= prevGait - 0.0001f)
+            prevGait = sim.hero.gaitPhase
+            if (sim.hero.stepMovePhase == com.example.game.StepMovePhase.STEPPING && sim.hero.stepPhase < 0.3f) {
+                sawQueuedStep = true
+            }
+        }
+        assertTrue("Expected zero-pause queued step after 0.75 commit", sawQueuedStep)
+
+        // 3. Turn rate attenuation + travel/yaw lag <= 25 deg + SETTLING interrupt preserves gaitPhase
+        input.setMove(0f, -1f)
+        repeat(10) { nowMs += 16L; sim.step(0.016f) }
+        input.setMove(0f, 0f)
+        while (sim.hero.stepMovePhase != com.example.game.StepMovePhase.SETTLING) {
+            nowMs += 16L; sim.step(0.016f)
+        }
+        while (sim.hero.stepPhase < 0.40f) {
+            nowMs += 16L; sim.step(0.016f)
+        }
+        val gaitBeforeInterrupt = sim.hero.gaitPhase
+        input.setMove(1f, 0f) // interrupt SETTLING with perpendicular turn
+        nowMs += 16L
+        sim.step(0.016f)
+        assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
+        assertTrue("Interrupting SETTLING must not reset gaitPhase", sim.hero.gaitPhase >= gaitBeforeInterrupt)
+
+        // Sweep full sequence including dash and jump; assert zero >3.0 m/s warnings
+        repeat(20) { nowMs += 16L; sim.step(0.016f) }
+        input.setMove(0f, 0f)
+        repeat(25) { nowMs += 16L; sim.step(0.016f) }
+        sim.hero.dashCooldown = 0f
+        input.triggerDash()
+        repeat(40) { nowMs += 16L; sim.step(0.016f) }
+        audioEvents.clear()
+        input.triggerJump()
+        repeat(55) { nowMs += 16L; sim.step(0.016f) }
+
+        assertTrue("Expected zero speed-jump warnings >3 m/s, got: $warnings", warnings.isEmpty())
+        assertTrue(
+            "Jump landing must emit step landing audio event",
+            audioEvents.any {
+                it.first == AudioEvent.STEP_MEDIUM || it.first == AudioEvent.STEP_HEAVY ||
+                    it.first == AudioEvent.STEP_LIGHT || it.first == AudioEvent.STEP_BARE
+            }
+        )
+        assertTrue("Speed graph buffer must record 2s samples", sim.buildHudSnapshot { _, _, _ -> null }.level1Debug?.speedGraphSamples?.isNotEmpty() == true)
     }
 }
+
 

@@ -215,10 +215,19 @@ class StaticFogMaskBuilderTest {
         tracker.packUniforms(fadeSec = 2.0f, outVec4 = uniforms)
         assertTrue("Fresh trail life must be near 1.0", uniforms[(countAfterMove - 1) * 4 + 2] > 0.85f)
 
-        // Standing still longer than fadeSec -> trail expires so fog closes back in cleanly
+        // Standing still does NOT decay trail nodes (life depends strictly on traveled path)
         repeat(12) {
             tracker.update(10f, 11.4f, dt = 0.20f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f)
         }
-        assertEquals(0, tracker.nodeCount)
+        assertEquals(countAfterMove, tracker.nodeCount)
+        tracker.packUniforms(fadeSec = 2.0f, outVec4 = uniforms)
+        assertTrue("Trail life must stay intact while idle", uniforms[(countAfterMove - 1) * 4 + 2] > 0.85f)
+
+        // Continuing to walk past fadeDistM (~4.4m) expires old head nodes
+        for (step in 1..10) {
+            tracker.update(10f, 11.4f + step * 0.5f, dt = 0.1f, enabled = true, fadeSec = 2.0f, sampleStepM = 0.5f)
+        }
+        tracker.packUniforms(fadeSec = 2.0f, outVec4 = uniforms)
+        assertTrue("Oldest trail node fades cleanly along path", uniforms[2] < 0.70f)
     }
 }

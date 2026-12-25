@@ -5,6 +5,7 @@ import com.example.game.DashPhase
 import com.example.game.DungeonSimulation
 import com.example.game.JumpPhase
 import com.example.game.LEVEL1_CONFIG
+import com.example.game.LocomotionProfile
 import com.example.game.StepMovePhase
 import com.example.model.ArmorClass
 import com.example.model.ArmorSetId
@@ -12,8 +13,10 @@ import com.example.model.HeroOrigin
 import com.example.model.WeaponKind
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -126,6 +129,70 @@ class HeroPose {
         swingIsHeavy = false
         swingIsSpin = false
     }
+
+    fun copyFrom(src: HeroPose) {
+        rootX = src.rootX; rootY = src.rootY; rootZ = src.rootZ
+        pelvisYaw = src.pelvisYaw; pelvisRoll = src.pelvisRoll; pelvisPitch = src.pelvisPitch
+        spineYaw = src.spineYaw; spinePitch = src.spinePitch; spineRoll = src.spineRoll
+        breathScale = src.breathScale
+        headYaw = src.headYaw; headPitch = src.headPitch
+        leftThighPitch = src.leftThighPitch; leftThighRoll = src.leftThighRoll
+        leftKneePitch = src.leftKneePitch; leftAnklePitch = src.leftAnklePitch
+        rightThighPitch = src.rightThighPitch; rightThighRoll = src.rightThighRoll
+        rightKneePitch = src.rightKneePitch; rightAnklePitch = src.rightAnklePitch
+        leftArmPitch = src.leftArmPitch; leftArmRoll = src.leftArmRoll
+        leftArmYaw = src.leftArmYaw; leftElbowPitch = src.leftElbowPitch
+        rightArmPitch = src.rightArmPitch; rightArmRoll = src.rightArmRoll
+        rightArmYaw = src.rightArmYaw; rightElbowPitch = src.rightElbowPitch
+        weaponPitch = src.weaponPitch; weaponRoll = src.weaponRoll; weaponYaw = src.weaponYaw
+        shieldPushZ = src.shieldPushZ; shieldYaw = src.shieldYaw
+        shieldPitch = src.shieldPitch; shieldRoll = src.shieldRoll
+        torchRaiseAlpha = src.torchRaiseAlpha; torchPitchOffset = src.torchPitchOffset
+        extraSpinYaw = src.extraSpinYaw
+    }
+
+    fun blendFrom(prev: HeroPose, t: Float) {
+        val k = t.coerceIn(0f, 1f)
+        val omt = 1f - k
+        rootX = prev.rootX * omt + rootX * k
+        rootY = prev.rootY * omt + rootY * k
+        rootZ = prev.rootZ * omt + rootZ * k
+        pelvisYaw = prev.pelvisYaw * omt + pelvisYaw * k
+        pelvisRoll = prev.pelvisRoll * omt + pelvisRoll * k
+        pelvisPitch = prev.pelvisPitch * omt + pelvisPitch * k
+        spineYaw = prev.spineYaw * omt + spineYaw * k
+        spinePitch = prev.spinePitch * omt + spinePitch * k
+        spineRoll = prev.spineRoll * omt + spineRoll * k
+        breathScale = prev.breathScale * omt + breathScale * k
+        headYaw = prev.headYaw * omt + headYaw * k
+        headPitch = prev.headPitch * omt + headPitch * k
+        leftThighPitch = prev.leftThighPitch * omt + leftThighPitch * k
+        leftThighRoll = prev.leftThighRoll * omt + leftThighRoll * k
+        leftKneePitch = prev.leftKneePitch * omt + leftKneePitch * k
+        leftAnklePitch = prev.leftAnklePitch * omt + leftAnklePitch * k
+        rightThighPitch = prev.rightThighPitch * omt + rightThighPitch * k
+        rightThighRoll = prev.rightThighRoll * omt + rightThighRoll * k
+        rightKneePitch = prev.rightKneePitch * omt + rightKneePitch * k
+        rightAnklePitch = prev.rightAnklePitch * omt + rightAnklePitch * k
+        leftArmPitch = prev.leftArmPitch * omt + leftArmPitch * k
+        leftArmRoll = prev.leftArmRoll * omt + leftArmRoll * k
+        leftArmYaw = prev.leftArmYaw * omt + leftArmYaw * k
+        leftElbowPitch = prev.leftElbowPitch * omt + leftElbowPitch * k
+        rightArmPitch = prev.rightArmPitch * omt + rightArmPitch * k
+        rightArmRoll = prev.rightArmRoll * omt + rightArmRoll * k
+        rightArmYaw = prev.rightArmYaw * omt + rightArmYaw * k
+        rightElbowPitch = prev.rightElbowPitch * omt + rightElbowPitch * k
+        weaponPitch = prev.weaponPitch * omt + weaponPitch * k
+        weaponRoll = prev.weaponRoll * omt + weaponRoll * k
+        weaponYaw = prev.weaponYaw * omt + weaponYaw * k
+        shieldPushZ = prev.shieldPushZ * omt + shieldPushZ * k
+        shieldYaw = prev.shieldYaw * omt + shieldYaw * k
+        shieldPitch = prev.shieldPitch * omt + shieldPitch * k
+        shieldRoll = prev.shieldRoll * omt + shieldRoll * k
+        torchRaiseAlpha = prev.torchRaiseAlpha * omt + torchRaiseAlpha * k
+        torchPitchOffset = prev.torchPitchOffset * omt + torchPitchOffset * k
+        extraSpinYaw = prev.extraSpinYaw * omt + extraSpinYaw * k
+    }
 }
 
 /** Snapshot of upper-body and weapon-arm angles for seamless chained sword combo transitions. */
@@ -197,10 +264,26 @@ private class SwordComboVariation(
  * (descending mid-torso forehand -> chained descending backhand -> chained overhead cleave),
  * tailored combos for the other 4 weapon classes, class martial skills, flask drinking, and cloak physics.
  */
+private enum class AnimState {
+    IDLE,
+    GAIT,
+    DASH,
+    JUMP,
+    ATTACK,
+    SKILL,
+    FLASK,
+    BLOCK
+}
+
 class HeroAnimator {
     private val pose = HeroPose()
+    private val blendFromPose = HeroPose()
+    private val lastBasePose = HeroPose()
+    private var activeAnimState = AnimState.IDLE
+    private var animBlendElapsed = 1f
+    private var animBlendInit = false
+
     private var walkBlend = 0f
-    private var dashBlend = 0f
     private var recoil = 0f
     private var lastHitFlash = 0f
     private var lastYaw = 0f
@@ -243,7 +326,16 @@ class HeroAnimator {
         renderZ: Float = sim.hero.z,
         armCollisionEnabled: Boolean = LEVEL1_CONFIG.armCollisionEnabled,
         armCollisionMarginM: Float = LEVEL1_CONFIG.armCollisionMarginM,
-        armMaxElbowBendDeg: Float = LEVEL1_CONFIG.armMaxElbowBendDeg
+        armMaxElbowBendDeg: Float = LEVEL1_CONFIG.armMaxElbowBendDeg,
+        renderGaitPhase: Float = sim.hero.gaitPhase,
+        stepLengthM: Float = LEVEL1_CONFIG.stepLengthM,
+        gaitK0Deg: Float = LEVEL1_CONFIG.gaitK0Deg,
+        gaitK1Deg: Float = LEVEL1_CONFIG.gaitK1Deg,
+        gaitRootBounceM: Float = LEVEL1_CONFIG.gaitRootBounceM,
+        gaitRootSwayM: Float = LEVEL1_CONFIG.gaitRootSwayM,
+        gaitPelvisYawDeg: Float = LEVEL1_CONFIG.gaitPelvisYawDeg,
+        gaitArmSwingDeg: Float = LEVEL1_CONFIG.gaitArmSwingDeg,
+        poseBlendSec: Float = LEVEL1_CONFIG.poseBlendSec
     ): HeroPose {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         val h = sim.hero
@@ -267,12 +359,9 @@ class HeroAnimator {
         recoil = (recoil - dt * 4.5f).coerceAtLeast(0f)
 
         val speedNorm = (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
-        val isStepDiscrete = h.stepMovePhase != StepMovePhase.IDLE
+        val isStepDiscrete = sim.stepMoveEnabled
         val targetWalk = if (h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE && !isStepDiscrete && renderSpeed > 0.16f) speedNorm.coerceAtMost(1f) else 0f
         walkBlend += (targetWalk - walkBlend) * dampAlpha(12f, dt)
-
-        val targetDash = if (h.dashPhase != DashPhase.NONE || h.dashTimer > 0f) 1f else 0f
-        dashBlend += (targetDash - dashBlend) * dampAlpha(18f, dt)
 
         // 1. Idle Breathing (grounded stance — weapon LEFT, shield RIGHT)
         pose.resetToIdle()
@@ -394,76 +483,91 @@ class HeroAnimator {
                 pose.rightElbowPitch -= (6f + rightFwdPhase * 18f) * w
                 pose.rightArmRoll += (rightFwdPhase * 4f) * w
             }
-        } else if (isStepDiscrete && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE) {
-            // 2b. Discrete Step-Based Locomotion: single alternating stride -> rear-foot settle to idle
+        } else if (isStepDiscrete && h.stepMovePhase != StepMovePhase.IDLE && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE) {
+            // 2b. Path-Driven Continuous Gait driven by phi = hero.gaitPhase
+            val twoPi = (2.0 * PI).toFloat()
+            val piF = PI.toFloat()
+            val radToDeg = 180f / piF
+            val sLen = stepLengthM.coerceAtLeast(0.15f)
             val dur = h.stepPhaseDuration.coerceAtLeast(0.02f)
-            val p = (1f - h.stepPhaseTimer / dur).coerceIn(0f, 1f)
-            val leadRight = h.stepLeadFootRight
-            val sign = if (leadRight) -1f else 1f
-            if (h.stepMovePhase == StepMovePhase.STEPPING) {
-                val swing = sin(p * PI.toFloat())
-                val ease = p * p * (3f - 2f * p)
-                pose.rootY = -0.02f + 0.032f * swing - 0.032f * ease
-                pose.rootX = sign * 0.022f * swing
-                pose.spinePitch = 7f + 3f * swing
-                pose.headPitch = -5f
-                pose.pelvisYaw = sign * (-6f + 16f * ease)
-                pose.spineYaw = -pose.pelvisYaw * 0.8f
-                pose.pelvisRoll = sign * 2.8f * swing
-
-                val frontThigh = -30f * ease - 8f * swing
-                val frontKnee = 8f + 42f * swing * (1f - ease * 0.55f)
-                val frontAnkle = -6f - (frontThigh + frontKnee) * 0.45f
-                val backThigh = 24f * ease
-                val backKnee = 8f + 16f * ease
-                val backAnkle = -14f * ease
-
-                if (leadRight) {
-                    pose.rightThighPitch = frontThigh
-                    pose.rightKneePitch = frontKnee
-                    pose.rightAnklePitch = frontAnkle
-                    pose.leftThighPitch = backThigh
-                    pose.leftKneePitch = backKnee
-                    pose.leftAnklePitch = backAnkle
-                } else {
-                    pose.leftThighPitch = frontThigh
-                    pose.leftKneePitch = frontKnee
-                    pose.leftAnklePitch = frontAnkle
-                    pose.rightThighPitch = backThigh
-                    pose.rightKneePitch = backKnee
-                    pose.rightAnklePitch = backAnkle
-                }
-                pose.leftArmPitch += (if (leadRight) -16f else 18f) * ease
-                pose.rightArmPitch += (if (leadRight) 16f else -14f) * ease
-            } else if (h.stepMovePhase == StepMovePhase.SETTLING) {
-                // Rear foot lifts and steps forward to align cleanly with planted front foot
-                val remain = 1f - (p * p * (3f - 2f * p))
-                val rearLift = sin(p * PI.toFloat())
-                pose.rootY = -0.02f - 0.028f * remain + 0.022f * rearLift
-                pose.spinePitch = 4f + 4f * remain
-                pose.pelvisYaw = sign * 10f * remain
-                pose.spineYaw = -pose.pelvisYaw * 0.8f
-
-                val frontThigh = -30f * remain
-                val frontKnee = 8f * remain
-                val backThigh = 24f * remain - 10f * rearLift
-                val backKnee = 24f * remain + 34f * rearLift
-                val backAnkle = -14f * remain - 8f * rearLift
-
-                if (leadRight) {
-                    pose.rightThighPitch = frontThigh
-                    pose.rightKneePitch = frontKnee
-                    pose.leftThighPitch = backThigh
-                    pose.leftKneePitch = backKnee
-                    pose.leftAnklePitch = backAnkle
-                } else {
-                    pose.leftThighPitch = frontThigh
-                    pose.leftKneePitch = frontKnee
-                    pose.rightThighPitch = backThigh
-                    pose.rightKneePitch = backKnee
-                    pose.rightAnklePitch = backAnkle
-                }
+            val phaseFrac = (1f - h.stepPhaseTimer / dur).coerceIn(0f, 1f)
+            val gaitEnv = when {
+                h.stepMovePhase == StepMovePhase.STEPPING && h.stepFirstFromIdle ->
+                    LocomotionProfile.smoothstep01(phaseFrac / 0.30f)
+                h.stepMovePhase == StepMovePhase.SETTLING && phaseFrac >= 0.70f ->
+                    1f - LocomotionProfile.smoothstep01((phaseFrac - 0.70f) / 0.30f)
+                else -> 1f
             }
+
+            val uL = LocomotionProfile.fract(renderGaitPhase / twoPi + 0.25f)
+            val uR = LocomotionProfile.fract(uL + 0.5f)
+
+            val lStance = uL < 0.5f
+            val fL = if (lStance) {
+                (sLen * 0.5f) * (1f - 4f * uL)
+            } else {
+                -sLen * 0.5f + sLen * LocomotionProfile.smoothstep01((uL - 0.5f) * 2f)
+            }
+            val lThigh = -asin((fL / HERO_LEG_LENGTH_M).coerceIn(-0.95f, 0.95f)) * radToDeg
+            val lKnee = if (lStance) {
+                gaitK0Deg + if (uL < 0.15f) 8f * sin(piF * (uL / 0.15f)) else 0f
+            } else {
+                val sw = ((uL - 0.5f) * 2f).coerceIn(0f, 1f)
+                val liftSin = sin(piF * sw).coerceAtLeast(0f)
+                gaitK0Deg + gaitK1Deg * liftSin.toDouble().pow(1.2).toFloat()
+            }
+            val lAnkle = if (lStance) {
+                -lThigh * 0.5f
+            } else {
+                val sw = ((uL - 0.5f) * 2f).coerceIn(0f, 1f)
+                val toeEnv = sin(piF * sw).coerceAtLeast(0f)
+                -lThigh * 0.5f - (lKnee * 0.45f + LocomotionProfile.DEFAULT_GAIT_TOE_LIFT_DEG) * toeEnv
+            }
+
+            val rStance = uR < 0.5f
+            val fR = if (rStance) {
+                (sLen * 0.5f) * (1f - 4f * uR)
+            } else {
+                -sLen * 0.5f + sLen * LocomotionProfile.smoothstep01((uR - 0.5f) * 2f)
+            }
+            val rThigh = -asin((fR / HERO_LEG_LENGTH_M).coerceIn(-0.95f, 0.95f)) * radToDeg
+            val rKnee = if (rStance) {
+                gaitK0Deg + if (uR < 0.15f) 8f * sin(piF * (uR / 0.15f)) else 0f
+            } else {
+                val sw = ((uR - 0.5f) * 2f).coerceIn(0f, 1f)
+                val liftSin = sin(piF * sw).coerceAtLeast(0f)
+                gaitK0Deg + gaitK1Deg * liftSin.toDouble().pow(1.2).toFloat()
+            }
+            val rAnkle = if (rStance) {
+                -rThigh * 0.5f
+            } else {
+                val sw = ((uR - 0.5f) * 2f).coerceIn(0f, 1f)
+                val toeEnv = sin(piF * sw).coerceAtLeast(0f)
+                -rThigh * 0.5f - (rKnee * 0.45f + LocomotionProfile.DEFAULT_GAIT_TOE_LIFT_DEG) * toeEnv
+            }
+
+            val targetPelvisYaw = gaitPelvisYawDeg * sin(twoPi * uL)
+            pose.rootY = lerp(pose.rootY, -0.02f - gaitRootBounceM * cos(4f * piF * uL), gaitEnv)
+            pose.rootX = lerp(pose.rootX, gaitRootSwayM * sin(twoPi * uL), gaitEnv)
+            pose.pelvisYaw = lerp(pose.pelvisYaw, targetPelvisYaw, gaitEnv)
+            pose.spineYaw = lerp(pose.spineYaw, -0.8f * targetPelvisYaw, gaitEnv)
+            pose.spinePitch = lerp(pose.spinePitch, 7.5f, gaitEnv)
+            pose.headYaw = lerp(pose.headYaw, -targetPelvisYaw * 0.25f, gaitEnv)
+            pose.headPitch = lerp(pose.headPitch, -4.5f, gaitEnv)
+
+            pose.leftThighPitch = lerp(pose.leftThighPitch, lThigh, gaitEnv)
+            pose.leftThighRoll = lerp(pose.leftThighRoll, 0f, gaitEnv)
+            pose.leftKneePitch = lerp(pose.leftKneePitch, lKnee, gaitEnv)
+            pose.leftAnklePitch = lerp(pose.leftAnklePitch, lAnkle, gaitEnv)
+
+            pose.rightThighPitch = lerp(pose.rightThighPitch, rThigh, gaitEnv)
+            pose.rightThighRoll = lerp(pose.rightThighRoll, 0f, gaitEnv)
+            pose.rightKneePitch = lerp(pose.rightKneePitch, rKnee, gaitEnv)
+            pose.rightAnklePitch = lerp(pose.rightAnklePitch, rAnkle, gaitEnv)
+
+            val armSwing = gaitArmSwingDeg * cos(twoPi * uL) * gaitEnv
+            pose.leftArmPitch += armSwing
+            pose.rightArmPitch -= armSwing * (if (hasShield) 0.72f else 1.0f)
         }
 
         // 3. Weapon-Specific 3-Hit Melee Combos
@@ -605,63 +709,104 @@ class HeroAnimator {
             pose.breathScale += 0.06f * env
         }
 
-        // 7. Phased 3-Step Directional Dash (PREP coil -> BURST 2-cell lunge -> RECOVERY inertia step)
-        if (dashBlend > 0.01f) {
-            val d = dashBlend
+        // 7. Seamlessly Stitched 3-Phase Directional Dash (PREP -> BURST -> RECOVERY -> STANCE)
+        if (h.dashPhase != DashPhase.NONE || h.dashTimer > 0f) {
             val dur = h.dashPhaseDuration.coerceAtLeast(0.01f)
             val p = (1f - h.dashPhaseTimer / dur).coerceIn(0f, 1f)
+            val dRootY: Float
+            val dPelvisPitch: Float
+            val dSpinePitch: Float
+            val dHeadPitch: Float
+            val dLThigh: Float
+            val dLKnee: Float
+            val dLAnkle: Float
+            val dRThigh: Float
+            val dRKnee: Float
+            val dRAnkle: Float
+            val dLArm: Float
+            val dLElbow: Float
+            val dRArm: Float
+            val dShdPush: Float
+            val dShdYaw: Float
             when (h.dashPhase) {
                 DashPhase.PREP -> {
-                    val k = p * p
-                    pose.rootY -= (0.06f + 0.14f * k) * d
-                    pose.pelvisPitch += 10f * k * d
-                    pose.spinePitch += (14f + 16f * k) * d
-                    pose.headPitch -= (10f + 12f * k) * d
-                    pose.leftThighPitch += 18f * k * d
-                    pose.leftKneePitch += 32f * k * d
-                    pose.rightThighPitch -= 24f * k * d
-                    pose.rightKneePitch += 42f * k * d
-                    pose.leftArmPitch += 24f * k * d
-                    pose.rightArmPitch += 18f * k * d
+                    val k = LocomotionProfile.smoothstep01(p)
+                    dRootY = -0.14f * k
+                    dPelvisPitch = 10f * k
+                    dSpinePitch = 22f * k
+                    dHeadPitch = -16f * k
+                    dLThigh = 18f * k
+                    dLKnee = 30f * k
+                    dLAnkle = -22f * k
+                    dRThigh = -26f * k
+                    dRKnee = 40f * k
+                    dRAnkle = -14f * k
+                    dLArm = 22f * k
+                    dLElbow = -16f * k
+                    dRArm = (if (hasShield) -10f else 16f) * k
+                    dShdPush = (if (hasShield) 0.08f else 0f) * k
+                    dShdYaw = (if (hasShield) -4f else 0f) * k
+                }
+                DashPhase.BURST, DashPhase.NONE -> {
+                    val peakT = if (p < 0.45f) {
+                        LocomotionProfile.smoothstep01(p / 0.45f)
+                    } else {
+                        1f - LocomotionProfile.smoothstep01((p - 0.45f) / 0.55f)
+                    }
+                    val exitT = LocomotionProfile.smoothstep01(p)
+                    val baseRootY = lerp(-0.14f, -0.14f, exitT)
+                    dRootY = lerp(baseRootY, -0.18f, peakT)
+                    dPelvisPitch = lerp(lerp(10f, 12f, exitT), 16f, peakT)
+                    dSpinePitch = lerp(lerp(22f, 26f, exitT), 34f, peakT)
+                    dHeadPitch = lerp(lerp(-16f, -20f, exitT), -26f, peakT)
+                    dLThigh = lerp(lerp(18f, 24f, exitT), 32f, peakT)
+                    dLKnee = lerp(lerp(30f, 26f, exitT), 30f, peakT)
+                    dLAnkle = lerp(lerp(-22f, -26f, exitT), -36f, peakT)
+                    dRThigh = lerp(lerp(-26f, -34f, exitT), -44f, peakT)
+                    dRKnee = lerp(lerp(40f, 44f, exitT), 54f, peakT)
+                    dRAnkle = lerp(lerp(-14f, -12f, exitT), -16f, peakT)
+                    dLArm = lerp(lerp(22f, 24f, exitT), 36f, peakT)
+                    dLElbow = lerp(lerp(-16f, -14f, exitT), -24f, peakT)
+                    dRArm = lerp(lerp(if (hasShield) -10f else 16f, if (hasShield) -20f else 14f, exitT), if (hasShield) -28f else 20f, peakT)
+                    dShdPush = if (hasShield) lerp(lerp(0.08f, 0.14f, exitT), 0.18f, peakT) else 0f
+                    dShdYaw = if (hasShield) lerp(lerp(-4f, -6f, exitT), -10f, peakT) else 0f
                 }
                 DashPhase.RECOVERY -> {
-                    val rem = (1f - p) * (1f - p)
-                    pose.rootY -= (0.14f * rem + 0.04f * sin(p * PI.toFloat())) * d
-                    pose.pelvisPitch += 10f * rem * d
-                    pose.spinePitch += (24f * rem + 4f) * d
-                    pose.headPitch -= 18f * rem * d
-                    pose.rightThighPitch -= 32f * rem * d
-                    pose.rightKneePitch += (44f * rem + 10f * (1f - rem)) * d
-                    pose.leftThighPitch += 22f * rem * d
-                    pose.leftKneePitch += 26f * rem * d
-                    if (hasShield) {
-                        pose.rightArmPitch -= 20f * rem * d
-                        pose.shieldPushZ += 0.14f * rem * d
-                    }
+                    val rem = 1f - LocomotionProfile.smoothstep01(p)
+                    val stepArch = sin(p * PI.toFloat()).coerceAtLeast(0f)
+                    dRootY = -0.14f * rem - 0.025f * stepArch
+                    dPelvisPitch = 12f * rem
+                    dSpinePitch = 26f * rem
+                    dHeadPitch = -20f * rem
+                    dLThigh = 24f * rem
+                    dLKnee = 26f * rem + 8f * stepArch
+                    dLAnkle = -26f * rem
+                    dRThigh = -34f * rem
+                    dRKnee = 44f * rem + 8f * stepArch
+                    dRAnkle = -12f * rem
+                    dLArm = 24f * rem
+                    dLElbow = -14f * rem
+                    dRArm = (if (hasShield) -20f else 14f) * rem
+                    dShdPush = (if (hasShield) 0.14f else 0f) * rem
+                    dShdYaw = (if (hasShield) -6f else 0f) * rem
                 }
-                else -> {
-                    pose.rootY -= 0.16f * d
-                    pose.pelvisPitch += 16f * d
-                    pose.spinePitch += 34f * d
-                    pose.headPitch -= 28f * d
-                    pose.rightThighPitch -= 46f * d
-                    pose.rightKneePitch += 58f * d
-                    pose.rightAnklePitch -= 16f * d
-                    pose.leftThighPitch += 32f * d
-                    pose.leftKneePitch += 30f * d
-                    pose.leftAnklePitch -= 38f * d
-                    if (hasShield) {
-                        pose.rightArmPitch -= 30f * d
-                        pose.rightArmRoll += 8f * d
-                        pose.leftArmPitch += 38f * d
-                        pose.shieldPushZ += 0.20f * d
-                        pose.shieldYaw -= 12f * d
-                    } else {
-                        pose.leftArmPitch += 36f * d
-                        pose.leftElbowPitch -= 28f * d
-                        pose.rightArmPitch += 20f * d
-                    }
-                }
+            }
+            pose.rootY += dRootY
+            pose.pelvisPitch += dPelvisPitch
+            pose.spinePitch += dSpinePitch
+            pose.headPitch += dHeadPitch
+            pose.leftThighPitch += dLThigh
+            pose.leftKneePitch += dLKnee
+            pose.leftAnklePitch += dLAnkle
+            pose.rightThighPitch += dRThigh
+            pose.rightKneePitch += dRKnee
+            pose.rightAnklePitch += dRAnkle
+            pose.leftArmPitch += dLArm
+            pose.leftElbowPitch += dLElbow
+            pose.rightArmPitch += dRArm
+            if (hasShield) {
+                pose.shieldPushZ += dShdPush
+                pose.shieldYaw += dShdYaw
             }
         }
 
@@ -675,14 +820,15 @@ class HeroAnimator {
             if (!pose.holdingFlask) pose.rightArmPitch -= 8f * k
         }
 
-        // 8b. Vertical Movement: Stairs, Phased Jump (PREP -> AIR -> RECOVERY), Airborne Fall & Landing Squash
+        // 8b. Vertical Movement: Stairs & Seamlessly Stitched Phased Jump (PREP -> AIR -> RECOVERY -> STANCE)
         val upperBodyBusy = isAttacking || isSkillAnim || h.flaskAnimTimer > 0f || (h.isBlocking && hasShield)
         val stairActive = h.grounded && h.onStairs && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE &&
-            (walkBlend > 0.05f || h.stepMovePhase == StepMovePhase.STEPPING)
+            (walkBlend > 0.05f || (sim.stepMoveEnabled && h.stepMovePhase != StepMovePhase.IDLE))
         if (stairActive) {
-            val w = if (h.stepMovePhase == StepMovePhase.STEPPING) 1f else walkBlend
-            val sCycle = sin(renderWalkCycle)
-            val cCycle = abs(cos(renderWalkCycle))
+            val w = if (sim.stepMoveEnabled) 1f else walkBlend
+            val cycleAngle = if (sim.stepMoveEnabled) renderGaitPhase else renderWalkCycle
+            val sCycle = sin(cycleAngle)
+            val cCycle = abs(cos(cycleAngle))
             val leftLift = sCycle.coerceAtLeast(0f)
             val rightLift = (-sCycle).coerceAtLeast(0f)
             if (h.stairClimbDir > 0.05f) {
@@ -730,57 +876,74 @@ class HeroAnimator {
         if (h.jumpPhase == JumpPhase.PREP) {
             val dur = h.jumpPhaseDuration.coerceAtLeast(0.01f)
             val p = (1f - h.jumpPhaseTimer / dur).coerceIn(0f, 1f)
-            val k = p * p
+            val k = LocomotionProfile.smoothstep01(p)
             pose.rootY -= 0.16f * k
-            pose.spinePitch += 18f * k
+            pose.spinePitch += 16f * k
             pose.headPitch -= 10f * k
-            pose.leftThighPitch -= 28f * k
-            pose.leftKneePitch += 48f * k
-            pose.leftAnklePitch -= 20f * k
-            pose.rightThighPitch -= 10f * k
-            pose.rightKneePitch += 38f * k
-            pose.rightAnklePitch -= 18f * k
+            pose.leftThighPitch -= 26f * k
+            pose.leftKneePitch += 44f * k
+            pose.leftAnklePitch -= 18f * k
+            pose.rightThighPitch -= 12f * k
+            pose.rightKneePitch += 36f * k
+            pose.rightAnklePitch -= 16f * k
             if (!upperBodyBusy) {
-                pose.leftArmPitch += 28f * k
-                pose.rightArmPitch += 28f * k
+                pose.leftArmPitch += 24f * k
+                pose.rightArmPitch += 24f * k
             }
         } else if (h.jumpPhase == JumpPhase.RECOVERY) {
             val dur = h.jumpPhaseDuration.coerceAtLeast(0.01f)
             val p = (1f - h.jumpPhaseTimer / dur).coerceIn(0f, 1f)
-            val rem = (1f - p) * (1f - p)
-            val stepBump = sin(p * PI.toFloat())
-            pose.rootY -= (0.12f * rem + 0.03f * stepBump)
-            pose.spinePitch += 14f * rem
+            val rem = 1f - LocomotionProfile.smoothstep01(p)
+            val cushion = sin(p * PI.toFloat()).coerceAtLeast(0f)
+            pose.rootY -= (0.06f * rem + 0.05f * cushion)
+            pose.spinePitch += 10f * rem
             pose.headPitch -= 8f * rem
-            pose.rightThighPitch -= 26f * rem
-            pose.rightKneePitch += 42f * rem
-            pose.leftThighPitch += 20f * rem
-            pose.leftKneePitch += 24f * rem
+            pose.leftThighPitch -= 18f * rem
+            pose.leftKneePitch += (38f * rem + 12f * cushion)
+            pose.leftAnklePitch -= 10f * rem
+            pose.rightThighPitch -= 24f * rem
+            pose.rightKneePitch += (42f * rem + 12f * cushion)
+            pose.rightAnklePitch -= 12f * rem
             if (!upperBodyBusy) {
-                pose.leftArmPitch += 14f * rem
-                pose.rightArmPitch += 14f * rem
+                pose.leftArmPitch += 12f * rem
+                pose.rightArmPitch += 12f * rem
             }
         }
         if (!h.grounded) {
-            val airAlpha = (h.airTime / 0.09f).coerceIn(0.25f, 1f)
-            if (h.vy > 0.25f) {
-                val rise = (h.vy / 6.5f).coerceIn(0f, 1f) * airAlpha
-                pose.rootY += 0.03f * rise
-                pose.spinePitch = lerp(pose.spinePitch, -4f, rise)
-                pose.headPitch = lerp(pose.headPitch, 4f, rise)
-                pose.leftThighPitch = lerp(pose.leftThighPitch, -38f, rise)
-                pose.leftKneePitch = lerp(pose.leftKneePitch, 56f, rise)
-                pose.leftAnklePitch = lerp(pose.leftAnklePitch, 14f, rise)
-                pose.rightThighPitch = lerp(pose.rightThighPitch, 20f, rise)
-                pose.rightKneePitch = lerp(pose.rightKneePitch, 18f, rise)
-                pose.rightAnklePitch = lerp(pose.rightAnklePitch, 18f, rise)
+            if (h.jumpPhase == JumpPhase.AIR) {
+                // Stitch smoothly from JumpPhase.PREP end (JumpTakeoff) -> Mid-Air Apex -> JumpTouchdown
+                val takeOffBlend = LocomotionProfile.smoothstep01(h.airTime / 0.11f)
+                val vRef = sim.jumpVelocity.coerceAtLeast(1f)
+                val airDescFrac = LocomotionProfile.smoothstep01(((-h.vy / vRef) + 1f) * 0.5f)
+                // Apex -> Touchdown target values (identical to JumpPhase.RECOVERY p=0 at full descent)
+                val flightRootY = lerp(0.03f, -0.06f, airDescFrac)
+                val flightSpinePitch = lerp(-4f, 10f, airDescFrac)
+                val flightHeadPitch = lerp(4f, -8f, airDescFrac)
+                val flightLThigh = lerp(-36f, -18f, airDescFrac)
+                val flightLKnee = lerp(54f, 38f, airDescFrac)
+                val flightLAnkle = lerp(12f, -10f, airDescFrac)
+                val flightRThigh = lerp(16f, -24f, airDescFrac)
+                val flightRKnee = lerp(20f, 42f, airDescFrac)
+                val flightRAnkle = lerp(16f, -12f, airDescFrac)
+                val flightArmPitch = lerp(-20f, 12f, airDescFrac)
+
+                pose.rootY += lerp(-0.16f, flightRootY, takeOffBlend)
+                pose.spinePitch += lerp(16f, flightSpinePitch, takeOffBlend)
+                pose.headPitch += lerp(-10f, flightHeadPitch, takeOffBlend)
+                pose.leftThighPitch += lerp(-26f, flightLThigh, takeOffBlend)
+                pose.leftKneePitch += lerp(44f, flightLKnee, takeOffBlend)
+                pose.leftAnklePitch += lerp(-18f, flightLAnkle, takeOffBlend)
+                pose.rightThighPitch += lerp(-12f, flightRThigh, takeOffBlend)
+                pose.rightKneePitch += lerp(36f, flightRKnee, takeOffBlend)
+                pose.rightAnklePitch += lerp(-16f, flightRAnkle, takeOffBlend)
                 if (!upperBodyBusy) {
-                    pose.leftArmPitch -= 22f * rise
-                    pose.leftElbowPitch -= 14f * rise
-                    pose.rightArmPitch -= 18f * rise
-                    pose.rightArmRoll += 10f * rise
+                    val armDelta = lerp(24f, flightArmPitch, takeOffBlend)
+                    pose.leftArmPitch += armDelta
+                    pose.rightArmPitch += armDelta
                 }
             } else {
+                // Free-fall (walked off ledge outside explicit Jump)
+                val airAlpha = (h.airTime / 0.09f).coerceIn(0.25f, 1f)
                 val fall = ((-h.vy) / 7.5f).coerceIn(0.15f, 1f) * airAlpha
                 pose.spinePitch = lerp(pose.spinePitch, 10f, fall)
                 pose.headPitch = lerp(pose.headPitch, -10f, fall)
@@ -797,7 +960,7 @@ class HeroAnimator {
                     pose.rightArmRoll += 14f * airAlpha
                 }
             }
-        } else if (h.landingTimer > 0f && h.landingImpact > 0.01f) {
+        } else if (h.jumpPhase != JumpPhase.RECOVERY && h.landingTimer > 0f && h.landingImpact > 0.01f) {
             val k = (h.landingTimer / 0.22f).coerceIn(0f, 1f)
             val squash = sin(k * PI.toFloat()) * h.landingImpact.coerceIn(0f, 1f)
             pose.rootY -= 0.16f * squash
@@ -815,17 +978,51 @@ class HeroAnimator {
             }
         }
 
+        // 8c. Smoothstep State Crossfade (POSE_BLEND_SEC = 0.06s across IDLE / GAIT / DASH / JUMP / ATTACK / SKILL / FLASK / BLOCK)
+        val nextAnimState = when {
+            h.dashPhase != DashPhase.NONE || h.dashTimer > 0f -> AnimState.DASH
+            h.jumpPhase != JumpPhase.NONE || !h.grounded -> AnimState.JUMP
+            isSkillAnim -> AnimState.SKILL
+            isAttacking -> AnimState.ATTACK
+            h.flaskAnimTimer > 0f -> AnimState.FLASK
+            h.isBlocking && hasShield -> AnimState.BLOCK
+            (isStepDiscrete && h.stepMovePhase != StepMovePhase.IDLE) || walkBlend > 0.05f -> AnimState.GAIT
+            else -> AnimState.IDLE
+        }
+        if (!animBlendInit) {
+            activeAnimState = nextAnimState
+            animBlendElapsed = poseBlendSec + 1f
+            animBlendInit = true
+        } else if (nextAnimState != activeAnimState) {
+            blendFromPose.copyFrom(lastBasePose)
+            animBlendElapsed = 0f
+            activeAnimState = nextAnimState
+        }
+        animBlendElapsed += dt
+        val safeBlendSec = poseBlendSec.coerceAtLeast(0.001f)
+        if (animBlendElapsed < safeBlendSec) {
+            val blendT = LocomotionProfile.smoothstep01(animBlendElapsed / safeBlendSec)
+            pose.blendFrom(blendFromPose, blendT)
+        }
+        lastBasePose.copyFrom(pose)
+
         // 9. Secondary Cloak Physics (substepped spring + frame-rate-independent exponential damping)
+        val gaitBlendForCloak = if (isStepDiscrete) {
+            if (h.stepMovePhase != StepMovePhase.IDLE) (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1f) else 0f
+        } else {
+            walkBlend
+        }
+        val cloakCycleAngle = if (isStepDiscrete) renderGaitPhase else renderWalkCycle
         val forwardDashFactor = if (h.dashTimer > 0f) {
             val forwardDot = sin(renderYaw) * h.dashDirX + cos(renderYaw) * h.dashDirZ
             if (forwardDot >= -0.2f) 58f else -24f
         } else 0f
         val spinFlare = if (abs(pose.extraSpinYaw) > 10f) 46f else 0f
         val airCloakLift = if (!h.grounded) (-h.vy * 4.5f).coerceIn(-16f, 38f) else 0f
-        val strideSway = sin(renderWalkCycle) * walkBlend
-        val strideBounce = abs(cos(renderWalkCycle)) * walkBlend
-        val targetCloakUpper = (10f + walkBlend * 24f + forwardDashFactor + spinFlare + airCloakLift +
-            strideBounce * 3.5f + sin(t * 2.4f) * (1.8f + walkBlend * 1.2f)).coerceIn(-22f, 74f)
+        val strideSway = sin(cloakCycleAngle) * gaitBlendForCloak
+        val strideBounce = abs(cos(cloakCycleAngle)) * gaitBlendForCloak
+        val targetCloakUpper = (10f + gaitBlendForCloak * 24f + forwardDashFactor + spinFlare + airCloakLift +
+            strideBounce * 3.5f + sin(t * 2.4f) * (1.8f + gaitBlendForCloak * 1.2f)).coerceIn(-22f, 74f)
         val subSteps = if (dt > 0.025f) 3 else if (dt > 0.012f) 2 else 1
         val subDt = dt / subSteps
         for (si in 0 until subSteps) {
@@ -834,7 +1031,7 @@ class HeroAnimator {
             cloakUpperAngle = (cloakUpperAngle + cloakUpperVel * subDt).coerceIn(-24f, 78f)
         }
         val targetLower = (cloakUpperAngle * 0.42f + 4f + strideBounce * 4.5f +
-            sin(t * 2.8f - 0.7f) * (1.6f + walkBlend * 2.0f)).coerceIn(-18f, 45f)
+            sin(t * 2.8f - 0.7f) * (1.6f + gaitBlendForCloak * 2.0f)).coerceIn(-18f, 45f)
         cloakLowerAngle += (targetLower - cloakLowerAngle) * dampAlpha(9f, dt)
         val targetRoll = (-smoothedTurnRate * 4.5f + strideSway * 3.2f).coerceIn(-24f, 24f)
         cloakRollAngle += (targetRoll - cloakRollAngle) * dampAlpha(8f, dt)
@@ -1468,6 +1665,8 @@ class HeroAnimator {
     }
 
     companion object {
+        const val HERO_LEG_LENGTH_M = 0.8648f // 0.94m hip height * 0.92 rig scale
+
         // 3 distinct full sword combo variations rotated randomly per combo start:
         //  0 = Classical Guard (balanced mid-torso descending diagonals -> vertical cleave)
         //  1 = Wide Cleaver (deeper hip coil, steeper sweeping diagonals -> angled shoulder cleave)

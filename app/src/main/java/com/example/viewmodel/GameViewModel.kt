@@ -854,6 +854,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         soundSynth.play(event, gainScale = gainScale)
     }
 
+    override fun onLogWarning(tag: String, message: String) {
+        android.util.Log.w(tag, message)
+    }
+
     override fun onTorchLoopGain(gain: Float) {
         if (_route.value == ScreenRoute.GAME && _overlay.value is GameOverlay.None && !simulation.paused) {
             soundSynth.updateTorchLoop(gain)

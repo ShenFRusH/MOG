@@ -377,24 +377,42 @@
     <string name="settings_quality_eco_hint">30 FPS, MSAA выкл, масштаб 0.75×, тени через кадр, туман 1 слой.</string>
     <string name="settings_quality_auto_hint">Работает как «Макс», переходит в «Эконом» при нагреве (Moderate+) или энергосбережении. Возврат через 60 с охлаждения.</string>
 
-    <!-- v1.2.16 Step-based locomotion, 3-phase dash & 3-phase jump -->
+    <!-- v1.2.16+ Smooth realistic locomotion, 3-phase dash, 3-phase jump & speed graph -->
+    <string name="debug_speed_graph_title">Скорость (2с): %1$.2f м/с · пик %2$.2f</string>
+    <string name="debug_phase_idle">Покой</string>
+    <string name="debug_phase_first_step">Шаг 1</string>
+    <string name="debug_phase_stepping">Шаг</string>
+    <string name="debug_phase_settling">Стоп</string>
+    <string name="debug_phase_dash">Рывок</string>
+    <string name="debug_phase_jump">Прыжок</string>
     <string name="debug_step_section">Шаги (ходьба)</string>
     <string name="debug_step_enabled">Движение по шагам</string>
-    <string name="debug_step_len">Длина шага: %1$.2f м</string>
-    <string name="debug_step_dur">Время шага: %1$.2f с</string>
-    <string name="debug_step_settle">Приставление ноги: %1$.2f с</string>
-    <string name="debug_step_turn">Поворот к шагу: %1$.1f р/с</string>
+    <string name="debug_step_len">Длина шага S: %1$.2f м</string>
+    <string name="debug_step_dur">Время шага T: %1$.2f с</string>
+    <string name="debug_step_ripple">Модуляция v(p) a: %1$.2f</string>
+    <string name="debug_step_settle">Приставление: %1$.2f с (рекомендуется = T)</string>
+    <string name="debug_step_commit">Порог буфера шага: %1$.2f</string>
+    <string name="debug_stick_start">Порог старта стика: %1$.2f</string>
+    <string name="debug_stick_hold">Порог удержания стика: %1$.2f</string>
+    <string name="debug_step_turn_deg">Скорость поворота: %1$.0f °/с</string>
+    <string name="debug_gait_section">Походка, бленд и камера</string>
+    <string name="debug_gait_k0">Опорный сгиб колена K0: %1$.0f°</string>
+    <string name="debug_gait_k1">Мах колена K1: %1$.0f°</string>
+    <string name="debug_gait_bounce">Вертикаль корня B: %1$.3f м</string>
+    <string name="debug_gait_sway">Боковой сдвиг корня C: %1$.3f м</string>
+    <string name="debug_gait_pelvis">Поворот таза P: %1$.1f°</string>
+    <string name="debug_gait_arm">Взмах рук: %1$.1f°</string>
+    <string name="debug_pose_blend">Бленд поз: %1$.2f с</string>
+    <string name="debug_camera_tau">Лаг камеры tau: %1$.2f с</string>
     <string name="debug_dash_section">Рывок (3 фазы)</string>
-    <string name="debug_dash_prep_dist">Подготовка (дист.): %1$.2f м</string>
-    <string name="debug_dash_prep_sec">Подготовка (время): %1$.2f с</string>
     <string name="debug_dash_burst_dist">Рывок (дист.): %1$.2f м</string>
     <string name="debug_dash_burst_sec">Рывок (время): %1$.2f с</string>
-    <string name="debug_dash_rec_dist">Инерция (дист.): %1$.2f м</string>
-    <string name="debug_dash_rec_sec">Инерция (время): %1$.2f с</string>
+    <string name="debug_dash_computed_prep">Подг. (расч.): %1$.2f м / %2$.2f с</string>
+    <string name="debug_dash_computed_rec">Инерц. (расч.): %1$.2f м / %2$.2f с</string>
+    <string name="debug_dash_computed_speeds">Стык: %1$.2f м/с · Пик: %2$.2f м/с</string>
     <string name="debug_jump_section">Прыжок (3 фазы)</string>
-    <string name="debug_jump_prep_dist">Подготовка (дист.): %1$.2f м</string>
-    <string name="debug_jump_prep_sec">Подготовка (время): %1$.2f с</string>
     <string name="debug_jump_air_dist">Дальность прыжка: %1$.2f м</string>
-    <string name="debug_jump_rec_dist">Инерция (дист.): %1$.2f м</string>
-    <string name="debug_jump_rec_sec">Инерция (время): %1$.2f с</string>
+    <string name="debug_jump_computed_prep">Подг. (расч.): %1$.2f м / %2$.2f с</string>
+    <string name="debug_jump_computed_rec">Инерц. (расч.): %1$.2f м / %2$.2f с</string>
+    <string name="debug_jump_computed_speed">Полёт vAir (расч.): %1$.2f м/с</string>
 </resources>

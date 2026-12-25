@@ -231,6 +231,8 @@ class FootLockController {
 
     private var lockAlphaL: Float = 0f
     private var lockAlphaR: Float = 0f
+    private var leftBlockedUntilSwing: Boolean = false
+    private var rightBlockedUntilSwing: Boolean = false
     private val fkScratch = FloatArray(3)
     private val ikOut = FloatArray(3)
 
@@ -239,6 +241,8 @@ class FootLockController {
         rightLocked = false
         lockAlphaL = 0f
         lockAlphaR = 0f
+        leftBlockedUntilSwing = false
+        rightBlockedUntilSwing = false
     }
 
     fun applyFootLockAndTerrainIk(
@@ -251,14 +255,43 @@ class FootLockController {
         footContactL: Float,
         footContactR: Float,
         enabled: Boolean,
-        dt: Float
+        dt: Float,
+        maxStretchM: Float = 0.26f,
+        contactThreshold: Float = 0.62f,
+        allowDoubleLock: Boolean = false
     ) {
         if (!enabled) {
             leftLocked = false
             rightLocked = false
             lockAlphaL = 0f
             lockAlphaR = 0f
+            leftBlockedUntilSwing = false
+            rightBlockedUntilSwing = false
             return
+        }
+
+        val stretchLimit = maxStretchM.coerceIn(0.08f, 0.55f)
+        val cThresh = contactThreshold.coerceIn(0.35f, 0.90f)
+
+        // Release swing-blocked latch only once foot completes swing phase
+        if (footContactL < 0.45f) leftBlockedUntilSwing = false
+        if (footContactR < 0.45f) rightBlockedUntilSwing = false
+
+        val leftEligible = footContactL >= cThresh && !leftBlockedUntilSwing
+        val rightEligible = footContactR >= cThresh && !rightBlockedUntilSwing
+        var forceUnlockL = false
+        var forceUnlockR = false
+        if (!allowDoubleLock && leftEligible && rightEligible) {
+            // Single-stance locomotion: keep already-locked foot, otherwise lock the stronger contact foot
+            if (leftLocked && !rightLocked) {
+                forceUnlockR = true
+            } else if (rightLocked && !leftLocked) {
+                forceUnlockL = true
+            } else if (footContactL >= footContactR) {
+                forceUnlockR = true
+            } else {
+                forceUnlockL = true
+            }
         }
 
         val fwdX = sin(heroYawRad)
@@ -274,6 +307,9 @@ class FootLockController {
             heroX = heroX, heroY = heroY, heroZ = heroZ,
             fwdX = fwdX, fwdZ = fwdZ, rightX = rightX, rightZ = rightZ,
             contact = footContactL,
+            maxStretchM = stretchLimit,
+            contactThreshold = cThresh,
+            forceUnlock = forceUnlockL,
             dt = dt
         )
         // Right leg (+X)
@@ -284,6 +320,9 @@ class FootLockController {
             heroX = heroX, heroY = heroY, heroZ = heroZ,
             fwdX = fwdX, fwdZ = fwdZ, rightX = rightX, rightZ = rightZ,
             contact = footContactR,
+            maxStretchM = stretchLimit,
+            contactThreshold = cThresh,
+            forceUnlock = forceUnlockR,
             dt = dt
         )
     }
@@ -300,6 +339,9 @@ class FootLockController {
         rightX: Float,
         rightZ: Float,
         contact: Float,
+        maxStretchM: Float,
+        contactThreshold: Float,
+        forceUnlock: Boolean,
         dt: Float
     ) {
         val tPitch = if (isLeft) pose.leftThighPitch else pose.rightThighPitch
@@ -324,17 +366,21 @@ class FootLockController {
         var lockX = if (isLeft) leftWorldX else rightWorldX
         var lockZ = if (isLeft) leftWorldZ else rightWorldZ
         var lockAlpha = if (isLeft) lockAlphaL else lockAlphaR
+        var blocked = if (isLeft) leftBlockedUntilSwing else rightBlockedUntilSwing
 
-        val wantsLock = contact >= 0.60f
+        val wantsLock = contact >= contactThreshold && !blocked && !forceUnlock
         if (wantsLock && !wasLocked) {
             lockX = fkWorldX
             lockZ = fkWorldZ
         }
         val distDrift = hypot(fkWorldX - lockX, fkWorldZ - lockZ)
-        val overStretched = distDrift > 0.44f
+        val overStretched = distDrift > maxStretchM
+        if (wasLocked && overStretched) {
+            blocked = true
+        }
         val nowLocked = wantsLock && !overStretched
 
-        val alphaRate = if (nowLocked) 22f else 14f
+        val alphaRate = if (nowLocked) 22f else 16f
         val blendTarget = if (nowLocked) 1f else 0f
         val damp = (1f - exp(-alphaRate * dt)).coerceIn(0f, 1f)
         lockAlpha += (blendTarget - lockAlpha) * damp
@@ -344,16 +390,22 @@ class FootLockController {
             leftWorldX = lockX
             leftWorldZ = lockZ
             lockAlphaL = lockAlpha
+            leftBlockedUntilSwing = blocked
         } else {
             rightLocked = nowLocked
             rightWorldX = lockX
             rightWorldZ = lockZ
             lockAlphaR = lockAlpha
+            rightBlockedUntilSwing = blocked
         }
 
-        // Convert world lock back to hero-local target (mixing FK during swing/unlock)
-        val effWorldX = fkWorldX + (lockX - fkWorldX) * lockAlpha
-        val effWorldZ = fkWorldZ + (lockZ - fkWorldZ) * lockAlpha
+        // Convert world lock back to hero-local target (clamped relative to FK ankle so soles never drag behind torso)
+        val rawDriftX = (lockX - fkWorldX) * lockAlpha
+        val rawDriftZ = (lockZ - fkWorldZ) * lockAlpha
+        val rawDriftLen = hypot(rawDriftX, rawDriftZ)
+        val driftScale = if (rawDriftLen > maxStretchM && rawDriftLen > 1e-4f) maxStretchM / rawDriftLen else 1f
+        val effWorldX = fkWorldX + rawDriftX * driftScale
+        val effWorldZ = fkWorldZ + rawDriftZ * driftScale
         val footTerrainY = floor.terrainHeightAtSim(effWorldX, effWorldZ)
         if (isLeft) leftWorldY = footTerrainY else rightWorldY = footTerrainY
 
@@ -363,7 +415,7 @@ class FootLockController {
         val targetLocZ = relX * fwdX + relZ * fwdZ
 
         // Adjust target ankle Y onto actual ground under the foot (clamped for natural stride on stairs/curbs)
-        val terrainDeltaY = (footTerrainY - heroY).coerceIn(-0.26f, 0.28f)
+        val terrainDeltaY = (footTerrainY - heroY).coerceIn(-0.22f, 0.24f)
         val groundScale = (lockAlpha.coerceAtLeast(contact * 0.6f)).coerceIn(0f, 1f)
         val targetLocY = fkLocY + terrainDeltaY * groundScale
 
@@ -416,7 +468,7 @@ class FootLockController {
  * - Reads matched clip & sub-frame index from `DungeonSimulation`'s `MotionMatcher`
  * - Smoothly samples & interpolates the 30 Hz clip bank
  * - Decays clip/pose switches through `PoseInertializer`
- * - Applies physical trajectory banking roll
+ * - Applies physical trajectory banking roll and strict torso-to-sole limits
  * - Applies `FootLockController` + `TwoBoneLegIkSolver` for zero foot-skate on flat & sloped terrain
  */
 class MotionMatchingAnimator {
@@ -448,7 +500,18 @@ class MotionMatchingAnimator {
         inertialHalfLifeSec: Float,
         footLockEnabled: Boolean,
         bankLeanScale: Float,
-        dtRaw: Float
+        dtRaw: Float,
+        maxTorsoPitchDeg: Float = 12.5f,
+        maxTorsoRollDeg: Float = 8.0f,
+        maxTorsoOffsetM: Float = 0.09f,
+        forwardLeanDeg: Float = 0.0f,
+        footLockMaxStretchM: Float = 0.26f,
+        footLockContactThreshold: Float = 0.62f,
+        strideScale: Float = 1.00f,
+        kneeLiftScale: Float = 1.00f,
+        armSwingScale: Float = 1.00f,
+        pelvisYawScale: Float = 1.00f,
+        rootBobScale: Float = 0.85f
     ) {
         val dt = dtRaw.coerceIn(0.0005f, 0.05f)
         val h = sim.hero
@@ -458,10 +521,31 @@ class MotionMatchingAnimator {
         val f0 = db[frameIdxPair[0]]
         val f1 = db[frameIdxPair[1]]
 
+        val baseLArm = pose.leftArmPitch
+        val baseRArm = pose.rightArmPitch
+
         targetSamplePose.copyFrom(pose)
         sampleInterpolatedToPose(f0, f1, frac, targetSamplePose)
 
-        // Apply physical banking roll along curved trajectories (subtle torso & pelvis lean)
+        // Apply live gait shaping multipliers
+        val sScale = strideScale.coerceIn(0.50f, 1.50f)
+        val kScale = kneeLiftScale.coerceIn(0.50f, 1.50f)
+        val aScale = armSwingScale.coerceIn(0.00f, 1.80f)
+        val pyScale = pelvisYawScale.coerceIn(0.00f, 1.80f)
+        val bScale = rootBobScale.coerceIn(0.00f, 1.80f)
+
+        targetSamplePose.leftThighPitch *= sScale
+        targetSamplePose.rightThighPitch *= sScale
+        targetSamplePose.leftKneePitch *= kScale
+        targetSamplePose.rightKneePitch *= kScale
+        targetSamplePose.leftArmPitch = baseLArm + (targetSamplePose.leftArmPitch - baseLArm) * aScale
+        targetSamplePose.rightArmPitch = baseRArm + (targetSamplePose.rightArmPitch - baseRArm) * aScale
+        targetSamplePose.pelvisYaw *= pyScale
+        targetSamplePose.spineYaw *= pyScale
+        targetSamplePose.rootY = -0.02f + (targetSamplePose.rootY + 0.02f) * bScale
+
+        // User-tunable posture lean bias + physical trajectory banking roll
+        targetSamplePose.spinePitch += forwardLeanDeg.coerceIn(-10f, 15f)
         val bank = h.mmBankRollDeg * bankLeanScale.coerceIn(0f, 2f)
         targetSamplePose.pelvisRoll += bank * 0.45f
         targetSamplePose.spineRoll += bank * 0.55f
@@ -479,9 +563,36 @@ class MotionMatchingAnimator {
         pose.copyFrom(targetSamplePose)
         inertializer.applyAndDecay(pose, inertialHalfLifeSec, dt)
 
+        // Enforce strict torso-to-sole limits after banking & inertialization
+        val maxOff = maxTorsoOffsetM.coerceIn(0f, 0.25f)
+        pose.rootX = pose.rootX.coerceIn(-maxOff, maxOff)
+        pose.rootZ = pose.rootZ.coerceIn(-maxOff, maxOff)
+
+        val maxPitch = maxTorsoPitchDeg.coerceIn(0f, 35f)
+        val minPitch = -maxPitch * 0.65f
+        val totalPitch = pose.pelvisPitch + pose.spinePitch
+        if (totalPitch > maxPitch) {
+            val scale = if (totalPitch > 1e-4f) maxPitch / totalPitch else 0f
+            pose.pelvisPitch *= scale
+            pose.spinePitch *= scale
+        } else if (totalPitch < minPitch) {
+            val scale = if (totalPitch < -1e-4f) minPitch / totalPitch else 0f
+            pose.pelvisPitch *= scale
+            pose.spinePitch *= scale
+        }
+
+        val maxRoll = maxTorsoRollDeg.coerceIn(0f, 30f)
+        val totalRoll = pose.pelvisRoll + pose.spineRoll
+        if (kotlin.math.abs(totalRoll) > maxRoll) {
+            val scale = maxRoll / kotlin.math.abs(totalRoll)
+            pose.pelvisRoll *= scale
+            pose.spineRoll *= scale
+        }
+
         // Two-bone foot-lock IK & stair/slope adaptation (disabled automatically when airborne)
         val footContactL = f0.footContactL + (f1.footContactL - f0.footContactL) * frac
         val footContactR = f0.footContactR + (f1.footContactR - f0.footContactR) * frac
+        val allowDoubleLock = h.mmClipKind == MotionClipKind.IDLE || (h.mmClipKind == MotionClipKind.STOP && h.mmFrameFloat > 6f)
         footLock.applyFootLockAndTerrainIk(
             pose = pose,
             floor = sim.floor,
@@ -492,7 +603,10 @@ class MotionMatchingAnimator {
             footContactL = footContactL,
             footContactR = footContactR,
             enabled = footLockEnabled && h.grounded,
-            dt = dt
+            dt = dt,
+            maxStretchM = footLockMaxStretchM,
+            contactThreshold = footLockContactThreshold,
+            allowDoubleLock = allowDoubleLock
         )
 
         prevResolvedPose.copyFrom(pose)

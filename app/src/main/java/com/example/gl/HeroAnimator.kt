@@ -344,7 +344,18 @@ class HeroAnimator {
         poseBlendSec: Float = LEVEL1_CONFIG.poseBlendSec,
         mmInertialHalfLifeSec: Float = LEVEL1_CONFIG.mmInertialHalfLifeSec,
         mmFootLockEnabled: Boolean = LEVEL1_CONFIG.mmFootLockEnabled,
-        mmBankLeanScale: Float = LEVEL1_CONFIG.mmBankLeanScale
+        mmBankLeanScale: Float = LEVEL1_CONFIG.mmBankLeanScale,
+        mmMaxTorsoPitchDeg: Float = LEVEL1_CONFIG.mmMaxTorsoPitchDeg,
+        mmMaxTorsoRollDeg: Float = LEVEL1_CONFIG.mmMaxTorsoRollDeg,
+        mmMaxTorsoOffsetM: Float = LEVEL1_CONFIG.mmMaxTorsoOffsetM,
+        mmForwardLeanDeg: Float = LEVEL1_CONFIG.mmForwardLeanDeg,
+        mmFootLockMaxStretchM: Float = LEVEL1_CONFIG.mmFootLockMaxStretchM,
+        mmFootLockContactThreshold: Float = LEVEL1_CONFIG.mmFootLockContactThreshold,
+        mmStrideScale: Float = LEVEL1_CONFIG.mmStrideScale,
+        mmKneeLiftScale: Float = LEVEL1_CONFIG.mmKneeLiftScale,
+        mmArmSwingScale: Float = LEVEL1_CONFIG.mmArmSwingScale,
+        mmPelvisYawScale: Float = LEVEL1_CONFIG.mmPelvisYawScale,
+        mmRootBobScale: Float = LEVEL1_CONFIG.mmRootBobScale
     ): HeroPose {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         val h = sim.hero
@@ -598,7 +609,18 @@ class HeroAnimator {
                 inertialHalfLifeSec = mmInertialHalfLifeSec,
                 footLockEnabled = mmFootLockEnabled,
                 bankLeanScale = mmBankLeanScale,
-                dtRaw = dt
+                dtRaw = dt,
+                maxTorsoPitchDeg = mmMaxTorsoPitchDeg,
+                maxTorsoRollDeg = mmMaxTorsoRollDeg,
+                maxTorsoOffsetM = mmMaxTorsoOffsetM,
+                forwardLeanDeg = mmForwardLeanDeg,
+                footLockMaxStretchM = mmFootLockMaxStretchM,
+                footLockContactThreshold = mmFootLockContactThreshold,
+                strideScale = mmStrideScale,
+                kneeLiftScale = mmKneeLiftScale,
+                armSwingScale = mmArmSwingScale,
+                pelvisYawScale = mmPelvisYawScale,
+                rootBobScale = mmRootBobScale
             )
         }
 

@@ -334,21 +334,6 @@ fun GameScreen(
                         }
 
                         CurrencyPill(gold = hud.runGold, iron = hud.runIron, compact = true)
-
-                        hud.level1Debug?.let { dbg ->
-                            Level1DebugPanel(
-                                snapshot = dbg,
-                                debugState = level1DebugState,
-                                stressTestStatus = stressTestStatus,
-                                isCompactPortrait = isCompactPortrait,
-                                onUpdateDebugState = onUpdateLevel1DebugState,
-                                onResetDebugState = onResetLevel1DebugState,
-                                onRegenerateLevel1 = onRegenerateLevel1,
-                                onRunStressTest = onRunStressTest,
-                                soakActive = soakActive,
-                                onToggleSoakTest = onToggleSoakTest
-                            )
-                        }
                     }
 
                     // Top-right: FPS badge, Bag, and Pause
@@ -694,7 +679,13 @@ fun GameScreen(
                     Surface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = if (isCompactPortrait) 156.dp else 18.dp)
+                            .padding(
+                                bottom = if (isCompactPortrait) {
+                                    if (hud.level1Debug != null) 244.dp else 156.dp
+                                } else {
+                                    18.dp
+                                }
+                            )
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onInteract)
@@ -835,6 +826,31 @@ fun GameScreen(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 6.dp, bottom = 198.dp)
+                    )
+                }
+
+                // LOWER HUD: Debug Panel positioned below center so it never blocks top HUD, controls, or the hero
+                hud.level1Debug?.let { dbg ->
+                    Level1DebugPanel(
+                        snapshot = dbg,
+                        debugState = level1DebugState,
+                        stressTestStatus = stressTestStatus,
+                        isCompactPortrait = isCompactPortrait,
+                        onUpdateDebugState = onUpdateLevel1DebugState,
+                        onResetDebugState = onResetLevel1DebugState,
+                        onRegenerateLevel1 = onRegenerateLevel1,
+                        onRunStressTest = onRunStressTest,
+                        soakActive = soakActive,
+                        onToggleSoakTest = onToggleSoakTest,
+                        modifier = if (isCompactPortrait) {
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 8.dp, end = 68.dp, bottom = 200.dp)
+                        } else {
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp)
+                        }
                     )
                 }
             }

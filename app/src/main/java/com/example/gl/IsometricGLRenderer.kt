@@ -669,7 +669,18 @@ class IsometricGLRenderer(
                 poseBlendSec = dbg.poseBlendSec,
                 mmInertialHalfLifeSec = dbg.mmInertialHalfLifeSec,
                 mmFootLockEnabled = dbg.mmFootLockEnabled,
-                mmBankLeanScale = dbg.mmBankLeanScale
+                mmBankLeanScale = dbg.mmBankLeanScale,
+                mmMaxTorsoPitchDeg = dbg.mmMaxTorsoPitchDeg,
+                mmMaxTorsoRollDeg = dbg.mmMaxTorsoRollDeg,
+                mmMaxTorsoOffsetM = dbg.mmMaxTorsoOffsetM,
+                mmForwardLeanDeg = dbg.mmForwardLeanDeg,
+                mmFootLockMaxStretchM = dbg.mmFootLockMaxStretchM,
+                mmFootLockContactThreshold = dbg.mmFootLockContactThreshold,
+                mmStrideScale = dbg.mmStrideScale,
+                mmKneeLiftScale = dbg.mmKneeLiftScale,
+                mmArmSwingScale = dbg.mmArmSwingScale,
+                mmPelvisYawScale = dbg.mmPelvisYawScale,
+                mmRootBobScale = dbg.mmRootBobScale
             )
             lit.resetDrawCalls()
 

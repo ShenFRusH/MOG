@@ -122,18 +122,45 @@ class DungeonSimulation(
     @Volatile var stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate
     @Volatile var dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled
 
-    // Trajectory + Motion Matching locomotion settings (v1.2.18)
+    // Trajectory + Motion Matching locomotion settings (v1.2.19)
     @Volatile var motionMatchingEnabled: Boolean = LEVEL1_CONFIG.motionMatchingEnabled
+    @Volatile var mmWalkSpeedMps: Float = LEVEL1_CONFIG.mmWalkSpeedMps
     @Volatile var mmMaxRunSpeedMps: Float = LEVEL1_CONFIG.mmMaxRunSpeedMps
+    @Volatile var mmWalkRunStickSplit: Float = LEVEL1_CONFIG.mmWalkRunStickSplit
     @Volatile var mmAccelMps2: Float = LEVEL1_CONFIG.mmAccelMps2
     @Volatile var mmDecelMps2: Float = LEVEL1_CONFIG.mmDecelMps2
     @Volatile var mmTurnRateDeg: Float = LEVEL1_CONFIG.mmTurnRateDeg
+    @Volatile var mmTrajHorizonSec: Float = LEVEL1_CONFIG.mmTrajHorizonSec
+    @Volatile var mmVelDampRate: Float = LEVEL1_CONFIG.mmVelDampRate
+    @Volatile var mmYawSmoothRate: Float = LEVEL1_CONFIG.mmYawSmoothRate
+    @Volatile var mmPivotDotThreshold: Float = LEVEL1_CONFIG.mmPivotDotThreshold
+    @Volatile var mmPivotTurnBoost: Float = LEVEL1_CONFIG.mmPivotTurnBoost
+    @Volatile var mmBankMaxDeg: Float = LEVEL1_CONFIG.mmBankMaxDeg
+    @Volatile var mmBankSmoothRate: Float = LEVEL1_CONFIG.mmBankSmoothRate
+    @Volatile var mmCoastYawScale: Float = LEVEL1_CONFIG.mmCoastYawScale
+    @Volatile var mmWallVelBlend: Float = LEVEL1_CONFIG.mmWallVelBlend
     @Volatile var mmTrajWeight: Float = LEVEL1_CONFIG.mmTrajWeight
     @Volatile var mmPoseWeight: Float = LEVEL1_CONFIG.mmPoseWeight
     @Volatile var mmContinuingBias: Float = LEVEL1_CONFIG.mmContinuingBias
+    @Volatile var mmSameClipJumpPenalty: Float = LEVEL1_CONFIG.mmSameClipJumpPenalty
+    @Volatile var mmSearchIntervalSec: Float = LEVEL1_CONFIG.mmSearchIntervalSec
+    @Volatile var mmRunSpeedThresholdMps: Float = LEVEL1_CONFIG.mmRunSpeedThresholdMps
+    @Volatile var mmRunSpeedHystMps: Float = LEVEL1_CONFIG.mmRunSpeedHystMps
+    @Volatile var mmPivotCooldownSec: Float = LEVEL1_CONFIG.mmPivotCooldownSec
     @Volatile var mmInertialHalfLifeSec: Float = LEVEL1_CONFIG.mmInertialHalfLifeSec
     @Volatile var mmFootLockEnabled: Boolean = LEVEL1_CONFIG.mmFootLockEnabled
+    @Volatile var mmFootLockMaxStretchM: Float = LEVEL1_CONFIG.mmFootLockMaxStretchM
+    @Volatile var mmFootLockContactThreshold: Float = LEVEL1_CONFIG.mmFootLockContactThreshold
     @Volatile var mmBankLeanScale: Float = LEVEL1_CONFIG.mmBankLeanScale
+    @Volatile var mmMaxTorsoPitchDeg: Float = LEVEL1_CONFIG.mmMaxTorsoPitchDeg
+    @Volatile var mmMaxTorsoRollDeg: Float = LEVEL1_CONFIG.mmMaxTorsoRollDeg
+    @Volatile var mmMaxTorsoOffsetM: Float = LEVEL1_CONFIG.mmMaxTorsoOffsetM
+    @Volatile var mmForwardLeanDeg: Float = LEVEL1_CONFIG.mmForwardLeanDeg
+    @Volatile var mmStrideScale: Float = LEVEL1_CONFIG.mmStrideScale
+    @Volatile var mmKneeLiftScale: Float = LEVEL1_CONFIG.mmKneeLiftScale
+    @Volatile var mmArmSwingScale: Float = LEVEL1_CONFIG.mmArmSwingScale
+    @Volatile var mmPelvisYawScale: Float = LEVEL1_CONFIG.mmPelvisYawScale
+    @Volatile var mmRootBobScale: Float = LEVEL1_CONFIG.mmRootBobScale
     @Volatile var mmShowTrajectoryDebug: Boolean = LEVEL1_CONFIG.mmShowTrajectoryDebug
 
     // Step-based floor locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
@@ -196,16 +223,43 @@ class DungeonSimulation(
                 hasPrevTickSpeed = false
             }
         }
-        mmMaxRunSpeedMps = state.mmMaxRunSpeedMps.coerceIn(1.5f, 5.0f)
+        mmWalkSpeedMps = state.mmWalkSpeedMps.coerceIn(0.8f, 3.0f)
+        mmMaxRunSpeedMps = state.mmMaxRunSpeedMps.coerceIn(mmWalkSpeedMps + 0.25f, 5.0f)
+        mmWalkRunStickSplit = state.mmWalkRunStickSplit.coerceIn(0.25f, 0.85f)
         mmAccelMps2 = state.mmAccelMps2.coerceIn(4f, 35f)
         mmDecelMps2 = state.mmDecelMps2.coerceIn(4f, 35f)
         mmTurnRateDeg = state.mmTurnRateDeg.coerceIn(180f, 1440f)
+        mmTrajHorizonSec = state.mmTrajHorizonSec.coerceIn(0.30f, 1.20f)
+        mmVelDampRate = state.mmVelDampRate.coerceIn(0.5f, 8.0f)
+        mmYawSmoothRate = state.mmYawSmoothRate.coerceIn(4.0f, 30.0f)
+        mmPivotDotThreshold = state.mmPivotDotThreshold.coerceIn(-0.95f, 0.20f)
+        mmPivotTurnBoost = state.mmPivotTurnBoost.coerceIn(0.0f, 1.20f)
+        mmBankMaxDeg = state.mmBankMaxDeg.coerceIn(0.0f, 20.0f)
+        mmBankSmoothRate = state.mmBankSmoothRate.coerceIn(3.0f, 24.0f)
+        mmCoastYawScale = state.mmCoastYawScale.coerceIn(0.0f, 1.0f)
+        mmWallVelBlend = state.mmWallVelBlend.coerceIn(0.0f, 1.0f)
         mmTrajWeight = state.mmTrajWeight.coerceIn(0.1f, 3.0f)
         mmPoseWeight = state.mmPoseWeight.coerceIn(0.05f, 3.0f)
         mmContinuingBias = state.mmContinuingBias.coerceIn(0f, 1.0f)
+        mmSameClipJumpPenalty = state.mmSameClipJumpPenalty.coerceIn(0f, 4.0f)
+        mmSearchIntervalSec = state.mmSearchIntervalSec.coerceIn(0.016f, 0.25f)
+        mmRunSpeedThresholdMps = state.mmRunSpeedThresholdMps.coerceIn(1.2f, 4.0f)
+        mmRunSpeedHystMps = state.mmRunSpeedHystMps.coerceIn(0.05f, 0.80f)
+        mmPivotCooldownSec = state.mmPivotCooldownSec.coerceIn(0.10f, 1.20f)
         mmInertialHalfLifeSec = state.mmInertialHalfLifeSec.coerceIn(0.02f, 0.35f)
         mmFootLockEnabled = state.mmFootLockEnabled
+        mmFootLockMaxStretchM = state.mmFootLockMaxStretchM.coerceIn(0.08f, 0.55f)
+        mmFootLockContactThreshold = state.mmFootLockContactThreshold.coerceIn(0.35f, 0.90f)
         mmBankLeanScale = state.mmBankLeanScale.coerceIn(0f, 2.0f)
+        mmMaxTorsoPitchDeg = state.mmMaxTorsoPitchDeg.coerceIn(0f, 35f)
+        mmMaxTorsoRollDeg = state.mmMaxTorsoRollDeg.coerceIn(0f, 30f)
+        mmMaxTorsoOffsetM = state.mmMaxTorsoOffsetM.coerceIn(0f, 0.25f)
+        mmForwardLeanDeg = state.mmForwardLeanDeg.coerceIn(-10f, 15f)
+        mmStrideScale = state.mmStrideScale.coerceIn(0.50f, 1.50f)
+        mmKneeLiftScale = state.mmKneeLiftScale.coerceIn(0.50f, 1.50f)
+        mmArmSwingScale = state.mmArmSwingScale.coerceIn(0.00f, 1.80f)
+        mmPelvisYawScale = state.mmPelvisYawScale.coerceIn(0.00f, 1.80f)
+        mmRootBobScale = state.mmRootBobScale.coerceIn(0.00f, 1.80f)
         mmShowTrajectoryDebug = state.mmShowTrajectoryDebug
 
         stepMoveEnabled = state.stepMoveEnabled
@@ -2077,12 +2131,13 @@ class DungeonSimulation(
                         mmMaxRunSpeedMps * statScale * cryMove * slow
                     } else {
                         val stickMag = hypot(worldMoveX, worldMoveZ).coerceIn(0f, 1f)
-                        val walkSpeed = 1.55f * statScale * cryMove
+                        val walkSpeed = mmWalkSpeedMps * statScale * cryMove
                         val runSpeed = mmMaxRunSpeedMps * statScale * cryMove
-                        val magSpeed = if (stickMag < 0.55f) {
-                            walkSpeed * (0.65f + 0.35f * (stickMag / 0.55f))
+                        val split = mmWalkRunStickSplit.coerceIn(0.25f, 0.85f)
+                        val magSpeed = if (stickMag < split) {
+                            walkSpeed * (0.65f + 0.35f * (stickMag / split))
                         } else {
-                            walkSpeed + (runSpeed - walkSpeed) * ((stickMag - 0.55f) / 0.45f)
+                            walkSpeed + (runSpeed - walkSpeed) * ((stickMag - split) / (1f - split))
                         }
                         magSpeed * slow
                     }
@@ -2103,7 +2158,15 @@ class DungeonSimulation(
                         autoAimActive = autoAimActive,
                         onStairs = hero.onStairs && hero.grounded,
                         stairClimbDir = hero.stairClimbDir,
-                        dtRaw = dt
+                        dtRaw = dt,
+                        horizonSec = mmTrajHorizonSec,
+                        velDampRate = mmVelDampRate,
+                        yawSmoothRate = mmYawSmoothRate,
+                        pivotDotThreshold = mmPivotDotThreshold,
+                        pivotTurnBoost = mmPivotTurnBoost,
+                        bankMaxDeg = mmBankMaxDeg,
+                        bankSmoothRate = mmBankSmoothRate,
+                        coastYawScale = mmCoastYawScale
                     )
                     if (!autoAimActive) {
                         hero.yaw = trajectoryPredictor.outYaw
@@ -2121,7 +2184,7 @@ class DungeonSimulation(
                     moveWithCollision(trajectoryPredictor.outDx, trajectoryPredictor.outDz)
                     val postDx = hero.x - preCollX
                     val postDz = hero.z - preCollZ
-                    trajectoryPredictor.onPostMoveCollision(postDx, postDz, dt, hero.touchingWall)
+                    trajectoryPredictor.onPostMoveCollision(postDx, postDz, dt, hero.touchingWall, wallVelBlend = mmWallVelBlend)
                     hero.vx = trajectoryPredictor.velX
                     hero.vz = trajectoryPredictor.velZ
                     hero.mmBankRollDeg = trajectoryPredictor.bankingRollDeg
@@ -2145,7 +2208,12 @@ class DungeonSimulation(
                         trajWeight = mmTrajWeight,
                         poseWeight = mmPoseWeight,
                         continuingBias = mmContinuingBias,
-                        dtRaw = dt
+                        dtRaw = dt,
+                        sameClipJumpPenalty = mmSameClipJumpPenalty,
+                        searchIntervalSec = mmSearchIntervalSec,
+                        runSpeedThresholdMps = mmRunSpeedThresholdMps,
+                        runSpeedHystMps = mmRunSpeedHystMps,
+                        pivotCooldownSec = mmPivotCooldownSec
                     )
                     hero.mmClipKind = mmRes.clipKind
                     hero.mmClipIdx = mmRes.clipIdx

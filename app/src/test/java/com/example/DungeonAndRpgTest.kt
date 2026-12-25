@@ -2835,7 +2835,7 @@ class DungeonAndRpgTest {
         val input = InputState(clockMs = { nowMs })
         val sim = DungeonSimulation(input)
         sim.startSandbox()
-        sim.updateVerticalDebugSettings(Level1RuntimeDebugState())
+        sim.updateVerticalDebugSettings(Level1RuntimeDebugState(motionMatchingEnabled = false))
 
         // 1. Jumping raises hero Y off ground (apex = 4.6^2 / (2 * 17.4) ~= 0.61m), gravity lands hero cleanly
         val startY = sim.hero.y
@@ -3393,6 +3393,186 @@ class DungeonAndRpgTest {
         sim.step(0.016f)
         assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
     }
+
+    @Test
+    fun motionMatchingStraightRunNeverReentersStartAndAlternatesFeet() {
+        var nowMs = 2_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState(motionMatchingEnabled = true))
+        sim.hero.x = 12.0f
+        sim.hero.z = 18.0f
+        sim.hero.yaw = 0f
+
+        input.setMove(0f, -1f)
+        var reachedRun = false
+        var startReentriesAfterRun = 0
+        var lastFoot = 0 // -1 left, +1 right
+        var alternations = 0
+        var leftPlants = 0
+        var rightPlants = 0
+
+        repeat(120) {
+            nowMs += 16L
+            sim.step(0.016f)
+            val clip = sim.hero.mmClipKind
+            if (clip == com.example.game.MotionClipKind.RUN) {
+                reachedRun = true
+            }
+            if (reachedRun && clip == com.example.game.MotionClipKind.START) {
+                startReentriesAfterRun++
+            }
+            val cL = sim.hero.mmFootPlantL
+            val cR = sim.hero.mmFootPlantR
+            if (cL > 0.7f && cR < 0.3f) {
+                leftPlants++
+                if (lastFoot == 1) alternations++
+                lastFoot = -1
+            } else if (cR > 0.7f && cL < 0.3f) {
+                rightPlants++
+                if (lastFoot == -1) alternations++
+                lastFoot = 1
+            }
+        }
+        assertTrue("Hero should reach RUN clip during sustained straight input", reachedRun)
+        assertEquals("RUN must never re-enter START clip mid-stride", 0, startReentriesAfterRun)
+        assertTrue("Expected both feet to plant (L=$leftPlants, R=$rightPlants)", leftPlants > 0 && rightPlants > 0)
+        assertTrue("Expected alternating left/right foot plants (switches=$alternations)", alternations >= 3)
+    }
+
+    @Test
+    fun motionMatchingAnimatorClampsTorsoPitchRollAndOffset() {
+        var nowMs = 3_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState(motionMatchingEnabled = true))
+        sim.hero.x = 12.0f
+        sim.hero.z = 18.0f
+        sim.hero.yaw = 0f
+
+        val animator = com.example.gl.MotionMatchingAnimator()
+        val pose = com.example.gl.HeroPose()
+        val maxPitch = 12.5f
+        val maxRoll = 8.0f
+        val maxOffset = 0.09f
+
+        // Drive hard curved turn with aggressive forwardLeanDeg & bankLeanScale
+        input.setMove(1f, -1f)
+        repeat(45) { tick ->
+            nowMs += 16L
+            sim.step(0.016f)
+            if (tick % 12 == 0) input.setMove(if ((tick / 12) % 2 == 0) 1f else -1f, -1f)
+            pose.resetToIdle()
+            animator.update(
+                pose = pose,
+                sim = sim,
+                renderX = sim.hero.x,
+                renderY = sim.floor.terrainHeightAtSim(sim.hero.x, sim.hero.z),
+                renderZ = sim.hero.z,
+                renderYaw = sim.hero.yaw,
+                inertialHalfLifeSec = 0.085f,
+                footLockEnabled = true,
+                bankLeanScale = 2.0f,
+                dtRaw = 0.016f,
+                maxTorsoPitchDeg = maxPitch,
+                maxTorsoRollDeg = maxRoll,
+                maxTorsoOffsetM = maxOffset,
+                forwardLeanDeg = 12.0f,
+                footLockMaxStretchM = 0.26f,
+                footLockContactThreshold = 0.62f
+            )
+            val totalPitch = pose.pelvisPitch + pose.spinePitch
+            val totalRoll = pose.pelvisRoll + pose.spineRoll
+            assertTrue("Total torso pitch $totalPitch exceeds limit $maxPitch", totalPitch <= maxPitch + 0.05f && totalPitch >= -maxPitch * 0.65f - 0.05f)
+            assertTrue("Total torso roll $totalRoll exceeds limit $maxRoll", kotlin.math.abs(totalRoll) <= maxRoll + 0.05f)
+            assertTrue("Torso rootX ${pose.rootX} exceeds limit $maxOffset", kotlin.math.abs(pose.rootX) <= maxOffset + 0.001f)
+            assertTrue("Torso rootZ ${pose.rootZ} exceeds limit $maxOffset", kotlin.math.abs(pose.rootZ) <= maxOffset + 0.001f)
+        }
+    }
+
+    @Test
+    fun footLockNeverDoubleLocksDuringLocomotionAndLatchesOverstretch() {
+        var nowMs = 4_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        val floor = sim.floor
+        val lock = com.example.gl.FootLockController()
+        val pose = com.example.gl.HeroPose()
+
+        // 1. Both feet report high contact during locomotion -> at most ONE foot may lock
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 1f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = false
+        )
+        assertTrue("Locomotion FootLock must not lock both feet simultaneously", !(lock.leftLocked && lock.rightLocked))
+        assertTrue("Exactly one foot should lock on double high contact", lock.leftLocked || lock.rightLocked)
+
+        // 2. Move hero far ahead while left contact stays high -> left unlocks & stays blocked until swing (<0.45)
+        lock.reset()
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 0f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = false
+        )
+        assertTrue("Left foot should acquire initial lock", lock.leftLocked)
+
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18.45f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 0f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = false
+        )
+        assertTrue("Overstretched foot must unlock", !lock.leftLocked)
+
+        // Still high contact right after overstretch -> latch MUST block immediate re-lock
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18.46f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 0f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = false
+        )
+        assertTrue("Overstretched foot must stay unlocked until swing clears latch", !lock.leftLocked)
+
+        // Swing phase (contact < 0.45f) clears latch, allowing fresh lock on next heel strike
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18.47f, heroYawRad = 0f,
+            footContactL = 0.1f, footContactR = 0f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = false
+        )
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18.48f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 0f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = false
+        )
+        assertTrue("Foot should be able to re-lock after completing swing", lock.leftLocked)
+    }
 }
+
 
 

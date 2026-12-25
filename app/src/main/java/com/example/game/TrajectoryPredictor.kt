@@ -164,7 +164,15 @@ class TrajectoryPredictor {
         autoAimActive: Boolean,
         onStairs: Boolean,
         stairClimbDir: Float,
-        dtRaw: Float
+        dtRaw: Float,
+        horizonSec: Float = 0.60f,
+        velDampRate: Float = 2.4f,
+        yawSmoothRate: Float = 14.0f,
+        pivotDotThreshold: Float = -0.35f,
+        pivotTurnBoost: Float = 0.40f,
+        bankMaxDeg: Float = 8.5f,
+        bankSmoothRate: Float = 10.0f,
+        coastYawScale: Float = 0.40f
     ) {
         val dt = dtRaw.coerceIn(0.0005f, 0.05f)
         val desiredVx = if (hasMoveInput) desiredDirX * targetSpeedMps else 0f
@@ -176,8 +184,10 @@ class TrajectoryPredictor {
         } else {
             1f
         }
-        val pivotFactor = if (hasMoveInput && dotInput < -0.20f) {
-            ((-dotInput - 0.20f) / 0.80f).coerceIn(0f, 1f)
+        val pivotThresh = pivotDotThreshold.coerceIn(-0.90f, -0.05f)
+        val pivotDenom = (1f + pivotThresh).coerceAtLeast(0.10f)
+        val pivotFactor = if (hasMoveInput && curSpeed > 0.65f && dotInput < pivotThresh) {
+            ((pivotThresh - dotInput) / pivotDenom).coerceIn(0f, 1f)
         } else {
             0f
         }
@@ -190,7 +200,8 @@ class TrajectoryPredictor {
         }.coerceAtLeast(1.5f)
 
         // Critically damped exponential blend toward desired velocity for C1 smooth speed curves
-        val alphaVel = (1f - exp(-(rate / maxOf(targetSpeedMps, 1.8f) * 2.4f) * dt)).coerceIn(0f, 1f)
+        val dampMul = velDampRate.coerceIn(0.8f, 6.0f)
+        val alphaVel = (1f - exp(-(rate / maxOf(targetSpeedMps, 1.8f) * dampMul) * dt)).coerceIn(0f, 1f)
         val dvx = desiredVx - velX
         val dvz = desiredVz - velZ
         val dLen = hypot(dvx, dvz)
@@ -214,30 +225,32 @@ class TrajectoryPredictor {
         // Turn facing yaw smoothly toward desired input (faster when pivoting, bypassed during auto-aim or locked shuffle)
         var nextYaw = heroYaw
         val turnRateRad = turnRateDegSec.coerceIn(180f, 1440f) * (PI.toFloat() / 180f)
+        val yawRateSmooth = yawSmoothRate.coerceIn(4f, 30f)
         if (!autoAimActive && hasMoveInput) {
             val goalYaw = atan2(desiredDirX, desiredDirZ)
             val err = normalizeAngle(goalYaw - heroYaw)
             // Scale yaw speed up gently during sharp 180 pivots
-            val pivotBoost = 1f + pivotFactor * 0.45f
+            val pivotBoost = 1f + pivotFactor * pivotTurnBoost.coerceIn(0f, 1.5f)
             val maxYawStep = turnRateRad * pivotBoost * dt
             val stepYaw = if (abs(err) <= maxYawStep) err else (if (err > 0f) maxYawStep else -maxYawStep)
             nextYaw = normalizeAngle(heroYaw + stepYaw)
             val rawYawRate = stepYaw / dt
-            val yawAlpha = (1f - exp(-14f * dt)).coerceIn(0f, 1f)
+            val yawAlpha = (1f - exp(-yawRateSmooth * dt)).coerceIn(0f, 1f)
             yawVelRadSec += (rawYawRate - yawVelRadSec) * yawAlpha
         } else {
-            val yawAlpha = (1f - exp(-16f * dt)).coerceIn(0f, 1f)
+            val yawAlpha = (1f - exp(-(yawRateSmooth + 2f) * dt)).coerceIn(0f, 1f)
             yawVelRadSec *= (1f - yawAlpha)
         }
 
-        // Physical banking roll: lean into turns proportionally to v * yawRate
-        val targetBankDeg = if (!isCombatShuffle && speedAfter > 0.4f) {
-            val rawBank = -(speedAfter * yawVelRadSec) * 2.1f * bankLeanScale
-            rawBank.coerceIn(-16f, 16f)
+        // Physical banking roll: restrained athletic lean into turns proportionally to v * yawRate
+        val safeBankMax = bankMaxDeg.coerceIn(0f, 20f)
+        val targetBankDeg = if (!isCombatShuffle && speedAfter > 0.4f && safeBankMax > 0.05f) {
+            val rawBank = -(speedAfter * yawVelRadSec) * 1.45f * bankLeanScale
+            rawBank.coerceIn(-safeBankMax, safeBankMax)
         } else {
             0f
         }
-        val bankAlpha = (1f - exp(-10f * dt)).coerceIn(0f, 1f)
+        val bankAlpha = (1f - exp(-bankSmoothRate.coerceIn(2f, 24f) * dt)).coerceIn(0f, 1f)
         bankingRollDeg += (targetBankDeg - bankingRollDeg) * bankAlpha
 
         // Record past trail at 10 Hz (-0.60s .. 0.00s)
@@ -266,7 +279,9 @@ class TrajectoryPredictor {
             pivotFactor = pivotFactor,
             isCombatShuffle = isCombatShuffle,
             onStairs = onStairs,
-            stairClimbDir = stairClimbDir
+            stairClimbDir = stairClimbDir,
+            horizonSec = horizonSec.coerceIn(0.30f, 1.00f),
+            coastYawScale = coastYawScale.coerceIn(0f, 1.0f)
         )
 
         outDx = dx
@@ -279,14 +294,20 @@ class TrajectoryPredictor {
      * Reconciles predicted velocity with actual wall-slid displacement after collision resolution
      * so hitting walls does not fight animations or emit false speed-jump warnings.
      */
-    fun onPostMoveCollision(actualDx: Float, actualDz: Float, dtRaw: Float, touchingWall: Boolean) {
+    fun onPostMoveCollision(
+        actualDx: Float,
+        actualDz: Float,
+        dtRaw: Float,
+        touchingWall: Boolean,
+        wallVelBlend: Float = 0.65f
+    ) {
         val dt = dtRaw.coerceIn(0.0005f, 0.05f)
         if (!touchingWall) return
         val actualVx = actualDx / dt
         val actualVz = actualDz / dt
-        // Blend velocity strongly toward wall-slid velocity so future trajectory smoothly hugs the wall
-        velX = velX * 0.35f + actualVx * 0.65f
-        velZ = velZ * 0.35f + actualVz * 0.65f
+        val blend = wallVelBlend.coerceIn(0f, 1.0f)
+        velX = velX * (1f - blend) + actualVx * blend
+        velZ = velZ * (1f - blend) + actualVz * blend
     }
 
     private fun buildTrajectoryQuery(
@@ -304,12 +325,12 @@ class TrajectoryPredictor {
         pivotFactor: Float,
         isCombatShuffle: Boolean,
         onStairs: Boolean,
-        stairClimbDir: Float
+        stairClimbDir: Float,
+        horizonSec: Float,
+        coastYawScale: Float
     ) {
         val fwdX = sin(originYaw)
         val fwdZ = cos(originYaw)
-        // Character-local right (+X) when forward is (sin(yaw), cos(yaw)):
-        // Wait: HeroRenderer rotY(yawDeg) rotates local (0,0,1) to (sin,0,cos) and local (1,0,0) to (cos,0,-sin).
         val rightX = cos(originYaw)
         val rightZ = -sin(originYaw)
 
@@ -335,13 +356,13 @@ class TrajectoryPredictor {
             }
         }
 
-        // Forward-simulate 12 substeps of 0.05s = 0.60s
+        // Forward-simulate 12 substeps over horizonSec (default 0.60s => 0.05s/substep)
         var px = originX
         var pz = originZ
         var pvx = velX
         var pvz = velZ
         var pYaw = originYaw
-        val subDt = 0.05f
+        val subDt = horizonSec / 12f
         val maxSubStep = rate * subDt
         val maxSubYaw = turnRateRad * subDt
         val goalYaw = if (hasMoveInput) atan2(desiredDirX, desiredDirZ) else originYaw
@@ -363,14 +384,13 @@ class TrajectoryPredictor {
             if (hasMoveInput) {
                 val err = normalizeAngle(goalYaw - pYaw)
                 pYaw = if (abs(err) <= maxSubYaw) goalYaw else normalizeAngle(pYaw + if (err > 0f) maxSubYaw else -maxSubYaw)
-            } else if (hypot(pvx, pvz) > 0.15f) {
-                // Keep facing slightly steered toward coasting momentum during deceleration
+            } else if (hypot(pvx, pvz) > 0.15f && coastYawScale > 0.01f) {
                 val coastYaw = atan2(pvx, pvz)
                 val err = normalizeAngle(coastYaw - pYaw)
-                pYaw = if (abs(err) <= maxSubYaw * 0.4f) coastYaw else normalizeAngle(pYaw + if (err > 0f) maxSubYaw * 0.4f else -maxSubYaw * 0.4f)
+                val cStep = maxSubYaw * coastYawScale
+                pYaw = if (abs(err) <= cStep) coastYaw else normalizeAngle(pYaw + if (err > 0f) cStep else -cStep)
             }
 
-            // Record every 0.10s (steps 2, 4, 6, 8, 10, 12) for GL trajectory ribbon
             if (stepIdx % 2 == 0) {
                 val fi = stepIdx / 2 - 1
                 query.worldFutureX[fi] = px
@@ -379,7 +399,6 @@ class TrajectoryPredictor {
                 query.worldFutureDirZ[fi] = cos(pYaw)
             }
 
-            // Local projection at +0.20s (step 4), +0.40s (step 8), +0.60s (step 12)
             if (stepIdx == 4 || stepIdx == 8 || stepIdx == 12) {
                 val relX = px - originX
                 val relZ = pz - originZ
@@ -406,7 +425,6 @@ class TrajectoryPredictor {
             }
         }
 
-        // Signed curvature angle between current forward (+Z local = (0, 1)) and +0.40s local direction
         val curvRad = atan2(query.trajDir40X, query.trajDir40Z)
         query.curvatureDeg = curvRad * (180f / PI.toFloat())
     }

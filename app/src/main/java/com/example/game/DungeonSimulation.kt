@@ -2947,6 +2947,7 @@ class DungeonSimulation(
                         LootKind.BANDAGE -> if (p.lootAmount > 0) {
                             lootDrops.add(LootDropSim(nextId++, LootKind.BANDAGE, dxDrop, dzDrop, amount = p.lootAmount))
                         }
+                        LootKind.CRYPT_KEY -> lootDrops.add(LootDropSim(nextId++, LootKind.CRYPT_KEY, dxDrop, dzDrop))
                     }
                     p.lootKind = null
                     p.lootAmount = 0

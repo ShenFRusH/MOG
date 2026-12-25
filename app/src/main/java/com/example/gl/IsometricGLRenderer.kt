@@ -1929,7 +1929,7 @@ class IsometricGLRenderer(
 
             // Rare lethal lightning event (4-block warning circle + white-cyan bolt flash)
             if (simulation.lightningActive || simulation.lightningFlashTimer > 0f) {
-                drawLightningEvent(floor, camBillboardYaw)
+                drawLightningEvent(floor, camBillboardYaw, time)
             }
 
             // Crisp velocity-aligned metallic sparks
@@ -3805,7 +3805,7 @@ class IsometricGLRenderer(
         drawUnlitMesh(fullRing)
     }
 
-    private fun drawLightningEvent(floor: DungeonFloor, camBillboardYaw: Float) {
+    private fun drawLightningEvent(floor: DungeonFloor, camBillboardYaw: Float, time: Float) {
         val rad = simulation.lightningRadiusM
         if (simulation.lightningActive) {
             val lx = simulation.lightningX

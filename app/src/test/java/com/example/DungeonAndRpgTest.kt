@@ -471,9 +471,9 @@ class DungeonAndRpgTest {
         assertEquals(10f, sim.hero.hp, 0.001f)
         assertEquals(com.example.game.DashPhase.PREP, sim.hero.dashPhase)
 
-        // Advance past PREP (~0.10s) into BURST and then until dash completes
+        // Advance past PREP into BURST and then until dash completes
         var dashLoops = 0
-        while (sim.hero.dashPhase != com.example.game.DashPhase.NONE && dashLoops < 45) {
+        while (sim.hero.dashPhase != com.example.game.DashPhase.NONE && dashLoops < 60) {
             nowMs += 16L
             sim.step(0.016f)
             dashLoops++
@@ -2695,7 +2695,7 @@ class DungeonAndRpgTest {
         val dbg = com.example.game.Level1RuntimeDebugState()
         assertTrue(cfg.armCollisionEnabled)
         assertEquals(0.28f, cfg.armCollisionMarginM, 0.0001f)
-        assertEquals(120f, cfg.armMaxElbowBendDeg, 0.0001f)
+        assertEquals(105f, cfg.armMaxElbowBendDeg, 0.0001f)
         assertEquals(cfg.armCollisionEnabled, dbg.armCollisionEnabled)
         assertEquals(cfg.armCollisionMarginM, dbg.armCollisionMarginM, 0.0001f)
         assertEquals(cfg.armMaxElbowBendDeg, dbg.armMaxElbowBendDeg, 0.0001f)
@@ -2837,12 +2837,12 @@ class DungeonAndRpgTest {
         sim.startSandbox()
         sim.updateVerticalDebugSettings(Level1RuntimeDebugState())
 
-        // 1. Jumping raises hero Y off ground (apex = 4.6^2 / (2 * 21.5) ~= 0.49m), gravity lands hero cleanly
+        // 1. Jumping raises hero Y off ground (apex = 4.6^2 / (2 * 17.4) ~= 0.61m), gravity lands hero cleanly
         val startY = sim.hero.y
         assertTrue(sim.hero.grounded)
         input.triggerJump()
         var maxY = startY
-        repeat(90) {
+        repeat(110) {
             nowMs += 16L
             sim.step(0.016f)
             if (sim.hero.y > maxY) maxY = sim.hero.y
@@ -2968,7 +2968,7 @@ class DungeonAndRpgTest {
         assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
         input.setMove(0f, 0f)
         var sawSettling = false
-        repeat(40) {
+        repeat(60) {
             nowMs += 16L
             sim.step(0.016f)
             if (sim.hero.stepMovePhase == com.example.game.StepMovePhase.SETTLING) sawSettling = true
@@ -2976,7 +2976,7 @@ class DungeonAndRpgTest {
         assertTrue("Releasing joystick must enter rear-foot SETTLING phase", sawSettling)
         assertEquals(com.example.game.StepMovePhase.IDLE, sim.hero.stepMovePhase)
         val steppedDist = kotlin.math.abs(sim.hero.z - stepStartZ)
-        assertTrue("Single discrete step must move near stepLengthM (~0.78m, got $steppedDist)", steppedDist > 0.70f)
+        assertTrue("Single discrete step must move near stepLengthM (~0.95m, got $steppedDist)", steppedDist > 0.85f)
 
         // 2. Phased Dash: PREP -> BURST -> RECOVERY in facing direction with full i-frames throughout
         sim.hero.x = 12.0f
@@ -2990,7 +2990,7 @@ class DungeonAndRpgTest {
         var sawDashBurst = false
         var sawDashRecovery = false
         var dashTotalInvulnSafe = true
-        repeat(45) {
+        repeat(50) {
             nowMs += 16L
             sim.step(0.016f)
             when (sim.hero.dashPhase) {
@@ -3009,7 +3009,7 @@ class DungeonAndRpgTest {
         assertTrue("Dash must keep invulnerability across every phase", dashTotalInvulnSafe)
         assertEquals(hpBeforeDash, sim.hero.hp, 0.001f)
         val dashDist = sim.hero.z - 16.0f
-        assertTrue("Phased dash must travel ~3.12m forward (got $dashDist)", dashDist > 2.8f && dashDist < 3.5f)
+        assertTrue("Phased dash must travel ~2.25m forward (got $dashDist)", dashDist > 1.9f && dashDist < 2.6f)
 
         // 3. Phased Jump: PREP -> AIR -> RECOVERY with locked direction and no steering
         sim.hero.x = 12.0f
@@ -3022,7 +3022,7 @@ class DungeonAndRpgTest {
         var sawJumpAir = false
         var sawJumpRecovery = false
         var finishedJump = false
-        repeat(60) {
+        repeat(120) {
             if (!finishedJump) {
                 // Try to steer sharply sideways while jumping — must remain locked to +Z
                 input.setMove(1f, -1f)
@@ -3043,16 +3043,16 @@ class DungeonAndRpgTest {
         assertTrue("Jump must traverse PREP phase", sawJumpPrep)
         assertTrue("Jump must traverse AIR phase", sawJumpAir)
         assertTrue("Jump must traverse RECOVERY phase", sawJumpRecovery)
-        assertTrue("Jump must finish cleanly within 60 frames", finishedJump)
+        assertTrue("Jump must finish cleanly within 120 frames", finishedJump)
         val jumpDist = sim.hero.z - 16.0f
-        assertTrue("Phased jump must travel ~3.47m forward (got $jumpDist)", jumpDist > 2.7f && jumpDist < 3.7f)
+        assertTrue("Phased jump must travel ~2.87m forward (got $jumpDist)", jumpDist > 2.4f && jumpDist < 3.3f)
     }
 
     @Test
     fun smoothLocomotionProfilesContinuityAndFootSlipMath() {
         val s = 0.78f
         val t = 0.22f
-        val a = com.example.game.LocomotionProfile.DEFAULT_STEP_RIPPLE
+        val a = 0.25f
         val vMin = com.example.game.LocomotionProfile.stepVMin(s, t, a)
 
         // 1. Exact boundary continuity: 0 -> vMin -> vMin -> 0 and exact distances S/2, S, S/2
@@ -3116,7 +3116,7 @@ class DungeonAndRpgTest {
         sim.startSandbox()
         sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState())
 
-        // 1. Stick hysteresis: 0.22 stays IDLE (< 0.30 start threshold)
+        // 1. Stick hysteresis: 0.22 stays IDLE (< 0.34 start threshold)
         sim.hero.x = 12.0f
         sim.hero.z = 16.0f
         sim.hero.yaw = 0f
@@ -3127,27 +3127,27 @@ class DungeonAndRpgTest {
         }
         assertEquals(com.example.game.StepMovePhase.IDLE, sim.hero.stepMovePhase)
 
-        // 0.35 engages (>= 0.30), then 0.20 keeps walking (>= 0.15)
-        input.setMove(0f, -0.35f)
+        // 0.36 engages (>= 0.34), then 0.27 keeps walking (>= 0.24)
+        input.setMove(0f, -0.36f)
         nowMs += 16L
         sim.step(0.016f)
         assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
-        input.setMove(0f, -0.20f)
+        input.setMove(0f, -0.27f)
         repeat(18) {
             nowMs += 16L
             sim.step(0.016f)
             assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
         }
 
-        // 2. Commit buffer at >= 0.75 queues 1 more step even when stick releases right after 0.75
-        while (sim.hero.stepPhase < 0.78f) {
+        // 2. Commit buffer at >= 0.50 queues 1 more step even when stick releases right after 0.55
+        while (sim.hero.stepPhase < 0.55f) {
             nowMs += 16L
             sim.step(0.016f)
         }
         input.setMove(0f, 0f)
         var sawQueuedStep = false
         var prevGait = sim.hero.gaitPhase
-        repeat(35) {
+        repeat(55) {
             nowMs += 16L
             sim.step(0.016f)
             assertTrue("gaitPhase must be monotonic", sim.hero.gaitPhase >= prevGait - 0.0001f)
@@ -3156,11 +3156,11 @@ class DungeonAndRpgTest {
                 sawQueuedStep = true
             }
         }
-        assertTrue("Expected zero-pause queued step after 0.75 commit", sawQueuedStep)
+        assertTrue("Expected zero-pause queued step after 0.50 commit", sawQueuedStep)
 
         // 3. Turn rate attenuation + travel/yaw lag <= 25 deg + SETTLING interrupt preserves gaitPhase
         input.setMove(0f, -1f)
-        repeat(10) { nowMs += 16L; sim.step(0.016f) }
+        repeat(12) { nowMs += 16L; sim.step(0.016f) }
         input.setMove(0f, 0f)
         while (sim.hero.stepMovePhase != com.example.game.StepMovePhase.SETTLING) {
             nowMs += 16L; sim.step(0.016f)
@@ -3176,15 +3176,15 @@ class DungeonAndRpgTest {
         assertTrue("Interrupting SETTLING must not reset gaitPhase", sim.hero.gaitPhase >= gaitBeforeInterrupt)
 
         // Sweep full sequence including dash and jump; assert zero >3.0 m/s warnings
-        repeat(20) { nowMs += 16L; sim.step(0.016f) }
-        input.setMove(0f, 0f)
         repeat(25) { nowMs += 16L; sim.step(0.016f) }
+        input.setMove(0f, 0f)
+        repeat(30) { nowMs += 16L; sim.step(0.016f) }
         sim.hero.dashCooldown = 0f
         input.triggerDash()
-        repeat(40) { nowMs += 16L; sim.step(0.016f) }
+        repeat(50) { nowMs += 16L; sim.step(0.016f) }
         audioEvents.clear()
         input.triggerJump()
-        repeat(55) { nowMs += 16L; sim.step(0.016f) }
+        repeat(115) { nowMs += 16L; sim.step(0.016f) }
 
         assertTrue("Expected zero speed-jump warnings >3 m/s, got: $warnings", warnings.isEmpty())
         assertTrue(

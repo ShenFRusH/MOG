@@ -33,22 +33,22 @@ enum class MovePhaseKind(val code: Int, val label: String) {
  * for step-based walking, 3-phase dash, 3-phase jump, and critically damped smoothing.
  */
 object LocomotionProfile {
-    const val DEFAULT_STEP_RIPPLE = 0.25f
-    const val DEFAULT_STEP_COMMIT_PHASE = 0.75f
+    const val DEFAULT_STEP_RIPPLE = 0.00f
+    const val DEFAULT_STEP_COMMIT_PHASE = 0.50f
     const val DEFAULT_SETTLE_INTERRUPT_PHASE = 0.35f
-    const val DEFAULT_STICK_START_THRESHOLD = 0.30f
-    const val DEFAULT_STICK_HOLD_THRESHOLD = 0.15f
-    const val DEFAULT_STEP_TURN_RATE_DEG = 720f
+    const val DEFAULT_STICK_START_THRESHOLD = 0.34f
+    const val DEFAULT_STICK_HOLD_THRESHOLD = 0.24f
+    const val DEFAULT_STEP_TURN_RATE_DEG = 737f
     const val DEFAULT_MAX_TRAVEL_YAW_DIFF_DEG = 25f
-    const val DEFAULT_GAIT_K0_DEG = 6f
-    const val DEFAULT_GAIT_K1_DEG = 55f
+    const val DEFAULT_GAIT_K0_DEG = 3f
+    const val DEFAULT_GAIT_K1_DEG = 74f
     const val DEFAULT_GAIT_TOE_LIFT_DEG = 8f
-    const val DEFAULT_GAIT_ROOT_BOUNCE_M = 0.025f
-    const val DEFAULT_GAIT_ROOT_SWAY_M = 0.02f
-    const val DEFAULT_GAIT_PELVIS_YAW_DEG = 6f
-    const val DEFAULT_GAIT_ARM_SWING_DEG = 14f
-    const val DEFAULT_POSE_BLEND_SEC = 0.06f
-    const val DEFAULT_CAMERA_FOLLOW_TAU_SEC = 0.12f
+    const val DEFAULT_GAIT_ROOT_BOUNCE_M = 0.046f
+    const val DEFAULT_GAIT_ROOT_SWAY_M = 0.010f
+    const val DEFAULT_GAIT_PELVIS_YAW_DEG = 16.0f
+    const val DEFAULT_GAIT_ARM_SWING_DEG = 19.1f
+    const val DEFAULT_POSE_BLEND_SEC = 0.07f
+    const val DEFAULT_CAMERA_FOLLOW_TAU_SEC = 0.15f
     const val SPEED_JUMP_LOG_THRESHOLD_MPS = 3.0f
     const val SPEED_LOG_TAG = "GameMove"
 

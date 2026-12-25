@@ -860,7 +860,7 @@ class HeroSim(
     var stepMovePhase: StepMovePhase = StepMovePhase.IDLE,
     var stepPhaseTimer: Float = 0f,
     var stepPhaseDuration: Float = 0f,
-    var stepRefDurationSec: Float = 0.28f,
+    var stepRefDurationSec: Float = 0.36f,
     var stepFirstFromIdle: Boolean = true,
     var stepPhaseCommandedM: Float = 0f,
     var stepDirX: Float = 0f,

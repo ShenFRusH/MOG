@@ -169,26 +169,26 @@ data class Level1Config(
 
     // Vertical Movement & Polygon Testing Arena (v1.2.15)
     val jumpEnabled: Boolean = true,
-    val verticalGravity: Float = 21.5f,
+    val verticalGravity: Float = 17.4f,
     val jumpVelocity: Float = 4.6f,
-    val maxStepUpHeightM: Float = 0.22f,
-    val maxWalkableSlopeDeg: Float = 25f,
-    val stairSnapDistM: Float = 0.32f,
+    val maxStepUpHeightM: Float = 0.25f,
+    val maxWalkableSlopeDeg: Float = 24f,
+    val stairSnapDistM: Float = 0.41f,
     val stepSmoothRate: Float = 10.3f,
     val dummyAttacksEnabled: Boolean = true,
     val showVerticalDebug: Boolean = false,
 
     // Step-based floor locomotion & continuous profiles (v1.2.17)
     val stepMoveEnabled: Boolean = true,
-    val stepLengthM: Float = 0.78f,
-    val stepDurationSec: Float = 0.28f,
+    val stepLengthM: Float = 0.95f,
+    val stepDurationSec: Float = 0.36f,
     val stepRipple: Float = LocomotionProfile.DEFAULT_STEP_RIPPLE,
-    val stepSettleSec: Float = 0.28f,
+    val stepSettleSec: Float = 0.33f,
     val stepCommitPhase: Float = LocomotionProfile.DEFAULT_STEP_COMMIT_PHASE,
     val stickStartThreshold: Float = LocomotionProfile.DEFAULT_STICK_START_THRESHOLD,
     val stickHoldThreshold: Float = LocomotionProfile.DEFAULT_STICK_HOLD_THRESHOLD,
     val stepTurnRateDeg: Float = LocomotionProfile.DEFAULT_STEP_TURN_RATE_DEG,
-    val stepTurnRateRad: Float = 12.56637f,
+    val stepTurnRateRad: Float = 12.863077f,
 
     // Path-driven gait & pose blending & camera follow
     val gaitK0Deg: Float = LocomotionProfile.DEFAULT_GAIT_K0_DEG,
@@ -200,20 +200,20 @@ data class Level1Config(
     val poseBlendSec: Float = LocomotionProfile.DEFAULT_POSE_BLEND_SEC,
     val cameraFollowTauSec: Float = LocomotionProfile.DEFAULT_CAMERA_FOLLOW_TAU_SEC,
 
-    // 3-phase Dash (prep half-step -> 2-cell burst -> inertia step) with full i-frames
-    val dashPrepDistM: Float = 0.39f,
-    val dashPrepSec: Float = 0.0975f,
-    val dashBurstDistM: Float = 2.00f,
-    val dashBurstSec: Float = 0.20f,
-    val dashRecoveryDistM: Float = 0.78f,
-    val dashRecoverySec: Float = 0.195f,
+    // 3-phase Dash (prep half-step -> burst -> inertia step) with full i-frames
+    val dashPrepDistM: Float = 0.475f,
+    val dashPrepSec: Float = 0.1593f,
+    val dashBurstDistM: Float = 0.82f,
+    val dashBurstSec: Float = 0.11f,
+    val dashRecoveryDistM: Float = 0.95f,
+    val dashRecoverySec: Float = 0.3186f,
 
-    // 3-phase Jump (prep half-step -> locked 2-cell leap -> inertia step)
-    val jumpPrepDistM: Float = 0.39f,
-    val jumpPrepSec: Float = 0.167f,
-    val jumpAirDistM: Float = 2.00f,
-    val jumpRecoveryDistM: Float = 0.78f,
-    val jumpRecoverySec: Float = 0.334f,
+    // 3-phase Jump (prep half-step -> locked leap -> inertia step)
+    val jumpPrepDistM: Float = 0.475f,
+    val jumpPrepSec: Float = 0.3488f,
+    val jumpAirDistM: Float = 1.44f,
+    val jumpRecoveryDistM: Float = 0.95f,
+    val jumpRecoverySec: Float = 0.6976f,
 
     // Melee Auto-Aim (v1.2.1)
     val autoAimExtraRangeCells: Float = 1.0f,
@@ -256,7 +256,7 @@ data class Level1Config(
         const val CUT_HERO_MARGIN_M = 0.28f
         const val ROOF_FADE_SEC = 0.25f
         const val ARM_COLLISION_MARGIN_M = 0.28f
-        const val ARM_MAX_ELBOW_BEND_DEG = 120f
+        const val ARM_MAX_ELBOW_BEND_DEG = 105f
 
         // Simulation, AI, A*, and HUD pacing constants (v1.2.10)
         const val SIM_HZ = 60

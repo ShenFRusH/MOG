@@ -163,7 +163,7 @@ class DungeonSimulation(
         stepMoveEnabled = state.stepMoveEnabled
         stepLengthM = state.stepLengthM.coerceIn(0.25f, 1.8f)
         stepDurationSec = state.stepDurationSec.coerceIn(0.10f, 0.8f)
-        stepRipple = state.stepRipple.coerceIn(0.05f, 0.45f)
+        stepRipple = state.stepRipple.coerceIn(0f, 0.45f)
         stepSettleSec = state.stepSettleSec.coerceIn(0.06f, 0.8f)
         stepCommitPhase = state.stepCommitPhase.coerceIn(0.35f, 0.95f)
         stickStartThreshold = state.stickStartThreshold.coerceIn(0.10f, 0.65f)

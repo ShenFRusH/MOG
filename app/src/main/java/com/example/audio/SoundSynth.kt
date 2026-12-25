@@ -398,6 +398,7 @@ class SoundSynth(context: Context) {
         AudioEvent.GATE_BREAK -> 0.98f
         AudioEvent.CHEST_OPEN -> 0.82f
         AudioEvent.TORCH_EQUIP -> 0.68f
+        AudioEvent.THUNDER_STRIKE -> 1.0f
     }
 
     private fun eventPriority(event: AudioEvent): Int = when (event) {
@@ -406,7 +407,7 @@ class SoundSynth(context: Context) {
         AudioEvent.ARMOR_JINGLE_LIGHT, AudioEvent.ARMOR_JINGLE_CHAIN, AudioEvent.ARMOR_JINGLE_PLATE,
         AudioEvent.TORCH_CRACKLE -> 0
         AudioEvent.HIT_CRIT, AudioEvent.PLAYER_HURT, AudioEvent.BOSS_SLAM, AudioEvent.SHIELD_BASH,
-        AudioEvent.GATE_BREAK -> 2
+        AudioEvent.GATE_BREAK, AudioEvent.THUNDER_STRIKE -> 2
         else -> 1
     }
 
@@ -482,6 +483,7 @@ class SoundSynth(context: Context) {
             AudioEvent.GATE_BREAK -> synthGateBreak(rng)
             AudioEvent.CHEST_OPEN -> synthChestOpen(rng)
             AudioEvent.TORCH_EQUIP -> synthTorchEquip(rng)
+            AudioEvent.THUNDER_STRIKE -> synthThunderStrike(rng)
         }
         return finalizePcm(buf)
     }
@@ -1531,6 +1533,24 @@ class SoundSynth(context: Context) {
         addWoodSnap(out, 0.145f, 0.06f, 1520.0, 0.44, rng)
         addMetalClink(out, 0.015f, 0.16f, 520.0, 960.0, 0.38, rng)
         addMetalClink(out, 0.110f, 0.14f, 640.0, 1240.0, 0.24, rng)
+        return out
+    }
+
+    private fun synthThunderStrike(rng: Random): DoubleArray {
+        val out = alloc(1.35f)
+        val crackBp = Biquad().setBP(sampleRate, 1850.0, 0.70)
+        val rumbleLp = Biquad().setLP(sampleRate, 160.0, 0.85)
+        val sub = PhaseOsc()
+        for (i in out.indices) {
+            val t = i * invSr
+            val n = rng.white()
+            val crackEnv = if (t < 0.015) t / 0.015 else exp(-(t - 0.015) * 14.0)
+            val crack = crackBp.process(n) * crackEnv * 1.15
+            val swell = (0.72 + 0.28 * sin(t * 9.5 + 0.4)) * exp(-t * 2.15)
+            val rumble = rumbleLp.process(n) * swell * 1.35
+            val boom = sub.sin(92.0 * exp(-t * 4.5) + 34.0) * exp(-t * 5.2) * 0.95
+            out[i] = (crack + rumble + boom).coerceIn(-1.0, 1.0)
+        }
         return out
     }
 

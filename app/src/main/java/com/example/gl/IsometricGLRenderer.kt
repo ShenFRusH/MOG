@@ -1443,6 +1443,7 @@ class IsometricGLRenderer(
                     LootKind.GOLD -> heroRenderer.drawDroppedGold(lit, vpMatrix, d.x, bob, d.z, time * 32f + d.id * 47f, d.amount)
                     LootKind.IRON -> heroRenderer.drawDroppedIron(lit, vpMatrix, textures, d.x, bob, d.z, time * 26f + d.id * 61f)
                     LootKind.BANDAGE -> heroRenderer.drawDroppedBandage(lit, vpMatrix, d.x, bob, d.z, time * 22f + d.id * 29f)
+                    LootKind.CRYPT_KEY -> heroRenderer.drawDroppedCryptKey(lit, vpMatrix, d.x, bob, d.z, time * 72f + d.id * 37f)
                     LootKind.GEAR -> d.item?.let { item ->
                         heroRenderer.drawDroppedGear(lit, vpMatrix, textures, item, d.x, bob, d.z, time * 56f + d.id * 53f)
                     }
@@ -1889,35 +1890,46 @@ class IsometricGLRenderer(
                 drawVerticalSprite(pt.x, py, pt.z, s, s * 1.15f, camBillboardYaw, textures.radialGlow, pt.r, pt.g, pt.b, alpha)
             }
 
-            // Loot sheen rings (dungeon mode only)
-            if (!isLevel1) {
-                for (di in lootDrops.indices) {
-                    val d = lootDrops[di]
-                    when (d.kind) {
-                        LootKind.GEAR -> {
-                            val rar = d.item?.rarity ?: ItemRarity.WORN
-                            val r = rarityR(rar); val g = rarityG(rar); val b = rarityB(rar)
-                            val pulse = 0.45f + sin(time * 4.5f + d.id) * 0.18f
-                            drawRing(d.x, 0.04f, d.z, 0.48f, r, g, b, pulse)
-                            drawGroundSprite(d.x, 0.034f, d.z, 0.92f, 0.92f, 0f, textures.radialGlow, r, g, b, 0.16f * pulse)
-                            if ((d.item?.rarity?.ordinal ?: 0) >= 2) {
-                                drawVerticalSprite(d.x, 0.15f, d.z, 0.22f, 1.35f, camBillboardYaw, textures.radialGlow, r, g, b, 0.38f * pulse)
-                            }
-                        }
-                        LootKind.BANDAGE -> {
-                            val pulse = 0.32f + sin(time * 3.6f + d.id) * 0.10f
-                            drawGroundSprite(d.x, 0.034f, d.z, 0.68f, 0.68f, 0f, textures.radialGlow, 0.88f, 0.28f, 0.24f, pulse)
-                        }
-                        LootKind.GOLD -> {
-                            val pulse = 0.26f + sin(time * 5.1f + d.id) * 0.10f
-                            drawGroundSprite(d.x, 0.034f, d.z, 0.54f, 0.54f, 0f, textures.radialGlow, 0.98f, 0.78f, 0.24f, pulse)
-                        }
-                        LootKind.IRON -> {
-                            val pulse = 0.22f + sin(time * 3.8f + d.id) * 0.08f
-                            drawGroundSprite(d.x, 0.034f, d.z, 0.54f, 0.54f, 0f, textures.radialGlow, 0.62f, 0.72f, 0.88f, pulse)
+            // Loot sheen rings (dungeon mode for normal drops; CRYPT_KEY always glows on Level 1)
+            for (di in lootDrops.indices) {
+                val d = lootDrops[di]
+                if (isLevel1 && d.kind != LootKind.CRYPT_KEY) continue
+                val gy = if (isLevel1) floor.terrainHeightAtSim(d.x, d.z) else 0f
+                when (d.kind) {
+                    LootKind.CRYPT_KEY -> {
+                        val pulse = 0.62f + sin(time * 6.0f + d.id) * 0.24f
+                        drawRing(d.x, gy + 0.05f, d.z, 0.56f, 1.0f, 0.84f, 0.28f, pulse)
+                        drawGroundSprite(d.x, gy + 0.042f, d.z, 1.22f, 1.22f, 0f, textures.radialGlow, 1.0f, 0.82f, 0.26f, 0.34f * pulse)
+                        drawVerticalSprite(d.x, gy + 0.85f, d.z, 0.34f, 1.9f, camBillboardYaw, textures.radialGlow, 1.0f, 0.86f, 0.32f, 0.52f * pulse)
+                    }
+                    LootKind.GEAR -> {
+                        val rar = d.item?.rarity ?: ItemRarity.WORN
+                        val r = rarityR(rar); val g = rarityG(rar); val b = rarityB(rar)
+                        val pulse = 0.45f + sin(time * 4.5f + d.id) * 0.18f
+                        drawRing(d.x, gy + 0.04f, d.z, 0.48f, r, g, b, pulse)
+                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.92f, 0.92f, 0f, textures.radialGlow, r, g, b, 0.16f * pulse)
+                        if ((d.item?.rarity?.ordinal ?: 0) >= 2) {
+                            drawVerticalSprite(d.x, gy + 0.15f, d.z, 0.22f, 1.35f, camBillboardYaw, textures.radialGlow, r, g, b, 0.38f * pulse)
                         }
                     }
+                    LootKind.BANDAGE -> {
+                        val pulse = 0.32f + sin(time * 3.6f + d.id) * 0.10f
+                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.68f, 0.68f, 0f, textures.radialGlow, 0.88f, 0.28f, 0.24f, pulse)
+                    }
+                    LootKind.GOLD -> {
+                        val pulse = 0.26f + sin(time * 5.1f + d.id) * 0.10f
+                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.54f, 0.54f, 0f, textures.radialGlow, 0.98f, 0.78f, 0.24f, pulse)
+                    }
+                    LootKind.IRON -> {
+                        val pulse = 0.22f + sin(time * 3.8f + d.id) * 0.08f
+                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.54f, 0.54f, 0f, textures.radialGlow, 0.62f, 0.72f, 0.88f, pulse)
+                    }
                 }
+            }
+
+            // Rare lethal lightning event (4-block warning circle + white-cyan bolt flash)
+            if (simulation.lightningActive || simulation.lightningFlashTimer > 0f) {
+                drawLightningEvent(floor, camBillboardYaw)
             }
 
             // Crisp velocity-aligned metallic sparks
@@ -3791,6 +3803,54 @@ class IsometricGLRenderer(
         GLES20.glUniform4f(unlit.uColor, r, g, b, a)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
         drawUnlitMesh(fullRing)
+    }
+
+    private fun drawLightningEvent(floor: DungeonFloor, camBillboardYaw: Float) {
+        val rad = simulation.lightningRadiusM
+        if (simulation.lightningActive) {
+            val lx = simulation.lightningX
+            val lz = simulation.lightningZ
+            val ly = floor.terrainHeightAtSim(lx, lz)
+            val warnTotal = LEVEL1_CONFIG.lightningWarningSec.coerceAtLeast(0.1f)
+            val progress = (1f - (simulation.lightningWarningRemaining / warnTotal)).coerceIn(0f, 1f)
+            val pulse = 0.62f + sin(time * (14f + progress * 22f)) * 0.28f
+            // Outer danger boundary (fixed 4-block radius)
+            drawRing(lx, ly + 0.08f, lz, rad, 0.70f, 0.90f, 1.0f, (0.65f + progress * 0.35f) * pulse)
+            // Expanding inner charge ring showing imminent strike timing
+            drawRing(lx, ly + 0.09f, lz, (rad * progress).coerceAtLeast(0.18f), 1.0f, 0.98f, 0.85f, 0.70f * pulse)
+            // Glowing ionized ground field
+            drawGroundSprite(lx, ly + 0.055f, lz, rad * 2.0f, rad * 2.0f, 0f, textures.radialGlow, 0.45f, 0.78f, 1.0f, 0.16f + progress * 0.30f)
+            drawGroundSprite(lx, ly + 0.065f, lz, rad * (0.4f + progress * 1.4f), rad * (0.4f + progress * 1.4f), 0f, textures.radialGlow, 0.90f, 0.96f, 1.0f, 0.10f + progress * 0.22f)
+        }
+        val flash = simulation.lightningFlashTimer
+        if (flash > 0f) {
+            val bx = simulation.lightningBoltX
+            val bz = simulation.lightningBoltZ
+            val by = floor.terrainHeightAtSim(bx, bz)
+            val alpha = (flash / 0.55f).coerceIn(0f, 1f)
+            val boltAlpha = (alpha * 1.3f).coerceIn(0f, 1f)
+            // Ground blast flash
+            drawGroundSprite(bx, by + 0.10f, bz, rad * 2.4f, rad * 2.4f, 0f, textures.radialGlow, 0.78f, 0.94f, 1.0f, alpha * 0.88f)
+            drawRing(bx, by + 0.11f, bz, rad * (0.9f + (1f - alpha) * 0.25f), 0.95f, 0.98f, 1.0f, alpha * 0.95f)
+            // Jagged multi-segment vertical lightning bolt from sky
+            val segs = 7
+            val segH = 2.0f
+            for (si in 0 until segs) {
+                val jitterX = if (si == 0) 0f else sin(si * 3.7f + flash * 41f) * 0.48f
+                val jitterZ = if (si == 0) 0f else cos(si * 2.9f + flash * 37f) * 0.32f
+                val w = (0.42f + (1f - si / segs.toFloat()) * 0.25f) * (0.7f + alpha * 0.6f)
+                drawVerticalSprite(
+                    bx + jitterX, by + si * segH + segH * 0.5f, bz + jitterZ,
+                    w, segH * 1.18f, camBillboardYaw, textures.radialGlow,
+                    0.82f, 0.95f, 1.0f, boltAlpha
+                )
+                drawVerticalSprite(
+                    bx + jitterX, by + si * segH + segH * 0.5f, bz + jitterZ,
+                    w * 0.42f, segH * 1.15f, camBillboardYaw, textures.radialGlow,
+                    1.0f, 1.0f, 1.0f, boltAlpha
+                )
+            }
+        }
     }
 
     private fun drawTrajectoryDebug(floor: DungeonFloor, heroX: Float, heroY: Float, heroZ: Float) {

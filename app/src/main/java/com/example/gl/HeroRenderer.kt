@@ -982,6 +982,35 @@ class HeroRenderer(
         pop()
     }
 
+    /** Gleaming antique-brass medieval crypt key dropped by one of the armored guards on Level 1. */
+    fun drawDroppedCryptKey(
+        lit: LitProgram,
+        vpMatrix: FloatArray,
+        x: Float,
+        y: Float,
+        z: Float,
+        yawDeg: Float
+    ) {
+        top = 0
+        Matrix.setIdentityM(stack[0], 0)
+        translate(x, y + 0.14f, z)
+        rotY(yawDeg)
+        rotX(26f)
+        // Bow (ornate brass ring built from 4 beveled bars)
+        val br = 0.94f; val bg = 0.76f; val bb = 0.30f; val metal = 0.88f
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.22f, 0f, 0.18f, 0.045f, 0.045f, br, bg, bb, metal, 0.15f)
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.06f, 0f, 0.18f, 0.045f, 0.045f, br, bg, bb, metal, 0.15f)
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, -0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f, br, bg, bb, metal, 0.15f)
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f, br, bg, bb, metal, 0.15f)
+        // Collar ring
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.01f, 0f, 0.09f, 0.04f, 0.06f, 0.86f, 0.66f, 0.22f, metal, 0.12f)
+        // Long shaft
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, -0.14f, 0f, 0.048f, 0.30f, 0.048f, br, bg, bb, metal, 0.15f)
+        // Key bit (two asymmetric teeth)
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.075f, -0.22f, 0f, 0.11f, 0.045f, 0.042f, br, bg, bb, metal, 0.15f)
+        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.06f, -0.285f, 0f, 0.085f, 0.042f, 0.042f, 0.86f, 0.68f, 0.24f, metal, 0.15f)
+    }
+
     private fun drawFlask(lit: LitProgram, vpMatrix: FloatArray, flash: Float) {
         push()
         translate(-0.02f, -0.04f, 0.04f)

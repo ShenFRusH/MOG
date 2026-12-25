@@ -467,4 +467,9 @@
     <string name="debug_mm_vertical_traj">Вертикали в траектории (ступени/уступы)</string>
     <string name="debug_mm_pelvis_foot_leash">Макс. дистанция таз–стопа: %1$.2f м</string>
     <string name="debug_mm_auto_step_dist">Порог возврата стоп (покой): %1$.2f м</string>
+    <string name="level1_note_text">Мне нужно найти склеп, чтобы спуститься в катакомбы... АТД, подрыв, нападение на КПП!!!.</string>
+    <string name="level1_note_dismiss">Убрать записку</string>
+    <string name="hud_unlock_crypt_prompt">Открыть склеп ключом</string>
+    <string name="hud_crypt_key_picked">Ключ от склепа</string>
+    <string name="hud_lightning_warning">Гром гремит! Убегайте!</string>
 </resources>

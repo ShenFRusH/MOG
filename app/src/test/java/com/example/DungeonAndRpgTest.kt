@@ -404,6 +404,7 @@ class DungeonAndRpgTest {
         val sim = DungeonSimulation(input)
         val audio = captureAudio(sim)
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
 
         assertEquals(8.0f, sim.attackStaminaCostFor(0), 0.001f)
         assertEquals(8.0f, sim.attackStaminaCostFor(1), 0.001f)
@@ -443,6 +444,7 @@ class DungeonAndRpgTest {
         val sim = DungeonSimulation(input)
         val audio = captureAudio(sim)
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
 
         sim.hero.hp = 10f
         val initialCharges = sim.hero.flaskCharges
@@ -606,6 +608,7 @@ class DungeonAndRpgTest {
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
         val snapshot = sim.exportSnapshot().copy(perks = listOf(PerkId.WAR_VETERAN))
         sim.restoreRun(snapshot, emptyMap())
+        sim.dismissLevel1Note()
         assertEquals(0.80f, sim.stats.cooldownMult, 0.001f)
         sim.hero.dashCooldown = 0f
         input.triggerDash()
@@ -646,6 +649,7 @@ class DungeonAndRpgTest {
         val sim = DungeonSimulation(input)
         val audio = captureAudio(sim)
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
         sim.floor.enemies.clear()
 
         // 1. All 3 sword combo variations rotate randomly with no back-to-back repeats
@@ -1195,6 +1199,7 @@ class DungeonAndRpgTest {
             override fun onRunEnded(summary: com.example.model.RunSummaryData) {}
         }
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
         sim.floor.enemies.clear()
         sim.slashEffects.clear()
         events.clear()
@@ -1222,6 +1227,7 @@ class DungeonAndRpgTest {
         val exInput = InputState { nowMs }
         val exSim = DungeonSimulation(exInput)
         exSim.startNewRun(HeroOrigin.EXECUTIONER, emptyMap())
+        exSim.dismissLevel1Note()
         exSim.floor.enemies.clear()
         exSim.slashEffects.clear()
         exInput.triggerSkill()
@@ -1625,20 +1631,49 @@ class DungeonAndRpgTest {
                 }
             }
             val guards = floor.enemies.filter { it.kind == EnemyKind.ARMORED_GUARD }
-            assertEquals("Seed $seed must have 1 armored guard", cfg.armoredGuardCount, guards.size)
-            val guard = guards.first()
-            assertTrue("Seed $seed guard must be in row gap 4..5 (y in 16..18), got ${guard.z}", guard.z >= 16f && guard.z < 18f)
-            assertTrue("Seed $seed guard must be >= 4 cells from fence, got ${guard.x}", guard.x >= 4f && guard.x <= 94f)
-            val gravediggers = floor.enemies.count { it.kind == EnemyKind.GRAVEDIGGER }
-            assertTrue("Seed $seed gravediggers=$gravediggers out of range", gravediggers in cfg.gravediggerMin..cfg.gravediggerMax)
-            val hounds = floor.enemies.count { it.kind == EnemyKind.HOUND }
-            assertTrue("Seed $seed hounds=$hounds too low", hounds >= cfg.houndPackMin * cfg.houndPackSizeMin)
-            for (e in floor.enemies) {
-                val distCells = hypot(e.x - floor.spawnX, e.z - floor.spawnZ) / cs
-                assertTrue("Seed $seed enemy ${e.kind} too close to spawn: $distCells", distCells >= cfg.enemyMinDistFromSpawnCells - 0.5f)
-                val ex = (e.x / cs).toInt().coerceIn(0, l1.gridWidth - 1)
-                val ey = (e.z / cs).toInt().coerceIn(0, l1.gridHeight - 1)
-                assertTrue("Seed $seed enemy ${e.kind} must be reachable", visited[ey * l1.gridWidth + ex])
+            assertEquals("Seed $seed must have ${cfg.armoredGuardCount} armored guards", cfg.armoredGuardCount, guards.size)
+            assertEquals("Seed $seed exactly one guard must carry crypt key", 1, guards.count { it.carriesCryptKey })
+            for (guard in guards) {
+                assertTrue("Seed $seed guard must be in row gap 4..5 (y in 16..18), got ${guard.z}", guard.z >= 16f && guard.z < 18f)
+                assertTrue("Seed $seed guard must be >= 4 cells from fence, got ${guard.x}", guard.x >= 4f && guard.x <= 94f)
+                val gx = (guard.x / cs).toInt().coerceIn(0, l1.gridWidth - 1)
+                val gy = (guard.z / cs).toInt().coerceIn(0, l1.gridHeight - 1)
+                assertTrue("Seed $seed guard must be reachable", visited[gy * l1.gridWidth + gx])
+            }
+            val gravediggers = floor.enemies.filter { it.kind == EnemyKind.GRAVEDIGGER }
+            assertEquals(
+                "Seed $seed must have ${cfg.gravediggersPerGraveBlock} gravediggers per cemetery",
+                l1.graveBlocks.size * cfg.gravediggersPerGraveBlock,
+                gravediggers.size
+            )
+            for (digger in gravediggers) {
+                val dx = (digger.x / cs).toInt()
+                val dy = (digger.z / cs).toInt()
+                val inAnyGrave = l1.graveBlocks.any { gb ->
+                    dx in gb.cellX until (gb.cellX + gb.widthCells) && dy in gb.cellY until (gb.cellY + gb.heightCells)
+                }
+                assertTrue("Seed $seed gravedigger must be inside a grave block ($dx,$dy)", inAnyGrave)
+            }
+            val hounds = floor.enemies.filter { it.kind == EnemyKind.HOUND }
+            assertEquals(
+                "Seed $seed must have ${cfg.wolvesPerTreeBlock} wolves per tree block",
+                l1.treeBlocks.size * cfg.wolvesPerTreeBlock,
+                hounds.size
+            )
+            val packs = hounds.groupBy { it.packId }
+            assertEquals("Seed $seed hound pack count must match treeBlocks", l1.treeBlocks.size, packs.size)
+            for ((pid, members) in packs) {
+                assertTrue("Seed $seed hound packId must be positive, got $pid", pid > 0)
+                assertEquals("Seed $seed pack $pid must have ${cfg.wolvesPerTreeBlock} wolves", cfg.wolvesPerTreeBlock, members.size)
+                val tb = l1.treeBlocks[pid - 1]
+                for (w in members) {
+                    val wx = (w.x / cs).toInt()
+                    val wy = (w.z / cs).toInt()
+                    assertTrue(
+                        "Seed $seed wolf must be inside tree block $pid ($wx,$wy)",
+                        wx in tb.cellX until (tb.cellX + tb.widthCells) && wy in tb.cellY until (tb.cellY + tb.heightCells)
+                    )
+                }
             }
         }
         assertEquals(500, seenSeeds.size)
@@ -1748,6 +1783,7 @@ class DungeonAndRpgTest {
         val sim = DungeonSimulation(input)
         val audio = captureAudio(sim)
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
         val l1 = sim.floor.level1!!
 
         // 1. Auto-aim rules (v1.2.1):
@@ -2524,6 +2560,7 @@ class DungeonAndRpgTest {
         val input = InputState(clockMs = { 1_000L })
         val sim = DungeonSimulation(input)
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
         val l1 = sim.floor.level1!!
         val startX = l1.spawnX
         val startZ = l1.spawnY
@@ -3718,6 +3755,125 @@ class DungeonAndRpgTest {
         val idleFrame = db.first { it.clipIdx == idleIdx }
         val avgFootZ = (idleFrame.leftFootZ + idleFrame.rightFootZ) * 0.5f
         assertTrue("IDLE average foot Z should be centered beneath pelvis (got $avgFootZ)", kotlin.math.abs(avgFootZ) < 0.02f)
+    }
+
+    @Test
+    fun level1IntroNotePausesSimAndDismissesCleanly() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        assertTrue("Intro note must be visible on Level 1 load", sim.hero.level1NoteVisible)
+        assertTrue("HUD snapshot must reflect visible intro note", sim.buildHudSnapshot { _, _, _ -> null }.level1NoteVisible)
+        val t0 = sim.hero.level1ElapsedSec
+        repeat(10) { sim.step(0.02f) }
+        assertEquals("Simulation must remain paused while note is shown", t0, sim.hero.level1ElapsedSec, 0.0001f)
+        sim.dismissLevel1Note()
+        assertTrue("Intro note should hide after dismiss", !sim.hero.level1NoteVisible)
+        repeat(5) { sim.step(0.02f) }
+        assertTrue("Simulation timer should advance after note dismissed", sim.hero.level1ElapsedSec > t0)
+    }
+
+    @Test
+    fun level1CryptKeyDropsFromKnightAndUnlocksCryptGate() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+
+        val keyKnight = sim.floor.enemies.first { it.kind == EnemyKind.ARMORED_GUARD && it.carriesCryptKey }
+        sim.hero.x = keyKnight.x
+        sim.hero.z = keyKnight.z + 1.0f
+        keyKnight.hp = 0f
+        sim.step(0.02f)
+        assertTrue(
+            "Killing key-carrying knight must drop CRYPT_KEY",
+            sim.lootDrops.any { it.kind == com.example.game.LootKind.CRYPT_KEY }
+        )
+
+        val keyDrop = sim.lootDrops.first { it.kind == com.example.game.LootKind.CRYPT_KEY }
+        sim.hero.x = keyDrop.x
+        sim.hero.z = keyDrop.z
+        sim.step(0.02f)
+        assertTrue("Hero must pick up crypt key", sim.hero.hasCryptKey)
+
+        val gate = sim.floor.obstacles.first { it.kind == com.example.game.ObstacleKind.CRYPT_GATE && it.alive }
+        sim.hero.x = gate.x
+        sim.hero.z = gate.z + 1.3f
+        val prompt = sim.buildHudSnapshot { _, _, _ -> null }.interactPrompt
+        assertTrue("Expected UnlockCryptGate prompt, got $prompt", prompt is com.example.model.InteractPrompt.UnlockCryptGate)
+        sim.triggerInteract()
+        assertTrue("Crypt gate should open when unlocked with key", !gate.alive)
+        assertTrue("Key should be consumed when unlocking gate", !sim.hero.hasCryptKey)
+    }
+
+    @Test
+    fun wolfPackFlanksHeroFromDistinctAngles() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+        val l1 = sim.floor.level1!!
+        sim.floor.enemies.clear()
+        val hx = l1.spawnX
+        val hz = l1.spawnY
+        sim.hero.x = hx
+        sim.hero.z = hz
+        // Spawn a tight pack of 5 hounds all on the same side (+Z) so flanking must spread them around hero
+        for (i in 0 until 5) {
+            sim.floor.enemies.add(
+                DungeonGenerator.spawnEnemy(900 + i, EnemyKind.HOUND, hx + (i - 2) * 0.15f, hz + 3.2f, 1, Random(i), packId = 77).apply {
+                    aggroed = true
+                    state = com.example.game.EnemyAiState.CHASE
+                }
+            )
+        }
+        repeat(60) {
+            sim.hero.hp = sim.stats.maxHp.toFloat()
+            sim.step(0.02f)
+        }
+        val angles = sim.floor.enemies.map { kotlin.math.atan2(it.x - hx, it.z - hz) }
+        val minAng = angles.minOrNull()!!
+        val maxAng = angles.maxOrNull()!!
+        assertTrue("Wolf pack should spread tangentially around hero (span=${maxAng - minAng})", (maxAng - minAng) > 0.6f)
+    }
+
+    @Test
+    fun level1LightningStrikeKillsInsideAndSparesOutside() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        var endSummary: com.example.model.RunSummaryData? = null
+        sim.listener = object : DungeonSimulation.Listener {
+            override fun onAudio(event: AudioEvent) = Unit
+            override fun onHaptic(heavy: Boolean) = Unit
+            override fun onLevelUp(offer: com.example.model.LevelUpOffer) = Unit
+            override fun onOpenAnvil(state: com.example.model.AnvilState) = Unit
+            override fun onFloorChanged(snapshot: com.example.model.ActiveRunData) = Unit
+            override fun onRunEnded(summary: com.example.model.RunSummaryData) { endSummary = summary }
+        }
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+        sim.floor.enemies.clear()
+
+        // Staying inside 4.0m circle must be lethal even during dash
+        sim.triggerLightningWarningNow()
+        assertTrue(sim.lightningActive)
+        sim.hero.dashPhase = com.example.game.DashPhase.BURST
+        sim.hero.dashInvulnTimer = 2.0f
+        repeat(100) { sim.step(0.02f) }
+        assertTrue("Lightning must kill hero inside 4m radius", sim.hero.hp <= 0f)
+        assertTrue("Death cause should mention lightning, got ${endSummary?.causeOfEnd}", endSummary?.causeOfEnd?.contains("молнии") == true)
+
+        // Running outside 4.0m circle spares hero
+        val sim2 = DungeonSimulation(InputState(clockMs = { 1_000L }))
+        sim2.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim2.dismissLevel1Note()
+        sim2.floor.enemies.clear()
+        val startHp = sim2.hero.hp
+        sim2.triggerLightningWarningNow()
+        sim2.hero.x += 5.0f
+        repeat(100) { sim2.step(0.02f) }
+        assertTrue("Hero outside 4m radius must survive lightning", sim2.hero.hp >= startHp - 0.1f)
+        assertTrue("Lightning warning should finish after strike", !sim2.lightningActive)
     }
 }
 

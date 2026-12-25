@@ -631,7 +631,8 @@ class EnemySim(
     val packId: Int = -1,
     var y: Float = 0f,
     val isDummy: Boolean = false,
-    val stationary: Boolean = false
+    val stationary: Boolean = false,
+    var carriesCryptKey: Boolean = false
 ) {
     var prevX: Float = x
     var prevY: Float = y
@@ -652,7 +653,8 @@ enum class LootKind {
     GOLD,
     IRON,
     BANDAGE,
-    GEAR
+    GEAR,
+    CRYPT_KEY
 }
 
 class LootDropSim(
@@ -824,6 +826,8 @@ class HeroSim(
     var level1FadeAlpha: Float = 0f,
     var level1PrototypeEnded: Boolean = false,
     var level1ElapsedSec: Float = 0f,
+    var level1NoteVisible: Boolean = false,
+    var hasCryptKey: Boolean = false,
     // Melee auto-aim rapid turn state (v1.2.1)
     var autoAimTargetYaw: Float? = null,
     var autoAimTurnTimer: Float = 0f,

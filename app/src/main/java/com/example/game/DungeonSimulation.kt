@@ -394,6 +394,18 @@ class DungeonSimulation(
     private var lastHitTimer: Float = 0f
     private var toastMessage: String? = null
     private var toastTimer: Float = 0f
+    private var overrideDeathCause: String? = null
+
+    var lightningScheduled: Boolean = false; private set
+    var lightningTriggerAtSec: Float = -1f; private set
+    var lightningActive: Boolean = false; private set
+    var lightningWarningRemaining: Float = 0f; private set
+    var lightningX: Float = 0f; private set
+    var lightningZ: Float = 0f; private set
+    var lightningRadiusM: Float = LEVEL1_CONFIG.lightningRadiusM; private set
+    var lightningFlashTimer: Float = 0f; private set
+    var lightningBoltX: Float = 0f; private set
+    var lightningBoltZ: Float = 0f; private set
 
     var stats: ComputedHeroStats = recalcStatsInternal(); private set
     val hero = HeroSim()
@@ -823,6 +835,21 @@ class DungeonSimulation(
         hero.level1FadeAlpha = 0f
         hero.level1PrototypeEnded = false
         hero.level1ElapsedSec = 0f
+        hero.hasCryptKey = false
+        hero.level1NoteVisible = (floor.level1 != null && !sandboxMode)
+        overrideDeathCause = null
+        lightningActive = false
+        lightningWarningRemaining = 0f
+        lightningFlashTimer = 0f
+        lightningRadiusM = LEVEL1_CONFIG.lightningRadiusM
+        if (floor.level1 != null && !sandboxMode && rng.nextFloat() < LEVEL1_CONFIG.lightningEventChance) {
+            lightningScheduled = true
+            lightningTriggerAtSec = LEVEL1_CONFIG.lightningMinDelaySec +
+                rng.nextFloat() * (LEVEL1_CONFIG.lightningMaxDelaySec - LEVEL1_CONFIG.lightningMinDelaySec)
+        } else {
+            lightningScheduled = false
+            lightningTriggerAtSec = -1f
+        }
         cachedPassableGenId = Long.MIN_VALUE
         cachedAliveDestructibles = -1
         cachedNavGenId = Long.MIN_VALUE
@@ -1252,6 +1279,22 @@ class DungeonSimulation(
                         listener?.onAudio(AudioEvent.TORCH_EQUIP)
                     }
                 }
+                is InteractPrompt.UnlockCryptGate -> {
+                    val gate = floor.obstacles.firstOrNull {
+                        it.id == prompt.gateId && it.kind == ObstacleKind.CRYPT_GATE && it.alive
+                    }
+                    if (gate != null && hero.hasCryptKey) {
+                        gate.alive = false
+                        gate.hp = 0f
+                        gate.breakAnim = 0.01f
+                        hero.hasCryptKey = false
+                        spawnDustPuff(gate.x, 0.70f, gate.z, 6, 0.35f, 1.0f, 0.56f, 0.52f, 0.44f, 0.32f, 0.28f)
+                        toastMessage = "Склеп открыт ключом"
+                        toastTimer = 2.4f
+                        listener?.onAudio(AudioEvent.CHEST_OPEN)
+                        listener?.onHaptic(false)
+                    }
+                }
                 is InteractPrompt.OpenChest -> {
                     val chest = floor.chests.firstOrNull { it.id == prompt.chestId && !it.opened }
                     if (chest != null) {
@@ -1304,6 +1347,30 @@ class DungeonSimulation(
         descendedSnapshot?.let { listener?.onFloorChanged(it) }
     }
 
+    fun dismissLevel1Note() {
+        synchronized(lock) {
+            if (hero.level1NoteVisible) {
+                hero.level1NoteVisible = false
+                input.clearAll()
+            }
+        }
+    }
+
+    /** Schedules an immediate lightning warning centered on the hero (used by tests / storm triggers). */
+    fun triggerLightningWarningNow() {
+        synchronized(lock) {
+            lightningScheduled = false
+            lightningActive = true
+            lightningX = hero.x
+            lightningZ = hero.z
+            lightningRadiusM = LEVEL1_CONFIG.lightningRadiusM
+            lightningWarningRemaining = LEVEL1_CONFIG.lightningWarningSec
+            toastMessage = "Гром гремит! Убегайте!"
+            toastTimer = lightningWarningRemaining
+            shakeIntensity = maxOf(shakeIntensity, 0.14f)
+        }
+    }
+
     fun abandonRun(): RunSummaryData = synchronized(lock) {
         runEnded = true
         paused = true
@@ -1332,7 +1399,7 @@ class DungeonSimulation(
         var hapticHeavy = false
 
         synchronized(lock) {
-            if (paused || runEnded) return
+            if (paused || runEnded || (hero.level1NoteVisible && floor.level1 != null)) return
             hero.snapPrevState()
             for (ei in floor.enemies.indices) {
                 floor.enemies[ei].snapPrevState()
@@ -2493,6 +2560,9 @@ class DungeonSimulation(
             updateSlashEffects(dt)
             updateGroundDecals(dt)
             updateWorldTexts(dt)
+            if (updateLightningEvent(dt, audioQueue)) {
+                hapticHeavy = true
+            }
 
             // Check enemy deaths without per-frame allocation (Training Dummy never dies)
             deadEnemiesBuffer.clear()
@@ -2537,7 +2607,7 @@ class DungeonSimulation(
                         totalDamageDealt = totalDamageDealt,
                         goldEarned = runGold,
                         ironEarned = runIron,
-                        causeOfEnd = "Пал от руки: ${killerName ?: "врага"}",
+                        causeOfEnd = overrideDeathCause ?: "Пал от руки: ${killerName ?: "врага"}",
                         isRetreat = false,
                         bestWeaponName = equippedWeapon.displayName
                     )
@@ -3231,6 +3301,13 @@ class DungeonSimulation(
             lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, e.x + 0.18f, e.z + 0.22f, item = item))
         }
 
+        if (e.carriesCryptKey) {
+            val (kx, kz) = findDropSpotNear(e.x, e.z, 0f, 1f, 0, minDist = 0.35f)
+            lootDrops.add(LootDropSim(nextId++, LootKind.CRYPT_KEY, kx, kz, y = 0.42f, vy = 2.9f))
+            toastMessage = "Из рыцаря выпал ключ от склепа!"
+            toastTimer = 3.2f
+        }
+
         if (e.kind.isBoss) {
             toastMessage = "Страж повержен! Спуск вниз открыт."
             toastTimer = 3.5f
@@ -3491,8 +3568,8 @@ class DungeonSimulation(
                         beginEnemyWindup(e, dirX, dirZ)
                     }
                 } else {
-                    val moveX: Float
-                    val moveZ: Float
+                    var moveX: Float
+                    var moveZ: Float
                     if (useAllocFree) {
                         computeEnemySteeringInto(e, dirX, dirZ)
                         moveX = e.aiSteerX
@@ -3501,13 +3578,74 @@ class DungeonSimulation(
                         moveX = e.aiSteerX
                         moveZ = e.aiSteerZ
                     }
+
+                    var blockWindupByPack = false
+                    var holdFlankOrbit = false
+                    if (e.kind == EnemyKind.HOUND) {
+                        var packCount = 0
+                        var slotIdx = 0
+                        var packWindups = 0
+                        for (pi in 0 until enemyCount) {
+                            val mate = floor.enemies[pi]
+                            if (mate.kind != EnemyKind.HOUND) continue
+                            val samePack = if (e.packId > 0) {
+                                mate.packId == e.packId
+                            } else {
+                                val mdx = hero.x - mate.x
+                                val mdz = hero.z - mate.z
+                                mdx * mdx + mdz * mdz <= 100f
+                            }
+                            if (!samePack) continue
+                            packCount++
+                            if (mate.id < e.id) slotIdx++
+                            if (mate.id != e.id && mate.state == EnemyAiState.WINDUP) packWindups++
+                        }
+                        if (packCount >= 2) {
+                            val anchorAng = e.packId * 1.13f
+                            val targetAng = anchorAng + (2f * PI.toFloat() * slotIdx) / packCount
+                            val flankRad = (desiredRange * 1.22f).coerceAtLeast(1.45f)
+                            val fx = hero.x + sin(targetAng) * flankRad
+                            val fz = hero.z + cos(targetAng) * flankRad
+                            val toFx = fx - e.x
+                            val toFz = fz - e.z
+                            val fDist = hypot(toFx, toFz).coerceAtLeast(0.001f)
+
+                            if (dist < 7.5f) {
+                                val curAng = atan2(e.x - hero.x, e.z - hero.z)
+                                val angErr = normalizeAngle(targetAng - curAng)
+                                val orbitSign = if (angErr >= 0f) 1f else -1f
+                                // Radial vector from hero to wolf is (-dirX, -dirZ); tangent is (cos, -sin)
+                                val tanX = -dirZ * orbitSign
+                                val tanZ = dirX * orbitSign
+                                val steerFx = toFx / fDist
+                                val steerFz = toFz / fDist
+                                val flankWeight = ((7.5f - dist) / 5.0f).coerceIn(0f, 1f)
+                                val orbitBlend = if (abs(angErr) > 0.45f && dist < flankRad * 2.4f) 0.58f else 0.16f
+                                val rawX = steerFx * (1f - orbitBlend) + tanX * orbitBlend
+                                val rawZ = steerFz * (1f - orbitBlend) + tanZ * orbitBlend
+                                val rLen = hypot(rawX, rawZ).coerceAtLeast(0.001f)
+                                val bx = moveX * (1f - flankWeight) + (rawX / rLen) * flankWeight
+                                val bz = moveZ * (1f - flankWeight) + (rawZ / rLen) * flankWeight
+                                val bLen = hypot(bx, bz).coerceAtLeast(0.001f)
+                                moveX = bx / bLen
+                                moveZ = bz / bLen
+                                if (abs(angErr) > 0.55f && dist < flankRad * 1.9f && fDist > 0.65f) {
+                                    holdFlankOrbit = true
+                                }
+                            }
+                            if (packWindups >= 2 && dist > desiredRange * 0.72f) {
+                                blockWindupByPack = true
+                            }
+                        }
+                    }
+
                     e.yaw = lerpAngle(
                         e.yaw,
                         if (dist <= desiredRange * 1.15f) atan2(dirX, dirZ) else atan2(moveX, moveZ),
                         (9f * dt).coerceAtMost(1f)
                     )
 
-                    if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                    if (!blockWindupByPack && dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
                         beginEnemyWindup(e, dirX, dirZ)
                     } else if (e.kind.isRanged && dist < 3.4f) {
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
@@ -3515,7 +3653,7 @@ class DungeonSimulation(
                         val tz = -dirZ * spd * 0.7f
                         e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
                         e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
-                    } else if (dist > desiredRange * 0.82f) {
+                    } else if (holdFlankOrbit || dist > desiredRange * 0.82f) {
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
                         val tx = moveX * spd
                         val tz = moveZ * spd
@@ -4194,12 +4332,61 @@ class DungeonSimulation(
                             }
                             audioQueue.add(AudioEvent.PICKUP_SUPPLY)
                         }
+                        LootKind.CRYPT_KEY -> {
+                            hero.hasCryptKey = true
+                            spawnText(hero.x, 1.55f, hero.z, "+ Ключ от склепа", FloatingTextKind.STATUS, 1.10f)
+                            toastMessage = "Ключ от склепа получен"
+                            toastTimer = 2.8f
+                            audioQueue.add(AudioEvent.LOOT_GEAR)
+                        }
                         LootKind.GEAR -> Unit
                     }
                     iter.remove()
                 }
             }
         }
+    }
+
+    private fun updateLightningEvent(dt: Float, audioQueue: MutableList<AudioEvent>): Boolean {
+        if (lightningFlashTimer > 0f) {
+            lightningFlashTimer = (lightningFlashTimer - dt).coerceAtLeast(0f)
+        }
+        if (floor.level1 == null || hero.level1StairsTriggered || runEnded) return false
+        if (lightningScheduled && !lightningActive && hero.level1ElapsedSec >= lightningTriggerAtSec) {
+            lightningScheduled = false
+            lightningActive = true
+            lightningX = hero.x
+            lightningZ = hero.z
+            lightningRadiusM = LEVEL1_CONFIG.lightningRadiusM
+            lightningWarningRemaining = LEVEL1_CONFIG.lightningWarningSec
+            toastMessage = "Гром гремит! Убегайте!"
+            toastTimer = lightningWarningRemaining
+            shakeIntensity = maxOf(shakeIntensity, 0.14f)
+            return false
+        }
+        if (lightningActive) {
+            lightningWarningRemaining -= dt
+            if (lightningWarningRemaining <= 0f) {
+                lightningActive = false
+                lightningWarningRemaining = 0f
+                lightningBoltX = lightningX
+                lightningBoltZ = lightningZ
+                lightningFlashTimer = 0.55f
+                shakeIntensity = maxOf(shakeIntensity, 0.65f)
+                audioQueue.add(AudioEvent.THUNDER_STRIKE)
+                val gy = floor.terrainHeightAtSim(lightningX, lightningZ)
+                spawnSparks(lightningX, gy + 0.6f, lightningZ, 0f, 1f, 18, 6.0f)
+                spawnDustPuff(lightningX, gy + 0.25f, lightningZ, 10, 0.55f, 1.8f, 0.72f, 0.78f, 0.86f, 0.34f, 0.44f)
+                val dist = hypot(hero.x - lightningX, hero.z - lightningZ)
+                if (dist <= lightningRadiusM && !tuning.godMode) {
+                    hero.hp = 0f
+                    damageFlashAlpha = 1.0f
+                    overrideDeathCause = "Сражён ударом молнии"
+                }
+                return true
+            }
+        }
+        return false
     }
 
     private fun updateParticles(dt: Float) {
@@ -5957,6 +6144,26 @@ class DungeonSimulation(
         if (nearGear != null) {
             return InteractPrompt.PickupGear(nearGear.id, nearGear.item!!)
         }
+        // Priority 1.5: Unlock crypt gate with the key dropped by one of the two knights on Level 1
+        if (floor.level1 != null && hero.hasCryptKey) {
+            var nearGate: ObstacleSim? = null
+            var nearGateDistSq = 2.3f * 2.3f
+            val obs = floor.obstacles
+            for (i in obs.indices) {
+                val o = obs[i]
+                if (o.kind != ObstacleKind.CRYPT_GATE || !o.alive) continue
+                val dx = o.x - hx
+                val dz = o.z - hz
+                val dSq = dx * dx + dz * dz
+                if (dSq <= nearGateDistSq) {
+                    nearGateDistSq = dSq
+                    nearGate = o
+                }
+            }
+            if (nearGate != null) {
+                return InteractPrompt.UnlockCryptGate(nearGate.id)
+            }
+        }
         // Priority 2: Light hero's own torch from any lit map torch on Level 1 (within 1.5 cells)
         if (floor.level1 != null && !hero.hasTorch) {
             val lightRad = LEVEL1_CONFIG.torchPickupRadiusMeters
@@ -6159,6 +6366,7 @@ class DungeonSimulation(
             }
             sig = sig * 31L + (hero.level1FadeAlpha * 30f).toInt()
             sig = sig * 31L + (if (hero.level1PrototypeEnded) 1 else 0)
+            sig = sig * 31L + (if (hero.level1NoteVisible) 2 else 0) + (if (hero.hasCryptKey) 4 else 0)
             sig = sig * 31L + (hero.y * 50f).toInt()
             sig = sig * 31L + (hero.vy * 20f).toInt()
             sig = sig * 31L + (if (hero.grounded) 1 else 0) + (if (hero.onStairs) 2 else 0) + (if (sandboxMode) 4 else 0)
@@ -6203,7 +6411,20 @@ class DungeonSimulation(
                 val totalEnemies = floor.enemies.size
                 val area = l1.mapMetersW * l1.mapMetersH
                 val density = if (area > 0f) (totalEnemies / (area / 1000f)) else 0f
-                val houndPacks = if (houndsTotal > 0) ((houndsTotal + 1) / 2).coerceAtLeast(1) else 0
+                var houndPacks = 0
+                for (hi in floor.enemies.indices) {
+                    val he = floor.enemies[hi]
+                    if (he.kind != EnemyKind.HOUND || he.packId <= 0) continue
+                    var seen = false
+                    for (hj in 0 until hi) {
+                        val prev = floor.enemies[hj]
+                        if (prev.kind == EnemyKind.HOUND && prev.packId == he.packId) {
+                            seen = true
+                            break
+                        }
+                    }
+                    if (!seen) houndPacks++
+                }
                 com.example.model.Level1DebugSnapshot(
                     seed = l1.seed,
                     gridWidth = l1.gridWidth,
@@ -6331,6 +6552,8 @@ class DungeonSimulation(
             torchSwapFrac = (hero.torchSwapTimer / LEVEL1_CONFIG.torchSwapDurationSec).coerceIn(0f, 1f),
             isLevel1PrototypeEnded = hero.level1PrototypeEnded,
             level1FadeAlpha = hero.level1FadeAlpha,
+            level1NoteVisible = hero.level1NoteVisible,
+            hasCryptKey = hero.hasCryptKey,
             heroY = hero.y,
             heroVy = hero.vy,
             heroGrounded = hero.grounded,

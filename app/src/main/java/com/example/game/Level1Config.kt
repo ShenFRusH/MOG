@@ -83,15 +83,23 @@ data class Level1Config(
     val yardChestMin: Int = 2,
     val yardChestMax: Int = 4,
 
-    // Enemies (minimum guarantees + pack structure)
+    // Enemies (Level 1: 5 wolves per tree block, 2 gravediggers per cemetery, 2 knights between last 2 sector rows)
     val houndPackMin: Int = 3,
     val houndPackMax: Int = 5,
-    val houndPackSizeMin: Int = 2,
-    val houndPackSizeMax: Int = 3,
-    val gravediggerMin: Int = 3,
-    val gravediggerMax: Int = 5,
-    val armoredGuardCount: Int = 1,
+    val houndPackSizeMin: Int = 5,
+    val houndPackSizeMax: Int = 5,
+    val wolvesPerTreeBlock: Int = 5,
+    val gravediggersPerGraveBlock: Int = 2,
+    val gravediggerMin: Int = 2,
+    val gravediggerMax: Int = 2,
+    val armoredGuardCount: Int = 2,
     val enemyMinDistFromSpawnCells: Int = 15,
+    // Rare lethal lightning event on Level 1 (5% chance, 1..3 min, 1.5s warning, 4-block radius)
+    val lightningEventChance: Float = 0.05f,
+    val lightningMinDelaySec: Float = 60f,
+    val lightningMaxDelaySec: Float = 180f,
+    val lightningWarningSec: Float = 1.5f,
+    val lightningRadiusM: Float = 4.0f,
     val enemyMaxAggroRadiusCells: Float = 12f,
     val enemyDefaultAggroRadiusCells: Float = 8.5f,
 

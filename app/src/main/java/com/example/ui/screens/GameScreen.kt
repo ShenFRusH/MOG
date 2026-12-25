@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMartialArts
 import androidx.compose.material.icons.filled.Stairs
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +61,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -675,6 +679,11 @@ fun GameScreen(
                             TorchEmber,
                             Icons.Filled.LocalFireDepartment
                         )
+                        is InteractPrompt.UnlockCryptGate -> Triple(
+                            stringResource(R.string.hud_unlock_crypt_prompt),
+                            BrassBright,
+                            Icons.Filled.VpnKey
+                        )
                     }
                     Surface(
                         modifier = Modifier
@@ -895,6 +904,94 @@ fun GameScreen(
                 onToCamp = onSummaryToCamp,
                 onRetry = onSummaryRetry
             )
+        }
+
+        // Level 1 parchment scrap-of-paper intro note
+        if (hud.level1NoteVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(onClick = { simulation.dismissLevel1Note() })
+                    .safeDrawingPadding()
+                    .padding(24.dp)
+                    .testTag("level1_intro_note_backdrop"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 360.dp)
+                        .clickable(onClick = { simulation.dismissLevel1Note() })
+                        .testTag("level1_intro_note_card"),
+                    shape = RoundedCornerShape(
+                        topStart = 4.dp,
+                        topEnd = 10.dp,
+                        bottomStart = 12.dp,
+                        bottomEnd = 5.dp
+                    ),
+                    color = Color(0xFFE2CFA8),
+                    border = BorderStroke(1.5.dp, Color(0xFF7B5B35)),
+                    shadowElevation = 14.dp
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFFECE0C3),
+                                        Color(0xFFDFCAA0),
+                                        Color(0xFFCBB082)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = Color(0xFF8C6B42).copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(
+                                    topStart = 4.dp,
+                                    topEnd = 10.dp,
+                                    bottomStart = 12.dp,
+                                    bottomEnd = 5.dp
+                                )
+                            )
+                            .padding(horizontal = 24.dp, vertical = 22.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.level1_note_text),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontStyle = FontStyle.Italic,
+                                    lineHeight = 26.sp,
+                                    fontSize = 18.sp
+                                ),
+                                color = Color(0xFF2B1C10),
+                                textAlign = TextAlign.Center
+                            )
+                            Surface(
+                                modifier = Modifier
+                                    .clickable(onClick = { simulation.dismissLevel1Note() })
+                                    .testTag("level1_intro_note_dismiss"),
+                                shape = RoundedCornerShape(5.dp),
+                                color = Color(0xFF3A2716),
+                                border = BorderStroke(1.dp, Color(0xFF8F6A3B))
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.level1_note_dismiss),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFFF0DFBA),
+                                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Level 1 prototype end fade-to-black & restart overlay

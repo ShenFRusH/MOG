@@ -588,6 +588,7 @@ sealed interface InteractPrompt {
     data class DescendStairs(val nextFloor: Int, val lockedByBoss: Boolean) : InteractPrompt
     data class OpenChest(val chestId: Int, val guaranteedNextLevel: Boolean) : InteractPrompt
     data class LightTorch(val torchX: Float, val torchZ: Float) : InteractPrompt
+    data class UnlockCryptGate(val gateId: Int) : InteractPrompt
 }
 
 data class PerfMetricsSnapshot(
@@ -803,6 +804,8 @@ data class HudSnapshot(
     val torchSwapFrac: Float = 0f,
     val isLevel1PrototypeEnded: Boolean = false,
     val level1FadeAlpha: Float = 0f,
+    val level1NoteVisible: Boolean = false,
+    val hasCryptKey: Boolean = false,
     val heroY: Float = 0f,
     val heroVy: Float = 0f,
     val heroGrounded: Boolean = true,
@@ -929,7 +932,8 @@ enum class AudioEvent {
     SHOVEL_HIT,
     GATE_BREAK,
     CHEST_OPEN,
-    TORCH_EQUIP
+    TORCH_EQUIP,
+    THUNDER_STRIKE
 }
 
 data class ForgeUpgradeUi(

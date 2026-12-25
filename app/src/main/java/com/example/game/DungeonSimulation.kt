@@ -155,12 +155,15 @@ class DungeonSimulation(
     @Volatile var mmMaxTorsoPitchDeg: Float = LEVEL1_CONFIG.mmMaxTorsoPitchDeg
     @Volatile var mmMaxTorsoRollDeg: Float = LEVEL1_CONFIG.mmMaxTorsoRollDeg
     @Volatile var mmMaxTorsoOffsetM: Float = LEVEL1_CONFIG.mmMaxTorsoOffsetM
+    @Volatile var mmMaxPelvisFootDistM: Float = LEVEL1_CONFIG.mmMaxPelvisFootDistM
+    @Volatile var mmAutoStepDistM: Float = LEVEL1_CONFIG.mmAutoStepDistM
     @Volatile var mmForwardLeanDeg: Float = LEVEL1_CONFIG.mmForwardLeanDeg
     @Volatile var mmStrideScale: Float = LEVEL1_CONFIG.mmStrideScale
     @Volatile var mmKneeLiftScale: Float = LEVEL1_CONFIG.mmKneeLiftScale
     @Volatile var mmArmSwingScale: Float = LEVEL1_CONFIG.mmArmSwingScale
     @Volatile var mmPelvisYawScale: Float = LEVEL1_CONFIG.mmPelvisYawScale
     @Volatile var mmRootBobScale: Float = LEVEL1_CONFIG.mmRootBobScale
+    @Volatile var mmVerticalTrajEnabled: Boolean = LEVEL1_CONFIG.mmVerticalTrajEnabled
     @Volatile var mmShowTrajectoryDebug: Boolean = LEVEL1_CONFIG.mmShowTrajectoryDebug
 
     // Step-based floor locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
@@ -190,6 +193,7 @@ class DungeonSimulation(
     val motionMatcher = MotionMatcher()
     private val mmTrajSnapshotPoints = ArrayList<Float>(16)
 
+    private val supportMetaScratch = FloatArray(6)
     private var tmpSupportOnStairs: Boolean = false
     private var tmpSupportStairAlongX: Boolean = false
     private var tmpSupportStairSign: Int = 0
@@ -208,7 +212,7 @@ class DungeonSimulation(
         if (motionMatchingEnabled != state.motionMatchingEnabled) {
             motionMatchingEnabled = state.motionMatchingEnabled
             synchronized(lock) {
-                trajectoryPredictor.reset(hero.x, hero.z, hero.yaw)
+                trajectoryPredictor.reset(hero.x, hero.z, hero.yaw, hero.y)
                 motionMatcher.reset()
                 hero.stepMovePhase = StepMovePhase.IDLE
                 hero.stepPhaseTimer = 0f
@@ -254,12 +258,15 @@ class DungeonSimulation(
         mmMaxTorsoPitchDeg = state.mmMaxTorsoPitchDeg.coerceIn(0f, 35f)
         mmMaxTorsoRollDeg = state.mmMaxTorsoRollDeg.coerceIn(0f, 30f)
         mmMaxTorsoOffsetM = state.mmMaxTorsoOffsetM.coerceIn(0f, 0.25f)
+        mmMaxPelvisFootDistM = state.mmMaxPelvisFootDistM.coerceIn(0.10f, 0.48f)
+        mmAutoStepDistM = state.mmAutoStepDistM.coerceIn(0.10f, 0.48f)
         mmForwardLeanDeg = state.mmForwardLeanDeg.coerceIn(-10f, 15f)
         mmStrideScale = state.mmStrideScale.coerceIn(0.50f, 1.50f)
         mmKneeLiftScale = state.mmKneeLiftScale.coerceIn(0.50f, 1.50f)
         mmArmSwingScale = state.mmArmSwingScale.coerceIn(0.00f, 1.80f)
         mmPelvisYawScale = state.mmPelvisYawScale.coerceIn(0.00f, 1.80f)
         mmRootBobScale = state.mmRootBobScale.coerceIn(0.00f, 1.80f)
+        mmVerticalTrajEnabled = state.mmVerticalTrajEnabled
         mmShowTrajectoryDebug = state.mmShowTrajectoryDebug
 
         stepMoveEnabled = state.stepMoveEnabled
@@ -599,7 +606,7 @@ class DungeonSimulation(
         hero.mmPrevFootPlantL = 1f
         hero.mmPrevFootPlantR = 1f
         hero.mmTrajCurvatureDeg = 0f
-        trajectoryPredictor.reset(hero.x, hero.z, hero.yaw)
+        trajectoryPredictor.reset(hero.x, hero.z, hero.yaw, hero.y)
         motionMatcher.reset()
         speedHistoryBuffer.clear()
         prevTickSpeedMps = 0f
@@ -786,7 +793,7 @@ class DungeonSimulation(
         hero.mmPrevFootPlantL = 1f
         hero.mmPrevFootPlantR = 1f
         hero.mmTrajCurvatureDeg = 0f
-        trajectoryPredictor.reset(hero.x, hero.z, hero.yaw)
+        trajectoryPredictor.reset(hero.x, hero.z, hero.yaw, hero.y)
         motionMatcher.reset()
         speedHistoryBuffer.clear()
         prevTickSpeedMps = 0f
@@ -2166,7 +2173,14 @@ class DungeonSimulation(
                         pivotTurnBoost = mmPivotTurnBoost,
                         bankMaxDeg = mmBankMaxDeg,
                         bankSmoothRate = mmBankSmoothRate,
-                        coastYawScale = mmCoastYawScale
+                        coastYawScale = mmCoastYawScale,
+                        floor = floor,
+                        heroY = hero.y,
+                        heroRadius = hero.radius,
+                        maxStepUpHeightM = maxStepUpHeightM,
+                        maxWalkableSlopeDeg = maxWalkableSlopeDeg,
+                        stairSnapDistM = stairSnapDistM,
+                        verticalCheckEnabled = mmVerticalTrajEnabled
                     )
                     if (!autoAimActive) {
                         hero.yaw = trajectoryPredictor.outYaw
@@ -4470,70 +4484,11 @@ class DungeonSimulation(
         radius: Float,
         maxClimb: Float
     ): Float {
-        var bestY = floor.terrainHeightAtSim(wx, wz)
-        var bestStairs = false
-        var bestStairAlongX = false
-        var bestStairSign = 0
-        var bestSlope = floor.heightField?.slopeDegAt(wx, wz) ?: 0f
-
-        val plats = floor.platforms
-        for (i in plats.indices) {
-            val p = plats[i]
-            if (p.containsPointXZ(wx, wz, radius * 0.28f) && p.topY <= refY + maxClimb && p.topY > bestY) {
-                bestY = p.topY
-                bestStairs = false
-                bestSlope = 0f
-            }
-        }
-
-        val stairs = floor.stairs
-        for (i in stairs.indices) {
-            val s = stairs[i]
-            if (s.containsPointXZ(wx, wz, radius * 0.18f)) {
-                val sy = s.heightAt(wx, wz)
-                val insideStrict = s.containsPointXZ(wx, wz, 0f)
-                val beatsBest = sy > bestY || (insideStrict && !bestStairs && sy >= bestY - 0.005f)
-                if (sy <= refY + maxClimb && beatsBest) {
-                    bestY = sy
-                    bestStairs = true
-                    bestStairAlongX = s.alongX
-                    bestStairSign = s.dirSign
-                    bestSlope = s.slopeDeg()
-                }
-            }
-        }
-
-        val ramps = floor.ramps
-        for (i in ramps.indices) {
-            val rm = ramps[i]
-            if (rm.containsPointXZ(wx, wz, radius * 0.22f)) {
-                val ry = rm.heightAt(wx, wz)
-                if (ry <= refY + maxClimb && ry > bestY) {
-                    bestY = ry
-                    bestStairs = false
-                    bestSlope = rm.slopeDeg()
-                }
-            }
-        }
-
-        val isL1 = floor.level1 != null
-        val obs = floor.obstacles
-        for (i in obs.indices) {
-            val o = obs[i]
-            if (!o.alive || o.subBoxes.isNotEmpty()) continue
-            if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
-            val obsTopY = (if (isL1) floor.terrainHeightAtSim(o.x, o.z) else o.baseY) + o.effectiveHeight
-            if (o.overlapsCircle(wx, wz, radius * 0.22f) && obsTopY <= refY + maxClimb && obsTopY > bestY) {
-                bestY = obsTopY
-                bestStairs = false
-                bestSlope = 0f
-            }
-        }
-
-        tmpSupportOnStairs = bestStairs
-        tmpSupportStairAlongX = bestStairAlongX
-        tmpSupportStairSign = bestStairSign
-        tmpSupportSlopeDeg = bestSlope
+        val bestY = floor.sampleVerticalAt(wx, wz, refY, radius, maxClimb, supportMetaScratch)
+        tmpSupportOnStairs = supportMetaScratch[0] > 0.5f
+        tmpSupportSlopeDeg = supportMetaScratch[1]
+        tmpSupportStairAlongX = supportMetaScratch[3] > 0.5f
+        tmpSupportStairSign = supportMetaScratch[4].toInt()
         return bestY
     }
 

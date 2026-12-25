@@ -50,16 +50,28 @@ class TrajectoryQuery {
     var onStairs: Boolean = false
     var stairClimbDir: Float = 0f
 
+    // Vertical lookahead (stairs, ramps, platforms, cliffs & blocking ledges along predicted path)
+    var currentY: Float = 0f
+    var upcomingDeltaY: Float = 0f
+    var upcomingSlopeDeg: Float = 0f
+    var upcomingOnStairs: Boolean = false
+    var upcomingStairClimbDir: Float = 0f
+    var verticalBlockedDistM: Float = 0f
+    var isVerticallyBlocked: Boolean = false
+
     // World-space trajectory spline points for GL debug visualization (0 = past, .., hero, .., +0.60s)
     val worldPastX = FloatArray(HISTORY_SAMPLES)
+    val worldPastY = FloatArray(HISTORY_SAMPLES)
     val worldPastZ = FloatArray(HISTORY_SAMPLES)
     var pastCount: Int = 0
 
     // 6 future world-space sample points at +0.10s, +0.20s, +0.30s, +0.40s, +0.50s, +0.60s
     val worldFutureX = FloatArray(FUTURE_SAMPLES)
+    val worldFutureY = FloatArray(FUTURE_SAMPLES)
     val worldFutureZ = FloatArray(FUTURE_SAMPLES)
     val worldFutureDirX = FloatArray(FUTURE_SAMPLES)
     val worldFutureDirZ = FloatArray(FUTURE_SAMPLES)
+    val worldFutureBlocked = BooleanArray(FUTURE_SAMPLES)
 
     companion object {
         const val HISTORY_SAMPLES = 6
@@ -83,7 +95,9 @@ class TrajectoryPredictor {
         private set
 
     private val histX = FloatArray(TrajectoryQuery.HISTORY_SAMPLES)
+    private val histY = FloatArray(TrajectoryQuery.HISTORY_SAMPLES)
     private val histZ = FloatArray(TrajectoryQuery.HISTORY_SAMPLES)
+    private val metaScratch = FloatArray(6)
     private var histTimer: Float = 0f
     private var histHead: Int = 0
     private var histCount: Int = 0
@@ -99,7 +113,7 @@ class TrajectoryPredictor {
 
     val query = TrajectoryQuery()
 
-    fun reset(x: Float, z: Float, yaw: Float) {
+    fun reset(x: Float, z: Float, yaw: Float, y: Float = 0f) {
         velX = 0f
         velZ = 0f
         yawVelRadSec = 0f
@@ -113,12 +127,13 @@ class TrajectoryPredictor {
         histCount = 0
         for (i in 0 until TrajectoryQuery.HISTORY_SAMPLES) {
             histX[i] = x
+            histY[i] = y
             histZ[i] = z
         }
-        fillIdleQuery(x, z, yaw)
+        fillIdleQuery(x, z, yaw, y)
     }
 
-    private fun fillIdleQuery(x: Float, z: Float, yaw: Float) {
+    private fun fillIdleQuery(x: Float, z: Float, yaw: Float, y: Float = 0f) {
         query.localVelX = 0f
         query.localVelZ = 0f
         query.speedMps = 0f
@@ -133,14 +148,23 @@ class TrajectoryPredictor {
         query.pivotScore = 0f
         query.yawRateRadSec = 0f
         query.wantsMove = false
+        query.currentY = y
+        query.upcomingDeltaY = 0f
+        query.upcomingSlopeDeg = 0f
+        query.upcomingOnStairs = false
+        query.upcomingStairClimbDir = 0f
+        query.verticalBlockedDistM = 0f
+        query.isVerticallyBlocked = false
         query.pastCount = 0
         val fx = sin(yaw)
         val fz = cos(yaw)
         for (i in 0 until TrajectoryQuery.FUTURE_SAMPLES) {
             query.worldFutureX[i] = x
+            query.worldFutureY[i] = y
             query.worldFutureZ[i] = z
             query.worldFutureDirX[i] = fx
             query.worldFutureDirZ[i] = fz
+            query.worldFutureBlocked[i] = false
         }
     }
 
@@ -172,7 +196,14 @@ class TrajectoryPredictor {
         pivotTurnBoost: Float = 0.40f,
         bankMaxDeg: Float = 8.5f,
         bankSmoothRate: Float = 10.0f,
-        coastYawScale: Float = 0.40f
+        coastYawScale: Float = 0.40f,
+        floor: DungeonFloor? = null,
+        heroY: Float = 0f,
+        heroRadius: Float = 0.34f,
+        maxStepUpHeightM: Float = 0.25f,
+        maxWalkableSlopeDeg: Float = 24f,
+        stairSnapDistM: Float = 0.41f,
+        verticalCheckEnabled: Boolean = true
     ) {
         val dt = dtRaw.coerceIn(0.0005f, 0.05f)
         val desiredVx = if (hasMoveInput) desiredDirX * targetSpeedMps else 0f
@@ -258,14 +289,16 @@ class TrajectoryPredictor {
         if (histTimer >= 0.10f) {
             histTimer -= 0.10f
             histX[histHead] = heroX + dx
+            histY[histHead] = heroY
             histZ[histHead] = heroZ + dz
             histHead = (histHead + 1) % TrajectoryQuery.HISTORY_SAMPLES
             if (histCount < TrajectoryQuery.HISTORY_SAMPLES) histCount++
         }
 
-        // Build TrajectoryQuery in current hero-local frame (+Z forward, +X right)
+        // Build TrajectoryQuery in current hero-local frame (+Z forward, +X right) with vertical terrain perception
         buildTrajectoryQuery(
             originX = heroX + dx,
+            originY = heroY,
             originZ = heroZ + dz,
             originYaw = nextYaw,
             desiredVx = desiredVx,
@@ -281,7 +314,12 @@ class TrajectoryPredictor {
             onStairs = onStairs,
             stairClimbDir = stairClimbDir,
             horizonSec = horizonSec.coerceIn(0.30f, 1.00f),
-            coastYawScale = coastYawScale.coerceIn(0f, 1.0f)
+            coastYawScale = coastYawScale.coerceIn(0f, 1.0f),
+            floor = if (verticalCheckEnabled) floor else null,
+            heroRadius = heroRadius,
+            maxStepUpHeightM = maxStepUpHeightM.coerceIn(0.05f, 0.90f),
+            maxWalkableSlopeDeg = maxWalkableSlopeDeg.coerceIn(10f, 75f),
+            stairSnapDistM = stairSnapDistM.coerceIn(0.05f, 0.90f)
         )
 
         outDx = dx
@@ -312,6 +350,7 @@ class TrajectoryPredictor {
 
     private fun buildTrajectoryQuery(
         originX: Float,
+        originY: Float,
         originZ: Float,
         originYaw: Float,
         desiredVx: Float,
@@ -327,7 +366,12 @@ class TrajectoryPredictor {
         onStairs: Boolean,
         stairClimbDir: Float,
         horizonSec: Float,
-        coastYawScale: Float
+        coastYawScale: Float,
+        floor: DungeonFloor?,
+        heroRadius: Float,
+        maxStepUpHeightM: Float,
+        maxWalkableSlopeDeg: Float,
+        stairSnapDistM: Float
     ) {
         val fwdX = sin(originYaw)
         val fwdZ = cos(originYaw)
@@ -344,6 +388,13 @@ class TrajectoryPredictor {
         query.isCombatShuffle = isCombatShuffle
         query.onStairs = onStairs
         query.stairClimbDir = stairClimbDir
+        query.currentY = originY
+        query.upcomingDeltaY = 0f
+        query.upcomingSlopeDeg = 0f
+        query.upcomingOnStairs = onStairs
+        query.upcomingStairClimbDir = stairClimbDir
+        query.verticalBlockedDistM = 0f
+        query.isVerticallyBlocked = false
 
         // Export past samples
         query.pastCount = histCount
@@ -352,20 +403,29 @@ class TrajectoryPredictor {
             for (i in 0 until histCount) {
                 val idx = (start + i) % TrajectoryQuery.HISTORY_SAMPLES
                 query.worldPastX[i] = histX[idx]
+                query.worldPastY[i] = histY[idx]
                 query.worldPastZ[i] = histZ[idx]
             }
         }
 
-        // Forward-simulate 12 substeps over horizonSec (default 0.60s => 0.05s/substep)
+        // Forward-simulate 12 substeps over horizonSec (default 0.60s => 0.05s/substep) with vertical checks
         var px = originX
         var pz = originZ
+        var curY = originY
         var pvx = velX
         var pvz = velZ
         var pYaw = originYaw
+        var blocked = false
+        var distSoFar = 0f
+        var maxSlopeSeen = 0f
+        var detectedStairsAhead = onStairs
+        var detectedStairDir = stairClimbDir
         val subDt = horizonSec / 12f
         val maxSubStep = rate * subDt
         val maxSubYaw = turnRateRad * subDt
         val goalYaw = if (hasMoveInput) atan2(desiredDirX, desiredDirZ) else originYaw
+        val probeRad = heroRadius * 0.50f
+        val dropLimit = maxOf(stairSnapDistM, 0.52f)
 
         for (stepIdx in 1..12) {
             val dvx = desiredVx - pvx
@@ -378,8 +438,6 @@ class TrajectoryPredictor {
                 pvx += (dvx / dLen) * maxSubStep
                 pvz += (dvz / dLen) * maxSubStep
             }
-            px += pvx * subDt
-            pz += pvz * subDt
 
             if (hasMoveInput) {
                 val err = normalizeAngle(goalYaw - pYaw)
@@ -391,12 +449,64 @@ class TrajectoryPredictor {
                 pYaw = if (abs(err) <= cStep) coastYaw else normalizeAngle(pYaw + if (err > 0f) cStep else -cStep)
             }
 
+            if (!blocked) {
+                val candX = px + pvx * subDt
+                val candZ = pz + pvz * subDt
+                val stepLen = hypot(candX - px, candZ - pz)
+                if (floor != null) {
+                    val sampleY = floor.sampleVerticalAt(candX, candZ, curY, probeRad, maxStepUpHeightM, metaScratch)
+                    val isStairPt = metaScratch[0] > 0.5f
+                    val slopeDeg = metaScratch[1]
+                    val hitHighLedge = metaScratch[2] > 0.5f
+                    val dy = sampleY - curY
+                    val steepSlope = !isStairPt && slopeDeg > maxWalkableSlopeDeg + 1f
+                    val tooHighStep = dy > maxStepUpHeightM + 0.02f
+                    val steepDrop = dy < -dropLimit && !isStairPt
+
+                    if (hitHighLedge || tooHighStep || steepSlope || steepDrop) {
+                        blocked = true
+                        query.isVerticallyBlocked = true
+                        query.verticalBlockedDistM = distSoFar
+                        if (hitHighLedge) {
+                            query.upcomingDeltaY = metaScratch[5] - originY
+                        }
+                        pvx = 0f
+                        pvz = 0f
+                    } else {
+                        px = candX
+                        pz = candZ
+                        curY = sampleY
+                        distSoFar += stepLen
+                        if (slopeDeg > maxSlopeSeen) maxSlopeSeen = slopeDeg
+                        // Detect stairs right ahead (within ~0.65m / ~0.35s) for smooth stair anticipation
+                        if (isStairPt && stepIdx <= 8 && abs(dy) > 0.01f) {
+                            detectedStairsAhead = true
+                            detectedStairDir = if (curY >= originY - 0.01f) 1f else -1f
+                        } else if (isStairPt && !detectedStairsAhead && stepIdx <= 6) {
+                            val stairAlongX = metaScratch[3] > 0.5f
+                            val stairSign = metaScratch[4]
+                            val moveAlong = if (stairAlongX) pvx * stairSign else pvz * stairSign
+                            if (abs(moveAlong) > 0.08f) {
+                                detectedStairsAhead = true
+                                detectedStairDir = if (moveAlong > 0f) 1f else -1f
+                            }
+                        }
+                    }
+                } else {
+                    px = candX
+                    pz = candZ
+                    distSoFar += stepLen
+                }
+            }
+
             if (stepIdx % 2 == 0) {
                 val fi = stepIdx / 2 - 1
                 query.worldFutureX[fi] = px
+                query.worldFutureY[fi] = curY
                 query.worldFutureZ[fi] = pz
                 query.worldFutureDirX[fi] = sin(pYaw)
                 query.worldFutureDirZ[fi] = cos(pYaw)
+                query.worldFutureBlocked[fi] = blocked
             }
 
             if (stepIdx == 4 || stepIdx == 8 || stepIdx == 12) {
@@ -424,6 +534,13 @@ class TrajectoryPredictor {
                 }
             }
         }
+
+        if (!query.isVerticallyBlocked) {
+            query.upcomingDeltaY = curY - originY
+        }
+        query.upcomingSlopeDeg = maxSlopeSeen
+        query.upcomingOnStairs = detectedStairsAhead
+        query.upcomingStairClimbDir = detectedStairDir
 
         val curvRad = atan2(query.trajDir40X, query.trajDir40Z)
         query.curvatureDeg = curvRad * (180f / PI.toFloat())

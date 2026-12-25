@@ -329,6 +329,20 @@ fun Level1DebugPanel(
                             onChange = { onUpdateDebugState(debugState.copy(mmMaxTorsoOffsetM = it)) }
                         )
                         DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_pelvis_foot_leash, debugState.mmMaxPelvisFootDistM),
+                            value = debugState.mmMaxPelvisFootDistM,
+                            valueRange = 0.10f..0.42f,
+                            tag = "debug_slider_mm_pelvis_foot_leash",
+                            onChange = { onUpdateDebugState(debugState.copy(mmMaxPelvisFootDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_auto_step_dist, debugState.mmAutoStepDistM),
+                            value = debugState.mmAutoStepDistM,
+                            valueRange = 0.10f..0.42f,
+                            tag = "debug_slider_mm_auto_step_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(mmAutoStepDistM = it)) }
+                        )
+                        DebugSliderRow(
                             label = stringResource(R.string.debug_mm_forward_lean, debugState.mmForwardLeanDeg),
                             value = debugState.mmForwardLeanDeg,
                             valueRange = -8.0f..12.0f,
@@ -365,6 +379,12 @@ fun Level1DebugPanel(
                         tag = "debug_mm_traj_section",
                         onToggle = { secMmTraj = !secMmTraj }
                     ) {
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_mm_vertical_traj),
+                            checked = debugState.mmVerticalTrajEnabled,
+                            tag = "debug_toggle_mm_vertical_traj",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(mmVerticalTrajEnabled = it)) }
+                        )
                         DebugSliderRow(
                             label = stringResource(R.string.debug_mm_walk_speed, debugState.mmWalkSpeedMps),
                             value = debugState.mmWalkSpeedMps,
@@ -967,12 +987,15 @@ fun Level1DebugPanel(
                                     appendLine("mmMaxTorsoPitchDeg = ${"%.1f".format(debugState.mmMaxTorsoPitchDeg)}f,")
                                     appendLine("mmMaxTorsoRollDeg = ${"%.1f".format(debugState.mmMaxTorsoRollDeg)}f,")
                                     appendLine("mmMaxTorsoOffsetM = ${"%.2f".format(debugState.mmMaxTorsoOffsetM)}f,")
+                                    appendLine("mmMaxPelvisFootDistM = ${"%.2f".format(debugState.mmMaxPelvisFootDistM)}f,")
+                                    appendLine("mmAutoStepDistM = ${"%.2f".format(debugState.mmAutoStepDistM)}f,")
                                     appendLine("mmForwardLeanDeg = ${"%.1f".format(debugState.mmForwardLeanDeg)}f,")
                                     appendLine("mmStrideScale = ${"%.2f".format(debugState.mmStrideScale)}f,")
                                     appendLine("mmKneeLiftScale = ${"%.2f".format(debugState.mmKneeLiftScale)}f,")
                                     appendLine("mmArmSwingScale = ${"%.2f".format(debugState.mmArmSwingScale)}f,")
                                     appendLine("mmPelvisYawScale = ${"%.2f".format(debugState.mmPelvisYawScale)}f,")
                                     appendLine("mmRootBobScale = ${"%.2f".format(debugState.mmRootBobScale)}f,")
+                                    appendLine("mmVerticalTrajEnabled = ${debugState.mmVerticalTrajEnabled},")
                                     appendLine("mmShowTrajectoryDebug = ${debugState.mmShowTrajectoryDebug},")
                                     appendLine("stepMoveEnabled = ${debugState.stepMoveEnabled},")
                                     appendLine("stepLengthM = ${"%.2f".format(debugState.stepLengthM)}f,")

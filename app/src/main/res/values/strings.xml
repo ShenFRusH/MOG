@@ -464,4 +464,7 @@
     <string name="debug_mm_arm_scale">Мах руками: %1$.2f×</string>
     <string name="debug_mm_pelvis_yaw">Вращение таза и корпуса: %1$.2f×</string>
     <string name="debug_mm_root_bob">Покачивание корпуса (bob): %1$.2f×</string>
+    <string name="debug_mm_vertical_traj">Вертикали в траектории (ступени/уступы)</string>
+    <string name="debug_mm_pelvis_foot_leash">Макс. дистанция таз–стопа: %1$.2f м</string>
+    <string name="debug_mm_auto_step_dist">Порог возврата стоп (покой): %1$.2f м</string>
 </resources>

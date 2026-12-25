@@ -355,7 +355,10 @@ class HeroAnimator {
         mmKneeLiftScale: Float = LEVEL1_CONFIG.mmKneeLiftScale,
         mmArmSwingScale: Float = LEVEL1_CONFIG.mmArmSwingScale,
         mmPelvisYawScale: Float = LEVEL1_CONFIG.mmPelvisYawScale,
-        mmRootBobScale: Float = LEVEL1_CONFIG.mmRootBobScale
+        mmRootBobScale: Float = LEVEL1_CONFIG.mmRootBobScale,
+        mmMaxPelvisFootDistM: Float = LEVEL1_CONFIG.mmMaxPelvisFootDistM,
+        mmAutoStepDistM: Float = LEVEL1_CONFIG.mmAutoStepDistM,
+        maxStepUpHeightM: Float = LEVEL1_CONFIG.maxStepUpHeightM
     ): HeroPose {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         val h = sim.hero
@@ -620,7 +623,10 @@ class HeroAnimator {
                 kneeLiftScale = mmKneeLiftScale,
                 armSwingScale = mmArmSwingScale,
                 pelvisYawScale = mmPelvisYawScale,
-                rootBobScale = mmRootBobScale
+                rootBobScale = mmRootBobScale,
+                maxPelvisFootDistM = mmMaxPelvisFootDistM,
+                autoStepDistM = mmAutoStepDistM,
+                maxStepUpHeightM = maxStepUpHeightM
             )
         }
 

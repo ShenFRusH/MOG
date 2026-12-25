@@ -235,6 +235,7 @@ class FootLockController {
     private var rightBlockedUntilSwing: Boolean = false
     private val fkScratch = FloatArray(3)
     private val ikOut = FloatArray(3)
+    private val footMeta = FloatArray(6)
 
     fun reset() {
         leftLocked = false
@@ -258,7 +259,11 @@ class FootLockController {
         dt: Float,
         maxStretchM: Float = 0.26f,
         contactThreshold: Float = 0.62f,
-        allowDoubleLock: Boolean = false
+        allowDoubleLock: Boolean = false,
+        maxPelvisFootDistM: Float = 0.22f,
+        autoStepDistM: Float = 0.24f,
+        maxStepUpHeightM: Float = 0.25f,
+        isStationaryStance: Boolean = false
     ) {
         if (!enabled) {
             leftLocked = false
@@ -272,10 +277,43 @@ class FootLockController {
 
         val stretchLimit = maxStretchM.coerceIn(0.08f, 0.55f)
         val cThresh = contactThreshold.coerceIn(0.35f, 0.90f)
+        val pelvisLeash = maxPelvisFootDistM.coerceIn(0.10f, 0.48f)
+        val autoStepLimit = autoStepDistM.coerceIn(0.10f, 0.48f)
+        val stepClimb = maxStepUpHeightM.coerceIn(0.08f, 0.60f)
 
-        // Release swing-blocked latch only once foot completes swing phase
-        if (footContactL < 0.45f) leftBlockedUntilSwing = false
-        if (footContactR < 0.45f) rightBlockedUntilSwing = false
+        // Release swing-blocked latch when foot completes swing OR when standing idle near pelvis
+        if (footContactL < 0.45f || (isStationaryStance && !leftLocked)) leftBlockedUntilSwing = false
+        if (footContactR < 0.45f || (isStationaryStance && !rightLocked)) rightBlockedUntilSwing = false
+
+        // If pelvis drifted too far from the planted feet without taking a step (e.g., end of STOP / turn in place),
+        // release locked feet so the soles step cleanly back under the center of mass instead of trailing behind!
+        val pelvisCenterX = heroX
+        val pelvisCenterZ = heroZ
+        if (isStationaryStance) {
+            val lDistFromPelvis = if (leftLocked) hypot(leftWorldX - pelvisCenterX, leftWorldZ - pelvisCenterZ) else 0f
+            val rDistFromPelvis = if (rightLocked) hypot(rightWorldX - pelvisCenterX, rightWorldZ - pelvisCenterZ) else 0f
+            val midDrift = when {
+                leftLocked && rightLocked -> hypot(
+                    (leftWorldX + rightWorldX) * 0.5f - pelvisCenterX,
+                    (leftWorldZ + rightWorldZ) * 0.5f - pelvisCenterZ
+                )
+                leftLocked -> lDistFromPelvis
+                rightLocked -> rDistFromPelvis
+                else -> 0f
+            }
+            if (midDrift > autoStepLimit * 0.72f || lDistFromPelvis > pelvisLeash || rDistFromPelvis > pelvisLeash) {
+                if (leftLocked && (lDistFromPelvis > pelvisLeash * 0.85f || midDrift > autoStepLimit * 0.72f)) {
+                    leftLocked = false
+                    lockAlphaL *= 0.35f
+                    leftBlockedUntilSwing = false
+                }
+                if (rightLocked && (rDistFromPelvis > pelvisLeash * 0.85f || midDrift > autoStepLimit * 0.72f)) {
+                    rightLocked = false
+                    lockAlphaR *= 0.35f
+                    rightBlockedUntilSwing = false
+                }
+            }
+        }
 
         val leftEligible = footContactL >= cThresh && !leftBlockedUntilSwing
         val rightEligible = footContactR >= cThresh && !rightBlockedUntilSwing
@@ -310,6 +348,9 @@ class FootLockController {
             maxStretchM = stretchLimit,
             contactThreshold = cThresh,
             forceUnlock = forceUnlockL,
+            pelvisLeashM = pelvisLeash,
+            maxStepUpHeightM = stepClimb,
+            isStationaryStance = isStationaryStance,
             dt = dt
         )
         // Right leg (+X)
@@ -323,6 +364,9 @@ class FootLockController {
             maxStretchM = stretchLimit,
             contactThreshold = cThresh,
             forceUnlock = forceUnlockR,
+            pelvisLeashM = pelvisLeash,
+            maxStepUpHeightM = stepClimb,
+            isStationaryStance = isStationaryStance,
             dt = dt
         )
     }
@@ -342,6 +386,9 @@ class FootLockController {
         maxStretchM: Float,
         contactThreshold: Float,
         forceUnlock: Boolean,
+        pelvisLeashM: Float,
+        maxStepUpHeightM: Float,
+        isStationaryStance: Boolean,
         dt: Float
     ) {
         val tPitch = if (isLeft) pose.leftThighPitch else pose.rightThighPitch
@@ -374,13 +421,16 @@ class FootLockController {
             lockZ = fkWorldZ
         }
         val distDrift = hypot(fkWorldX - lockX, fkWorldZ - lockZ)
-        val overStretched = distDrift > maxStretchM
+        val lockDistFromPelvis = hypot(lockX - heroX, lockZ - heroZ)
+        // Strict horizontal leash from pelvis center prevents soles from being left far behind during stop/pivot/stairs
+        val activeLeash = if (isStationaryStance) pelvisLeashM else (pelvisLeashM + 0.14f)
+        val overStretched = distDrift > maxStretchM || lockDistFromPelvis > activeLeash
         if (wasLocked && overStretched) {
-            blocked = true
+            blocked = !isStationaryStance
         }
         val nowLocked = wantsLock && !overStretched
 
-        val alphaRate = if (nowLocked) 22f else 16f
+        val alphaRate = if (nowLocked) 22f else 18f
         val blendTarget = if (nowLocked) 1f else 0f
         val damp = (1f - exp(-alphaRate * dt)).coerceIn(0f, 1f)
         lockAlpha += (blendTarget - lockAlpha) * damp
@@ -399,14 +449,26 @@ class FootLockController {
             rightBlockedUntilSwing = blocked
         }
 
-        // Convert world lock back to hero-local target (clamped relative to FK ankle so soles never drag behind torso)
+        // Convert world lock back to hero-local target (clamped relative to FK ankle AND pelvis center)
         val rawDriftX = (lockX - fkWorldX) * lockAlpha
         val rawDriftZ = (lockZ - fkWorldZ) * lockAlpha
         val rawDriftLen = hypot(rawDriftX, rawDriftZ)
         val driftScale = if (rawDriftLen > maxStretchM && rawDriftLen > 1e-4f) maxStretchM / rawDriftLen else 1f
-        val effWorldX = fkWorldX + rawDriftX * driftScale
-        val effWorldZ = fkWorldZ + rawDriftZ * driftScale
-        val footTerrainY = floor.terrainHeightAtSim(effWorldX, effWorldZ)
+        var effWorldX = fkWorldX + rawDriftX * driftScale
+        var effWorldZ = fkWorldZ + rawDriftZ * driftScale
+
+        // Hard pelvis-to-foot horizontal leash on the final IK target
+        val effPelvisDx = effWorldX - heroX
+        val effPelvisDz = effWorldZ - heroZ
+        val effPelvisDist = hypot(effPelvisDx, effPelvisDz)
+        if (isStationaryStance && effPelvisDist > pelvisLeashM && effPelvisDist > 1e-4f) {
+            val lScale = pelvisLeashM / effPelvisDist
+            effWorldX = heroX + effPelvisDx * lScale
+            effWorldZ = heroZ + effPelvisDz * lScale
+        }
+
+        // True vertical surface height under the foot across stairs, ramps, platforms & terrain
+        val footTerrainY = floor.sampleVerticalAt(effWorldX, effWorldZ, heroY, 0.14f, maxStepUpHeightM, footMeta)
         if (isLeft) leftWorldY = footTerrainY else rightWorldY = footTerrainY
 
         val relX = effWorldX - heroX
@@ -434,29 +496,19 @@ class FootLockController {
         )
 
         val ikWeight = maxOf(lockAlpha, if (kotlin.math.abs(terrainDeltaY) > 0.025f) 0.72f else 0f).coerceIn(0f, 1f)
+        val hFwd = floor.sampleVerticalAt(effWorldX + fwdX * 0.14f, effWorldZ + fwdZ * 0.14f, heroY, 0.08f, maxStepUpHeightM)
+        val hBack = floor.sampleVerticalAt(effWorldX - fwdX * 0.14f, effWorldZ - fwdZ * 0.14f, heroY, 0.08f, maxStepUpHeightM)
+        val slopeDeg = atan2(hFwd - hBack, 0.28f) * (180f / PI.toFloat())
         if (isLeft) {
             pose.leftThighPitch += (ikOut[0] - pose.leftThighPitch) * ikWeight
             pose.leftThighRoll += (ikOut[1] - pose.leftThighRoll) * ikWeight
             pose.leftKneePitch += (ikOut[2] - pose.leftKneePitch) * ikWeight
-            // Keep sole horizontal relative to ground pitch when planted
-            val slopeRad = atan2(
-                floor.terrainHeightAtSim(effWorldX + fwdX * 0.14f, effWorldZ + fwdZ * 0.14f) -
-                    floor.terrainHeightAtSim(effWorldX - fwdX * 0.14f, effWorldZ - fwdZ * 0.14f),
-                0.28f
-            )
-            val slopeDeg = slopeRad * (180f / PI.toFloat())
             val flatAnkle = -(pose.leftThighPitch + pose.leftKneePitch + pose.pelvisPitch) - slopeDeg * 0.75f
             pose.leftAnklePitch += (flatAnkle.coerceIn(-45f, 45f) - pose.leftAnklePitch) * lockAlpha
         } else {
             pose.rightThighPitch += (ikOut[0] - pose.rightThighPitch) * ikWeight
             pose.rightThighRoll += (ikOut[1] - pose.rightThighRoll) * ikWeight
             pose.rightKneePitch += (ikOut[2] - pose.rightKneePitch) * ikWeight
-            val slopeRad = atan2(
-                floor.terrainHeightAtSim(effWorldX + fwdX * 0.14f, effWorldZ + fwdZ * 0.14f) -
-                    floor.terrainHeightAtSim(effWorldX - fwdX * 0.14f, effWorldZ - fwdZ * 0.14f),
-                0.28f
-            )
-            val slopeDeg = slopeRad * (180f / PI.toFloat())
             val flatAnkle = -(pose.rightThighPitch + pose.rightKneePitch + pose.pelvisPitch) - slopeDeg * 0.75f
             pose.rightAnklePitch += (flatAnkle.coerceIn(-45f, 45f) - pose.rightAnklePitch) * lockAlpha
         }
@@ -511,7 +563,10 @@ class MotionMatchingAnimator {
         kneeLiftScale: Float = 1.00f,
         armSwingScale: Float = 1.00f,
         pelvisYawScale: Float = 1.00f,
-        rootBobScale: Float = 0.85f
+        rootBobScale: Float = 0.85f,
+        maxPelvisFootDistM: Float = 0.22f,
+        autoStepDistM: Float = 0.24f,
+        maxStepUpHeightM: Float = 0.25f
     ) {
         val dt = dtRaw.coerceIn(0.0005f, 0.05f)
         val h = sim.hero
@@ -542,7 +597,7 @@ class MotionMatchingAnimator {
         targetSamplePose.rightArmPitch = baseRArm + (targetSamplePose.rightArmPitch - baseRArm) * aScale
         targetSamplePose.pelvisYaw *= pyScale
         targetSamplePose.spineYaw *= pyScale
-        targetSamplePose.rootY = -0.02f + (targetSamplePose.rootY + 0.02f) * bScale
+        targetSamplePose.rootY = -0.015f + (targetSamplePose.rootY + 0.015f) * bScale
 
         // User-tunable posture lean bias + physical trajectory banking roll
         targetSamplePose.spinePitch += forwardLeanDeg.coerceIn(-10f, 15f)
@@ -592,7 +647,7 @@ class MotionMatchingAnimator {
         // Two-bone foot-lock IK & stair/slope adaptation (disabled automatically when airborne)
         val footContactL = f0.footContactL + (f1.footContactL - f0.footContactL) * frac
         val footContactR = f0.footContactR + (f1.footContactR - f0.footContactR) * frac
-        val allowDoubleLock = h.mmClipKind == MotionClipKind.IDLE || (h.mmClipKind == MotionClipKind.STOP && h.mmFrameFloat > 6f)
+        val isStationary = h.mmClipKind == MotionClipKind.IDLE || (h.mmClipKind == MotionClipKind.STOP && h.mmFrameFloat > 6f)
         footLock.applyFootLockAndTerrainIk(
             pose = pose,
             floor = sim.floor,
@@ -606,7 +661,11 @@ class MotionMatchingAnimator {
             dt = dt,
             maxStretchM = footLockMaxStretchM,
             contactThreshold = footLockContactThreshold,
-            allowDoubleLock = allowDoubleLock
+            allowDoubleLock = isStationary,
+            maxPelvisFootDistM = maxPelvisFootDistM,
+            autoStepDistM = autoStepDistM,
+            maxStepUpHeightM = maxStepUpHeightM,
+            isStationaryStance = isStationary
         )
 
         prevResolvedPose.copyFrom(pose)

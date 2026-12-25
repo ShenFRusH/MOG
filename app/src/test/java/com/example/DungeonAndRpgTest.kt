@@ -3572,7 +3572,155 @@ class DungeonAndRpgTest {
         )
         assertTrue("Foot should be able to re-lock after completing swing", lock.leftLocked)
     }
+
+    @Test
+    fun trajectoryPredictorDetectsStairsAndBlocksHighLedges() {
+        var nowMs = 5_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        val floor = sim.floor
+
+        // Clear sandbox surfaces so we test isolated stair & high-ledge geometry deterministically
+        val testFloor = DungeonFloor(
+            floorNumber = floor.floorNumber,
+            biome = floor.biome,
+            width = floor.width,
+            height = floor.height,
+            tiles = floor.tiles,
+            spawnX = 12f,
+            spawnZ = 18f,
+            stairsX = 12f,
+            stairsZ = 6f,
+            isBossFloor = false,
+            braziers = emptyList(),
+            props = mutableListOf(),
+            enemies = mutableListOf(),
+            generationId = 1L,
+            platforms = listOf(
+                com.example.game.PlatformSurface(
+                    id = 1,
+                    minX = 10.5f,
+                    maxX = 13.5f,
+                    minZ = 18.6f,
+                    maxZ = 20.0f,
+                    baseY = 0.0f,
+                    topY = 1.20f,
+                    label = "high_ledge"
+                )
+            ),
+            stairs = listOf(
+                com.example.game.StairSurface(
+                    id = 1,
+                    minX = 10.5f,
+                    maxX = 13.5f,
+                    minZ = 15.0f,
+                    maxZ = 17.5f,
+                    startY = 0.0f,
+                    endY = 0.80f,
+                    alongX = false,
+                    dirSign = -1,
+                    stepCount = 5
+                )
+            )
+        )
+
+        val tp = com.example.game.TrajectoryPredictor()
+        // 1. Approach stairs going -Z (upward from 18.0 -> 15.0)
+        tp.reset(12f, 18.0f, kotlin.math.PI.toFloat(), 0f)
+        repeat(18) {
+            tp.step(
+                heroX = 12f, heroZ = 18.0f, heroYaw = kotlin.math.PI.toFloat(),
+                desiredDirX = 0f, desiredDirZ = -1f, hasMoveInput = true,
+                targetSpeedMps = 3.2f, accelMps2 = 22f, decelMps2 = 18f,
+                turnRateDegSec = 720f, bankLeanScale = 0.75f,
+                isCombatShuffle = false, autoAimActive = false,
+                onStairs = false, stairClimbDir = 0f, dtRaw = 0.016f,
+                floor = testFloor, heroY = 0f, heroRadius = 0.34f,
+                maxStepUpHeightM = 0.25f, maxWalkableSlopeDeg = 24f,
+                stairSnapDistM = 0.41f, verticalCheckEnabled = true
+            )
+        }
+        assertTrue("Trajectory must detect stairs ahead", tp.query.upcomingOnStairs)
+        assertEquals("Ascending stairs should report climbDir = +1", 1f, tp.query.upcomingStairClimbDir, 0.01f)
+        assertTrue("Future trajectory Y must climb up stairs (got ${tp.query.worldFutureY[5]})", tp.query.worldFutureY[5] > 0.15f)
+        assertTrue("Walkable stairs must not flag vertical block", !tp.query.isVerticallyBlocked)
+
+        // 2. Approach tall platform going +Z (18.0 -> 20.0, topY = 1.20m)
+        tp.reset(12f, 18.0f, 0f, 0f)
+        repeat(18) {
+            tp.step(
+                heroX = 12f, heroZ = 18.0f, heroYaw = 0f,
+                desiredDirX = 0f, desiredDirZ = 1f, hasMoveInput = true,
+                targetSpeedMps = 3.2f, accelMps2 = 22f, decelMps2 = 18f,
+                turnRateDegSec = 720f, bankLeanScale = 0.75f,
+                isCombatShuffle = false, autoAimActive = false,
+                onStairs = false, stairClimbDir = 0f, dtRaw = 0.016f,
+                floor = testFloor, heroY = 0f, heroRadius = 0.34f,
+                maxStepUpHeightM = 0.25f, maxWalkableSlopeDeg = 24f,
+                stairSnapDistM = 0.41f, verticalCheckEnabled = true
+            )
+        }
+        assertTrue("Trajectory must flag high ledge as vertically blocked", tp.query.isVerticallyBlocked)
+        assertTrue("At least one future sample must be marked blocked", tp.query.worldFutureBlocked.any { it })
+    }
+
+    @Test
+    fun footLockPelvisLeashPreventsFeetTrailingFarBehindInIdle() {
+        var nowMs = 6_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        val floor = sim.floor
+        val lock = com.example.gl.FootLockController()
+        val pose = com.example.gl.HeroPose()
+
+        // Plant both feet in stationary stance at z = 18.0f
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18.0f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 1f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = true,
+            maxPelvisFootDistM = 0.22f,
+            autoStepDistM = 0.24f,
+            maxStepUpHeightM = 0.25f,
+            isStationaryStance = true
+        )
+        assertTrue("Both feet should initially lock in stationary stance", lock.leftLocked && lock.rightLocked)
+
+        // Shift pelvis forward to z = 18.30f (exceeds 0.22m leash & autoStep threshold)
+        pose.resetToIdle()
+        lock.applyFootLockAndTerrainIk(
+            pose = pose, floor = floor,
+            heroX = 12f, heroY = 0f, heroZ = 18.30f, heroYawRad = 0f,
+            footContactL = 1f, footContactR = 1f,
+            enabled = true, dt = 0.016f,
+            maxStretchM = 0.26f, contactThreshold = 0.62f,
+            allowDoubleLock = true,
+            maxPelvisFootDistM = 0.22f,
+            autoStepDistM = 0.24f,
+            maxStepUpHeightM = 0.25f,
+            isStationaryStance = true
+        )
+        val lDist = kotlin.math.hypot(lock.leftWorldX - 12f, lock.leftWorldZ - 18.30f)
+        val rDist = kotlin.math.hypot(lock.rightWorldX - 12f, lock.rightWorldZ - 18.30f)
+        assertTrue("Left foot must re-center within pelvis leash (got $lDist)", lDist <= 0.225f)
+        assertTrue("Right foot must re-center within pelvis leash (got $rDist)", rDist <= 0.225f)
+    }
+
+    @Test
+    fun motionDatabaseIdlePoseFeetCenteredBeneathPelvis() {
+        val db = com.example.game.MotionDatabase.frames
+        val idleIdx = com.example.game.MotionClipKind.IDLE.ordinal
+        val idleFrame = db.first { it.clipIdx == idleIdx }
+        val avgFootZ = (idleFrame.leftFootZ + idleFrame.rightFootZ) * 0.5f
+        assertTrue("IDLE average foot Z should be centered beneath pelvis (got $avgFootZ)", kotlin.math.abs(avgFootZ) < 0.02f)
+    }
 }
+
 
 
 

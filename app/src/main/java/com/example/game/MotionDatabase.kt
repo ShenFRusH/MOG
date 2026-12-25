@@ -370,12 +370,13 @@ object MotionDatabase {
             val sway = sin(twoPi * p * 0.5f)
             createFrameWithFk(
                 globalIdx = gIdx, kind = MotionClipKind.IDLE, frameInClip = i, clipLength = len, isCyclic = true,
-                rootX = sway * 0.008f, rootY = -0.020f + breath * 0.008f, rootZ = 0f,
-                pelvisYaw = 7f + sway * 1.5f, pelvisPitch = 0f, pelvisRoll = sway * 0.8f,
-                spineYaw = -6f - sway * 1.2f, spinePitch = 4f - breath * 1.3f, spineRoll = 0f,
-                headYaw = -2f, headPitch = -2f + breath * 0.9f,
-                leftThighPitch = 4f, leftThighRoll = -1.5f, leftKneePitch = 10f, leftAnklePitch = -14f,
-                rightThighPitch = -4f, rightThighRoll = 1.5f, rightKneePitch = 10f, rightAnklePitch = -6f,
+                rootX = sway * 0.008f, rootY = -0.012f + breath * 0.007f, rootZ = 0f,
+                pelvisYaw = 5f + sway * 1.5f, pelvisPitch = 0f, pelvisRoll = sway * 0.8f,
+                spineYaw = -4f - sway * 1.2f, spinePitch = 3.0f - breath * 1.2f, spineRoll = 0f,
+                headYaw = -2f, headPitch = -1.5f + breath * 0.8f,
+                // Balanced stance centered right beneath the pelvis (avg foot Z ≈ 0.00 m)
+                leftThighPitch = 0.5f, leftThighRoll = -1.5f, leftKneePitch = 6f, leftAnklePitch = -6.5f,
+                rightThighPitch = -6.5f, rightThighRoll = 1.5f, rightKneePitch = 6f, rightAnklePitch = 0.5f,
                 leftArmPitch = -18f, leftArmYaw = 6f, leftElbowPitch = -46f,
                 rightArmPitch = -28f + breath * 1.5f, rightArmYaw = -18f, rightElbowPitch = -62f,
                 footContactL = 1f, footContactR = 1f,
@@ -579,19 +580,19 @@ object MotionDatabase {
             val vel = 2.40f * rem
             val cushion = sin(piF * p).coerceAtLeast(0f)
 
-            val rThigh = lerp(-20f, -4f, smoothstep01(p))
-            val rKnee = lerp(22f, 10f, smoothstep01(p)) + 12f * cushion
-            val lThigh = lerp(14f, 4f, smoothstep01(p))
-            val lKnee = lerp(18f, 10f, smoothstep01(p)) + 10f * cushion
+            val rThigh = lerp(-18f, -6.5f, smoothstep01(p))
+            val rKnee = lerp(20f, 6f, smoothstep01(p)) + 10f * cushion
+            val lThigh = lerp(12f, 0.5f, smoothstep01(p))
+            val lKnee = lerp(16f, 6f, smoothstep01(p)) + 8f * cushion
 
             createFrameWithFk(
                 globalIdx = gIdx, kind = MotionClipKind.STOP, frameInClip = i, clipLength = len, isCyclic = false,
-                rootX = 0f, rootY = -0.022f - 0.032f * cushion, rootZ = 0f,
-                pelvisYaw = lerp(-5f, 7f, smoothstep01(p)), pelvisPitch = -1.5f * cushion, pelvisRoll = 0f,
-                spineYaw = lerp(4f, -6f, smoothstep01(p)), spinePitch = lerp(8.0f, 4.0f, smoothstep01(p)) - 3.0f * cushion, spineRoll = 0f,
-                headYaw = lerp(0f, -2f, smoothstep01(p)), headPitch = lerp(-5f, -2f, smoothstep01(p)),
-                leftThighPitch = lThigh, leftThighRoll = -1.2f, leftKneePitch = lKnee, leftAnklePitch = -12f,
-                rightThighPitch = rThigh, rightThighRoll = 1.2f, rightKneePitch = rKnee, rightAnklePitch = -6f - 5f * cushion,
+                rootX = 0f, rootY = -0.015f - 0.026f * cushion, rootZ = 0f,
+                pelvisYaw = lerp(-4f, 5f, smoothstep01(p)), pelvisPitch = -1.2f * cushion, pelvisRoll = 0f,
+                spineYaw = lerp(3f, -4f, smoothstep01(p)), spinePitch = lerp(7.0f, 3.0f, smoothstep01(p)) - 2.5f * cushion, spineRoll = 0f,
+                headYaw = lerp(0f, -2f, smoothstep01(p)), headPitch = lerp(-4.5f, -1.5f, smoothstep01(p)),
+                leftThighPitch = lThigh, leftThighRoll = -1.5f, leftKneePitch = lKnee, leftAnklePitch = lerp(-10f, -6.5f, smoothstep01(p)),
+                rightThighPitch = rThigh, rightThighRoll = 1.5f, rightKneePitch = rKnee, rightAnklePitch = lerp(-4f, 0.5f, smoothstep01(p)) - 4f * cushion,
                 leftArmPitch = -18f + 10f * rem, leftArmYaw = 6f, leftElbowPitch = -48f - 6f * rem,
                 rightArmPitch = -26f - 6f * rem, rightArmYaw = -18f, rightElbowPitch = -62f,
                 footContactL = if (p > 0.55f) 1f else 0.0f,
@@ -876,16 +877,18 @@ class MotionMatcher {
 
         val finishedOneShot = !curFrame.isCyclic && naturalFrameInClip >= curClipLen - 1
         val isPivotActive = curFrame.clipKind == MotionClipKind.PIVOT_L || curFrame.clipKind == MotionClipKind.PIVOT_R
-        val wantPivotNow = query.wantsMove && query.pivotScore > 0.45f && pivotCooldownTimer <= 0f && !isPivotActive && !query.onStairs && !query.isCombatShuffle
+        val wantStairsContext = (query.onStairs || query.upcomingOnStairs) && query.wantsMove && !query.isVerticallyBlocked
+        val activeStairDir = if (query.onStairs) query.stairClimbDir else query.upcomingStairClimbDir
+        val wantPivotNow = query.wantsMove && query.pivotScore > 0.45f && pivotCooldownTimer <= 0f && !isPivotActive && !wantStairsContext && !query.isCombatShuffle
         val immediateEvent = (query.wantsMove != prevWantsMove) ||
-            (query.onStairs != prevOnStairs) ||
+            (wantStairsContext != prevOnStairs) ||
             (query.isCombatShuffle != prevCombatShuffle) ||
             wantPivotNow ||
             finishedOneShot ||
             (inRunBand != prevRunBand && curFrame.clipKind != MotionClipKind.START && !isPivotActive)
 
         prevWantsMove = query.wantsMove
-        prevOnStairs = query.onStairs
+        prevOnStairs = wantStairsContext
         prevCombatShuffle = query.isCombatShuffle
 
         searchTimerSec -= dt
@@ -915,15 +918,17 @@ class MotionMatcher {
         val bias = continuingBias.coerceAtLeast(0f)
         val jumpPen = sameClipJumpPenalty.coerceIn(0f, 4.0f)
 
+        val blockedAtLedge = query.isVerticallyBlocked && query.verticalBlockedDistM < 0.35f && query.speedMps < 0.45f
+
         for (i in db.indices) {
             val f = db[i]
 
             // Fast semantic context guards preventing unnatural clip jumping & one-leg hopping
             var contextCost = 0f
-            if (query.onStairs && query.wantsMove) {
-                if (query.stairClimbDir > 0.1f) {
+            if (wantStairsContext) {
+                if (activeStairDir > 0.1f) {
                     if (f.clipKind != MotionClipKind.STAIR_UP) contextCost += 8.0f
-                } else if (query.stairClimbDir < -0.1f) {
+                } else if (activeStairDir < -0.1f) {
                     if (f.clipKind != MotionClipKind.STAIR_DOWN) contextCost += 8.0f
                 }
             } else if (f.clipKind == MotionClipKind.STAIR_UP || f.clipKind == MotionClipKind.STAIR_DOWN) {
@@ -936,7 +941,7 @@ class MotionMatcher {
                 contextCost += 12.0f
             }
 
-            if (!query.wantsMove && query.speedMps < 0.20f) {
+            if ((!query.wantsMove && query.speedMps < 0.20f) || blockedAtLedge) {
                 if (f.clipKind != MotionClipKind.IDLE) contextCost += 8.0f
             } else if (!query.wantsMove && query.speedMps >= 0.20f) {
                 if (f.clipKind == MotionClipKind.STOP) contextCost -= 0.45f

@@ -211,12 +211,15 @@ data class Level1Config(
     val mmMaxTorsoPitchDeg: Float = 12.5f,
     val mmMaxTorsoRollDeg: Float = 8.0f,
     val mmMaxTorsoOffsetM: Float = 0.09f,
+    val mmMaxPelvisFootDistM: Float = 0.22f,
+    val mmAutoStepDistM: Float = 0.24f,
     val mmForwardLeanDeg: Float = 0.0f,
     val mmStrideScale: Float = 1.00f,
     val mmKneeLiftScale: Float = 1.00f,
     val mmArmSwingScale: Float = 1.00f,
     val mmPelvisYawScale: Float = 1.00f,
     val mmRootBobScale: Float = 0.85f,
+    val mmVerticalTrajEnabled: Boolean = true,
     val mmShowTrajectoryDebug: Boolean = true,
 
     // Step-based floor locomotion & continuous profiles (v1.2.17)
@@ -442,12 +445,15 @@ data class Level1RuntimeDebugState(
     val mmMaxTorsoPitchDeg: Float = LEVEL1_CONFIG.mmMaxTorsoPitchDeg,
     val mmMaxTorsoRollDeg: Float = LEVEL1_CONFIG.mmMaxTorsoRollDeg,
     val mmMaxTorsoOffsetM: Float = LEVEL1_CONFIG.mmMaxTorsoOffsetM,
+    val mmMaxPelvisFootDistM: Float = LEVEL1_CONFIG.mmMaxPelvisFootDistM,
+    val mmAutoStepDistM: Float = LEVEL1_CONFIG.mmAutoStepDistM,
     val mmForwardLeanDeg: Float = LEVEL1_CONFIG.mmForwardLeanDeg,
     val mmStrideScale: Float = LEVEL1_CONFIG.mmStrideScale,
     val mmKneeLiftScale: Float = LEVEL1_CONFIG.mmKneeLiftScale,
     val mmArmSwingScale: Float = LEVEL1_CONFIG.mmArmSwingScale,
     val mmPelvisYawScale: Float = LEVEL1_CONFIG.mmPelvisYawScale,
     val mmRootBobScale: Float = LEVEL1_CONFIG.mmRootBobScale,
+    val mmVerticalTrajEnabled: Boolean = LEVEL1_CONFIG.mmVerticalTrajEnabled,
     val mmShowTrajectoryDebug: Boolean = LEVEL1_CONFIG.mmShowTrajectoryDebug,
 
     // Step-based floor locomotion & continuous profiles (v1.2.17)

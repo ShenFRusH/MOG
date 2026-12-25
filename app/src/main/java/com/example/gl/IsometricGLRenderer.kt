@@ -680,7 +680,10 @@ class IsometricGLRenderer(
                 mmKneeLiftScale = dbg.mmKneeLiftScale,
                 mmArmSwingScale = dbg.mmArmSwingScale,
                 mmPelvisYawScale = dbg.mmPelvisYawScale,
-                mmRootBobScale = dbg.mmRootBobScale
+                mmRootBobScale = dbg.mmRootBobScale,
+                mmMaxPelvisFootDistM = dbg.mmMaxPelvisFootDistM,
+                mmAutoStepDistM = dbg.mmAutoStepDistM,
+                maxStepUpHeightM = dbg.maxStepUpHeightM
             )
             lit.resetDrawCalls()
 
@@ -3793,23 +3796,40 @@ class IsometricGLRenderer(
     private fun drawTrajectoryDebug(floor: DungeonFloor, heroX: Float, heroY: Float, heroZ: Float) {
         if (!simulation.motionMatchingEnabled || !level1DebugState.mmShowTrajectoryDebug) return
         val q = simulation.trajectoryPredictor.query
-        for (i in 0 until 6) {
+        for (i in 0 until q.pastCount.coerceAtMost(6)) {
             val px = q.worldPastX[i]
             val pz = q.worldPastZ[i]
-            val py = floor.terrainHeightAtSim(px, pz) + 0.028f
+            val py = q.worldPastY[i] + 0.028f
             drawGroundSprite(px, py, pz, 0.14f, 0.14f, 0f, textures.radialGlow, 0.42f, 0.65f, 0.92f, 0.22f + i * 0.05f)
         }
         val pivot = q.pivotScore > 0.35f
+        val stairsAhead = q.upcomingOnStairs
         for (i in 0 until 6) {
             val fx = q.worldFutureX[i]
             val fz = q.worldFutureZ[i]
-            val fy = floor.terrainHeightAtSim(fx, fz) + 0.036f
-            val r = if (pivot) 0.98f else (0.34f + i * 0.08f)
-            val g = if (pivot) (0.52f + i * 0.04f) else (0.90f - i * 0.04f)
-            val b = if (pivot) 0.22f else (0.46f + i * 0.05f)
-            val rad = 0.085f - i * 0.005f
-            drawRing(fx, fy, fz, rad, r, g, b, 0.88f - i * 0.08f)
-            drawGroundSprite(fx, fy - 0.004f, fz, rad * 2.2f, rad * 2.2f, 0f, textures.radialGlow, r, g, b, 0.38f)
+            val fy = q.worldFutureY[i] + 0.036f
+            val blocked = q.worldFutureBlocked[i]
+            val r = when {
+                blocked -> 0.96f
+                pivot -> 0.98f
+                stairsAhead -> 0.32f
+                else -> 0.34f + i * 0.08f
+            }
+            val g = when {
+                blocked -> 0.25f
+                pivot -> 0.52f + i * 0.04f
+                stairsAhead -> 0.84f
+                else -> 0.90f - i * 0.04f
+            }
+            val b = when {
+                blocked -> 0.22f
+                pivot -> 0.22f
+                stairsAhead -> 0.98f
+                else -> 0.46f + i * 0.05f
+            }
+            val rad = if (blocked) 0.095f else (0.085f - i * 0.005f)
+            drawRing(fx, fy, fz, rad, r, g, b, (0.88f - i * 0.08f).coerceAtLeast(0.35f))
+            drawGroundSprite(fx, fy - 0.004f, fz, rad * 2.2f, rad * 2.2f, 0f, textures.radialGlow, r, g, b, if (blocked) 0.52f else 0.38f)
         }
         val fl = heroAnimator.activeFootLock
         if (fl.leftLocked) {
@@ -3818,8 +3838,8 @@ class IsometricGLRenderer(
         if (fl.rightLocked) {
             drawRing(fl.rightWorldX, fl.rightWorldY + 0.032f, fl.rightWorldZ, 0.11f, 0.95f, 0.82f, 0.30f, 0.88f)
         }
-        // Keep compiler happy when heroX/Y/Z used for debug anchor if needed
-        if (heroY < -999f && heroX < -999f && heroZ < -999f) return
+        // Keep compiler happy when floor/hero anchor params remain available for debug overlay
+        if (floor.width < 0 && heroY < -999f && heroX < -999f && heroZ < -999f) return
     }
 
     private fun drawSector(

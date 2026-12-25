@@ -1110,6 +1110,119 @@ class DungeonFloor(
     fun terrainHeightAtSim(simX: Float, simZ: Float): Float =
         level1?.terrainZ(simX, simZ) ?: heightField?.heightAt(simX, simZ) ?: 0f
 
+    /**
+     * Allocation-free vertical surface query across heightfield, platforms, stairs, ramps & obstacles.
+     * Writes optional metadata into [outMeta] (length >= 6):
+     * `[0]` onStairs (1/0), `[1]` slopeDeg, `[2]` blockedByHighLedge (1/0),
+     * `[3]` stairAlongX (1/0), `[4]` stairSign (-1/0/1), `[5]` highestOverY.
+     */
+    fun sampleVerticalAt(
+        wx: Float,
+        wz: Float,
+        refY: Float,
+        radius: Float,
+        maxClimb: Float,
+        outMeta: FloatArray? = null
+    ): Float {
+        var bestY = terrainHeightAtSim(wx, wz)
+        var bestStairs = false
+        var bestStairAlongX = false
+        var bestStairSign = 0
+        var bestSlope = heightField?.slopeDegAt(wx, wz) ?: 0f
+        var blockedByHighLedge = false
+        var highestOverY = bestY
+
+        val plats = platforms
+        for (i in plats.indices) {
+            val p = plats[i]
+            if (p.containsPointXZ(wx, wz, radius * 0.28f)) {
+                if (p.topY > refY + maxClimb) {
+                    if (p.containsPointXZ(wx, wz, 0f)) {
+                        blockedByHighLedge = true
+                        if (p.topY > highestOverY) highestOverY = p.topY
+                    }
+                } else if (p.topY > bestY) {
+                    bestY = p.topY
+                    bestStairs = false
+                    bestSlope = 0f
+                }
+            }
+        }
+
+        val stairList = stairs
+        for (i in stairList.indices) {
+            val s = stairList[i]
+            if (s.containsPointXZ(wx, wz, radius * 0.18f)) {
+                val sy = s.heightAt(wx, wz)
+                val insideStrict = s.containsPointXZ(wx, wz, 0f)
+                if (sy > refY + maxClimb) {
+                    if (insideStrict) {
+                        blockedByHighLedge = true
+                        if (sy > highestOverY) highestOverY = sy
+                    }
+                } else {
+                    val beatsBest = sy > bestY || (insideStrict && !bestStairs && sy >= bestY - 0.005f)
+                    if (beatsBest) {
+                        bestY = sy
+                        bestStairs = true
+                        bestStairAlongX = s.alongX
+                        bestStairSign = s.dirSign
+                        bestSlope = s.slopeDeg()
+                    }
+                }
+            }
+        }
+
+        val rampList = ramps
+        for (i in rampList.indices) {
+            val rm = rampList[i]
+            if (rm.containsPointXZ(wx, wz, radius * 0.22f)) {
+                val ry = rm.heightAt(wx, wz)
+                if (ry > refY + maxClimb) {
+                    if (rm.containsPointXZ(wx, wz, 0f)) {
+                        blockedByHighLedge = true
+                        if (ry > highestOverY) highestOverY = ry
+                    }
+                } else if (ry > bestY) {
+                    bestY = ry
+                    bestStairs = false
+                    bestSlope = rm.slopeDeg()
+                }
+            }
+        }
+
+        val isL1 = level1 != null
+        val obs = obstacles
+        for (i in obs.indices) {
+            val o = obs[i]
+            if (!o.alive || o.subBoxes.isNotEmpty()) continue
+            if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
+            val obsTopY = (if (isL1) terrainHeightAtSim(o.x, o.z) else o.baseY) + o.effectiveHeight
+            if (o.overlapsCircle(wx, wz, radius * 0.22f)) {
+                if (obsTopY > refY + maxClimb) {
+                    if (o.overlapsCircle(wx, wz, 0f)) {
+                        blockedByHighLedge = true
+                        if (obsTopY > highestOverY) highestOverY = obsTopY
+                    }
+                } else if (obsTopY > bestY) {
+                    bestY = obsTopY
+                    bestStairs = false
+                    bestSlope = 0f
+                }
+            }
+        }
+
+        if (outMeta != null && outMeta.size >= 6) {
+            outMeta[0] = if (bestStairs) 1f else 0f
+            outMeta[1] = bestSlope
+            outMeta[2] = if (blockedByHighLedge) 1f else 0f
+            outMeta[3] = if (bestStairAlongX) 1f else 0f
+            outMeta[4] = bestStairSign.toFloat()
+            outMeta[5] = highestOverY
+        }
+        return bestY
+    }
+
     fun tileAt(tx: Int, tz: Int): Byte {
         if (tx < 0 || tz < 0 || tx >= width || tz >= height) return TILE_VOID
         return tiles[tz * width + tx]

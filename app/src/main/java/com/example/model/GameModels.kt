@@ -673,7 +673,12 @@ data class Level1DebugSnapshot(
     val heroMoveSpeedMps: Float = 0f,
     val heroMovePhaseCode: Int = 0,
     val speedGraphSamples: List<Float> = emptyList(),
-    val speedGraphPhases: List<Int> = emptyList()
+    val speedGraphPhases: List<Int> = emptyList(),
+    val motionMatchingActive: Boolean = false,
+    val mmClipLabel: String = "IDLE",
+    val mmMatchCost: Float = 0f,
+    val mmTrajCurvatureDeg: Float = 0f,
+    val mmTrajPointsXZ: List<Float> = emptyList()
 )
 
 data class StatBreakdown(

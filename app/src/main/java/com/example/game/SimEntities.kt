@@ -876,7 +876,18 @@ class HeroSim(
     var gaitPhase: Float = 0f,
     var prevGaitPhase: Float = 0f,
     var prevFootULeft: Float = 0.25f,
-    var prevFootURight: Float = 0.75f
+    var prevFootURight: Float = 0.75f,
+    // Trajectory + Motion Matching locomotion state
+    var mmClipKind: MotionClipKind = MotionClipKind.IDLE,
+    var mmClipIdx: Int = 0,
+    var mmFrameFloat: Float = 0f,
+    var mmMatchCost: Float = 0f,
+    var mmBankRollDeg: Float = 0f,
+    var mmFootPlantL: Float = 1f,
+    var mmFootPlantR: Float = 1f,
+    var mmPrevFootPlantL: Float = 1f,
+    var mmPrevFootPlantR: Float = 1f,
+    var mmTrajCurvatureDeg: Float = 0f
 ) {
     var radius: Float = 0.40f
     var prevX: Float = x
@@ -889,6 +900,7 @@ class HeroSim(
     var prevSkillAnimTimer: Float = skillAnimTimer
     var prevFlaskAnimTimer: Float = flaskAnimTimer
     var prevStepUpOffset: Float = stepUpOffset
+    var prevMmFrameFloat: Float = mmFrameFloat
 
     fun snapPrevState() {
         prevX = x
@@ -902,6 +914,7 @@ class HeroSim(
         prevSkillAnimTimer = skillAnimTimer
         prevFlaskAnimTimer = flaskAnimTimer
         prevStepUpOffset = stepUpOffset
+        prevMmFrameFloat = mmFrameFloat
     }
 }
 

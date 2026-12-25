@@ -415,4 +415,22 @@
     <string name="debug_jump_computed_prep">Подг. (расч.): %1$.2f м / %2$.2f с</string>
     <string name="debug_jump_computed_rec">Инерц. (расч.): %1$.2f м / %2$.2f с</string>
     <string name="debug_jump_computed_speed">Полёт vAir (расч.): %1$.2f м/с</string>
+
+    <!-- v1.2.18 Trajectory Prediction + Motion Matching + Foot-Lock IK -->
+    <string name="debug_locomotion_mode_label">Модель перемещения</string>
+    <string name="debug_mode_mm">Motion Matching</string>
+    <string name="debug_mode_step">По шагам (старая)</string>
+    <string name="debug_mm_section">Motion Matching и траектория</string>
+    <string name="debug_mm_readout">Клип: %1$s · cost: %2$.2f · дуга: %3$.0f°</string>
+    <string name="debug_mm_max_speed">Макс. скорость бега: %1$.2f м/с</string>
+    <string name="debug_mm_accel">Ускорение (разгон): %1$.1f м/с²</string>
+    <string name="debug_mm_decel">Торможение (стоп): %1$.1f м/с²</string>
+    <string name="debug_mm_turn_rate">Скорость разворота: %1$.0f °/с</string>
+    <string name="debug_mm_traj_weight">Вес траектории (Search): %1$.2f</string>
+    <string name="debug_mm_pose_weight">Вес позы стоп (Search): %1$.2f</string>
+    <string name="debug_mm_cont_bias">Смещение продолжения (Bias): %1$.2f</string>
+    <string name="debug_mm_half_life">Инерциализация (half-life): %1$.3f с</string>
+    <string name="debug_mm_foot_lock">Foot-Lock и 2-Bone IK (без скольжения)</string>
+    <string name="debug_mm_bank_lean">Крен корпуса на поворотах: %1$.2f×</string>
+    <string name="debug_mm_traj_debug">Визуализация траектории и Foot-Lock</string>
 </resources>

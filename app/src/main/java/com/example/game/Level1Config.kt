@@ -178,6 +178,20 @@ data class Level1Config(
     val dummyAttacksEnabled: Boolean = true,
     val showVerticalDebug: Boolean = false,
 
+    // Trajectory + Motion Matching locomotion (v1.2.18, selectable alongside Step-Based)
+    val motionMatchingEnabled: Boolean = true,
+    val mmMaxRunSpeedMps: Float = 3.05f,
+    val mmAccelMps2: Float = 13.5f,
+    val mmDecelMps2: Float = 11.5f,
+    val mmTurnRateDeg: Float = 640f,
+    val mmTrajWeight: Float = 1.00f,
+    val mmPoseWeight: Float = 0.85f,
+    val mmContinuingBias: Float = 0.22f,
+    val mmInertialHalfLifeSec: Float = 0.09f,
+    val mmFootLockEnabled: Boolean = true,
+    val mmBankLeanScale: Float = 1.00f,
+    val mmShowTrajectoryDebug: Boolean = true,
+
     // Step-based floor locomotion & continuous profiles (v1.2.17)
     val stepMoveEnabled: Boolean = true,
     val stepLengthM: Float = 0.95f,
@@ -367,6 +381,20 @@ data class Level1RuntimeDebugState(
     val stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate,
     val dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled,
     val showVerticalDebug: Boolean = LEVEL1_CONFIG.showVerticalDebug,
+
+    // Trajectory + Motion Matching locomotion (v1.2.18)
+    val motionMatchingEnabled: Boolean = LEVEL1_CONFIG.motionMatchingEnabled,
+    val mmMaxRunSpeedMps: Float = LEVEL1_CONFIG.mmMaxRunSpeedMps,
+    val mmAccelMps2: Float = LEVEL1_CONFIG.mmAccelMps2,
+    val mmDecelMps2: Float = LEVEL1_CONFIG.mmDecelMps2,
+    val mmTurnRateDeg: Float = LEVEL1_CONFIG.mmTurnRateDeg,
+    val mmTrajWeight: Float = LEVEL1_CONFIG.mmTrajWeight,
+    val mmPoseWeight: Float = LEVEL1_CONFIG.mmPoseWeight,
+    val mmContinuingBias: Float = LEVEL1_CONFIG.mmContinuingBias,
+    val mmInertialHalfLifeSec: Float = LEVEL1_CONFIG.mmInertialHalfLifeSec,
+    val mmFootLockEnabled: Boolean = LEVEL1_CONFIG.mmFootLockEnabled,
+    val mmBankLeanScale: Float = LEVEL1_CONFIG.mmBankLeanScale,
+    val mmShowTrajectoryDebug: Boolean = LEVEL1_CONFIG.mmShowTrajectoryDebug,
 
     // Step-based floor locomotion & continuous profiles (v1.2.17)
     val stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled,

@@ -95,7 +95,8 @@ fun Level1DebugPanel(
     }
 
     // Persistent collapsible section states
-    var secStep by rememberSaveable { mutableStateOf(true) }
+    var secMm by rememberSaveable { mutableStateOf(true) }
+    var secStep by rememberSaveable { mutableStateOf(false) }
     var secGait by rememberSaveable { mutableStateOf(false) }
     var secDash by rememberSaveable { mutableStateOf(true) }
     var secJump by rememberSaveable { mutableStateOf(true) }
@@ -192,7 +193,183 @@ fun Level1DebugPanel(
                         currentPhaseCode = snapshot.heroMovePhaseCode
                     )
 
-                    // Section 1: Step-Based Floor Locomotion
+                    // Locomotion Model Switcher (New Motion Matching vs Preserved Step-Based)
+                    Surface(
+                        color = CharcoalIron.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.75f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("debug_locomotion_mode_switcher")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.debug_locomotion_mode_label).uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = BrassBright,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val mmActive = debugState.motionMatchingEnabled
+                                Surface(
+                                    onClick = {
+                                        secMm = true
+                                        onUpdateDebugState(debugState.copy(motionMatchingEnabled = true))
+                                    },
+                                    color = if (mmActive) AntiqueBrass.copy(alpha = 0.42f) else ObsidianVoid.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(4.dp),
+                                    border = BorderStroke(1.dp, if (mmActive) BrassBright else BrassDim.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 28.dp)
+                                        .testTag("debug_mode_mm_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.debug_mode_mm),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5f.sp),
+                                            color = if (mmActive) BrassBright else AshLinen,
+                                            fontWeight = if (mmActive) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        secStep = true
+                                        onUpdateDebugState(debugState.copy(motionMatchingEnabled = false))
+                                    },
+                                    color = if (!mmActive) AntiqueBrass.copy(alpha = 0.42f) else ObsidianVoid.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(4.dp),
+                                    border = BorderStroke(1.dp, if (!mmActive) BrassBright else BrassDim.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 28.dp)
+                                        .testTag("debug_mode_step_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.debug_mode_step),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5f.sp),
+                                            color = if (!mmActive) BrassBright else AshLinen,
+                                            fontWeight = if (!mmActive) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (snapshot.motionMatchingActive) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.debug_mm_readout,
+                                        snapshot.mmClipLabel,
+                                        snapshot.mmMatchCost,
+                                        snapshot.mmTrajCurvatureDeg
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5f.sp),
+                                    color = PositiveGreen,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("debug_mm_readout_text")
+                                )
+                            }
+                        }
+                    }
+
+                    // Section 0: Trajectory + Motion Matching + Foot-Lock IK
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_mm_section),
+                        expanded = secMm,
+                        tag = "debug_mm_section",
+                        onToggle = { secMm = !secMm }
+                    ) {
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_mm_traj_debug),
+                            checked = debugState.mmShowTrajectoryDebug,
+                            tag = "debug_toggle_mm_traj_debug",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(mmShowTrajectoryDebug = it)) }
+                        )
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_mm_foot_lock),
+                            checked = debugState.mmFootLockEnabled,
+                            tag = "debug_toggle_mm_foot_lock",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(mmFootLockEnabled = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_max_speed, debugState.mmMaxRunSpeedMps),
+                            value = debugState.mmMaxRunSpeedMps,
+                            valueRange = 1.60f..4.50f,
+                            tag = "debug_slider_mm_max_speed",
+                            onChange = { onUpdateDebugState(debugState.copy(mmMaxRunSpeedMps = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_accel, debugState.mmAccelMps2),
+                            value = debugState.mmAccelMps2,
+                            valueRange = 4.0f..26.0f,
+                            tag = "debug_slider_mm_accel",
+                            onChange = { onUpdateDebugState(debugState.copy(mmAccelMps2 = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_decel, debugState.mmDecelMps2),
+                            value = debugState.mmDecelMps2,
+                            valueRange = 5.0f..30.0f,
+                            tag = "debug_slider_mm_decel",
+                            onChange = { onUpdateDebugState(debugState.copy(mmDecelMps2 = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_turn_rate, debugState.mmTurnRateDeg),
+                            value = debugState.mmTurnRateDeg,
+                            valueRange = 180f..900f,
+                            tag = "debug_slider_mm_turn_rate",
+                            onChange = { onUpdateDebugState(debugState.copy(mmTurnRateDeg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_traj_weight, debugState.mmTrajWeight),
+                            value = debugState.mmTrajWeight,
+                            valueRange = 0.20f..2.50f,
+                            tag = "debug_slider_mm_traj_weight",
+                            onChange = { onUpdateDebugState(debugState.copy(mmTrajWeight = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_pose_weight, debugState.mmPoseWeight),
+                            value = debugState.mmPoseWeight,
+                            valueRange = 0.10f..2.50f,
+                            tag = "debug_slider_mm_pose_weight",
+                            onChange = { onUpdateDebugState(debugState.copy(mmPoseWeight = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_cont_bias, debugState.mmContinuingBias),
+                            value = debugState.mmContinuingBias,
+                            valueRange = 0.00f..0.80f,
+                            tag = "debug_slider_mm_cont_bias",
+                            onChange = { onUpdateDebugState(debugState.copy(mmContinuingBias = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_half_life, debugState.mmInertialHalfLifeSec),
+                            value = debugState.mmInertialHalfLifeSec,
+                            valueRange = 0.03f..0.24f,
+                            tag = "debug_slider_mm_half_life",
+                            onChange = { onUpdateDebugState(debugState.copy(mmInertialHalfLifeSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_mm_bank_lean, debugState.mmBankLeanScale),
+                            value = debugState.mmBankLeanScale,
+                            valueRange = 0.00f..2.00f,
+                            tag = "debug_slider_mm_bank_lean",
+                            onChange = { onUpdateDebugState(debugState.copy(mmBankLeanScale = it)) }
+                        )
+                    }
+
+                    // Section 1: Step-Based Floor Locomotion (Preserved)
                     CompactDebugSection(
                         title = stringResource(R.string.debug_step_section),
                         expanded = secStep,
@@ -536,6 +713,18 @@ fun Level1DebugPanel(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val snippet = buildString {
+                                    appendLine("motionMatchingEnabled = ${debugState.motionMatchingEnabled},")
+                                    appendLine("mmMaxRunSpeedMps = ${"%.2f".format(debugState.mmMaxRunSpeedMps)}f,")
+                                    appendLine("mmAccelMps2 = ${"%.1f".format(debugState.mmAccelMps2)}f,")
+                                    appendLine("mmDecelMps2 = ${"%.1f".format(debugState.mmDecelMps2)}f,")
+                                    appendLine("mmTurnRateDeg = ${"%.0f".format(debugState.mmTurnRateDeg)}f,")
+                                    appendLine("mmTrajWeight = ${"%.2f".format(debugState.mmTrajWeight)}f,")
+                                    appendLine("mmPoseWeight = ${"%.2f".format(debugState.mmPoseWeight)}f,")
+                                    appendLine("mmContinuingBias = ${"%.2f".format(debugState.mmContinuingBias)}f,")
+                                    appendLine("mmInertialHalfLifeSec = ${"%.3f".format(debugState.mmInertialHalfLifeSec)}f,")
+                                    appendLine("mmFootLockEnabled = ${debugState.mmFootLockEnabled},")
+                                    appendLine("mmBankLeanScale = ${"%.2f".format(debugState.mmBankLeanScale)}f,")
+                                    appendLine("mmShowTrajectoryDebug = ${debugState.mmShowTrajectoryDebug},")
                                     appendLine("stepMoveEnabled = ${debugState.stepMoveEnabled},")
                                     appendLine("stepLengthM = ${"%.2f".format(debugState.stepLengthM)}f,")
                                     appendLine("stepDurationSec = ${"%.2f".format(debugState.stepDurationSec)}f,")

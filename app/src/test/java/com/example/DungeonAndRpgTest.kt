@@ -2954,7 +2954,7 @@ class DungeonAndRpgTest {
         val input = InputState(clockMs = { nowMs })
         val sim = DungeonSimulation(input)
         sim.startSandbox()
-        sim.updateVerticalDebugSettings(Level1RuntimeDebugState())
+        sim.updateVerticalDebugSettings(Level1RuntimeDebugState(motionMatchingEnabled = false))
 
         // 1. Step-based locomotion: partial stick still triggers a full step and settles on release
         sim.hero.x = 12.0f
@@ -3114,7 +3114,7 @@ class DungeonAndRpgTest {
             override fun onRunEnded(summary: com.example.model.RunSummaryData) = Unit
         }
         sim.startSandbox()
-        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState())
+        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState(motionMatchingEnabled = false))
 
         // 1. Stick hysteresis: 0.22 stays IDLE (< 0.34 start threshold)
         sim.hero.x = 12.0f
@@ -3195,6 +3195,203 @@ class DungeonAndRpgTest {
             }
         )
         assertTrue("Speed graph buffer must record 2s samples", sim.buildHudSnapshot { _, _, _ -> null }.level1Debug?.speedGraphSamples?.isNotEmpty() == true)
+    }
+
+    @Test
+    fun motionMatchingTrajectoryPoseSearchAndFootLockIkWorkCorrectly() {
+        // 1. TrajectoryPredictor: smooth acceleration, curved +0.60s rollout, 180-deg pivot detection, and wall reconciliation
+        val predictor = com.example.game.TrajectoryPredictor()
+        predictor.reset(12.0f, 16.0f, 0f)
+        repeat(24) {
+            predictor.step(
+                heroX = 12.0f,
+                heroZ = 16.0f,
+                heroYaw = predictor.outYaw,
+                desiredDirX = 0f,
+                desiredDirZ = 1f,
+                hasMoveInput = true,
+                targetSpeedMps = 3.05f,
+                accelMps2 = 14.5f,
+                decelMps2 = 16.0f,
+                turnRateDegSec = 540f,
+                bankLeanScale = 1.0f,
+                isCombatShuffle = false,
+                autoAimActive = false,
+                onStairs = false,
+                stairClimbDir = 0f,
+                dtRaw = 0.016f
+            )
+        }
+        assertTrue("Trajectory speed must ramp near target run speed (${predictor.outSpeedMps})", predictor.outSpeedMps > 2.5f)
+        assertTrue("Predicted +0.60s future trajectory must extend forward (${predictor.query.trajPos60Z})", predictor.query.trajPos60Z > 1.2f)
+
+        // Sudden 180-deg reversal input triggers high pivotScore
+        predictor.step(
+            heroX = 12.0f,
+            heroZ = 16.0f,
+            heroYaw = predictor.outYaw,
+            desiredDirX = 0f,
+            desiredDirZ = -1f,
+            hasMoveInput = true,
+            targetSpeedMps = 3.05f,
+            accelMps2 = 14.5f,
+            decelMps2 = 16.0f,
+            turnRateDegSec = 540f,
+            bankLeanScale = 1.0f,
+            isCombatShuffle = false,
+            autoAimActive = false,
+            onStairs = false,
+            stairClimbDir = 0f,
+            dtRaw = 0.016f
+        )
+        assertTrue("180-deg input flip must yield strong pivotScore (${predictor.query.pivotScore})", predictor.query.pivotScore > 0.35f)
+
+        // Wall collision reconciliation zeroes forward velocity into obstacle
+        predictor.onPostMoveCollision(actualDx = 0f, actualDz = 0f, dtRaw = 0.016f, touchingWall = true)
+        assertEquals(0f, hypot(predictor.velX, predictor.velZ), 0.01f)
+
+        // 2. MotionMatcher transitions: IDLE -> START/RUN -> PIVOT -> SHUFFLE -> STAIR_UP/DOWN -> STOP/IDLE
+        val matcher = com.example.game.MotionMatcher()
+        matcher.reset()
+        val q = com.example.game.TrajectoryQuery()
+        q.wantsMove = false; q.speedMps = 0f; q.trajDir20Z = 1f; q.trajDir40Z = 1f; q.trajDir60Z = 1f
+        val idleRes = matcher.update(q, -0.10f, 0.08f, 0.05f, 0f, 0f, 0.10f, 0.08f, -0.05f, 0f, 0f, 1.0f, 0.85f, 0.22f, 0.033f)
+        assertEquals(com.example.game.MotionClipKind.IDLE, idleRes.clipKind)
+
+        // Accelerate forward -> enters START or RUN
+        q.wantsMove = true; q.speedMps = 2.95f; q.localVelZ = 2.95f
+        q.trajPos20Z = 0.58f; q.trajPos40Z = 1.18f; q.trajPos60Z = 1.80f
+        var sawStartOrRun = false
+        repeat(15) {
+            val r = matcher.update(q, -0.10f, 0.08f, 0.18f, 0f, 0f, 0.10f, 0.08f, -0.15f, 0f, 0f, 1.0f, 0.85f, 0.22f, 0.033f)
+            if (r.clipKind == com.example.game.MotionClipKind.START || r.clipKind == com.example.game.MotionClipKind.RUN) {
+                sawStartOrRun = true
+            }
+        }
+        assertTrue("Accelerating forward must pick START/RUN clip", sawStartOrRun)
+
+        // Combat shuffle override
+        q.isCombatShuffle = true; q.speedMps = 1.35f; q.localVelZ = 1.35f
+        q.trajPos20Z = 0.27f; q.trajPos40Z = 0.54f; q.trajPos60Z = 0.81f
+        val shuffleRes = matcher.update(q, -0.10f, 0.08f, 0.05f, 0f, 0f, 0.10f, 0.08f, -0.05f, 0f, 0f, 1.0f, 0.85f, 0.22f, 0.033f)
+        assertEquals(com.example.game.MotionClipKind.SHUFFLE, shuffleRes.clipKind)
+
+        // Stair ascent and descent overrides
+        q.isCombatShuffle = false; q.onStairs = true; q.stairClimbDir = 1f; q.speedMps = 2.0f; q.localVelZ = 2.0f
+        q.trajPos20Z = 0.40f; q.trajPos40Z = 0.80f; q.trajPos60Z = 1.20f
+        val stairUpRes = matcher.update(q, -0.10f, 0.16f, 0.12f, 0f, 0f, 0.10f, 0.08f, -0.10f, 0f, 0f, 1.0f, 0.85f, 0.22f, 0.033f)
+        assertEquals(com.example.game.MotionClipKind.STAIR_UP, stairUpRes.clipKind)
+
+        q.stairClimbDir = -1f
+        val stairDownRes = matcher.update(q, -0.10f, 0.06f, 0.12f, 0f, 0f, 0.10f, 0.14f, -0.10f, 0f, 0f, 1.0f, 0.85f, 0.22f, 0.033f)
+        assertEquals(com.example.game.MotionClipKind.STAIR_DOWN, stairDownRes.clipKind)
+
+        // 3. Analytical 2-Bone Leg IK matches Forward Kinematics accurately
+        val fkTarget = FloatArray(3)
+        val ikAngles = FloatArray(3)
+        val fkCheck = FloatArray(3)
+        val samples = listOf(
+            floatArrayOf(-24f, 1.5f, 42f),
+            floatArrayOf(18f, -1.0f, 26f),
+            floatArrayOf(-38f, 0.5f, 64f)
+        )
+        for (ang in samples) {
+            com.example.game.MotionDatabase.computeLocalAnklePos(
+                isLeft = true,
+                rootX = 0.01f, rootY = -0.04f, rootZ = 0f,
+                pelvisYawDeg = 8f, pelvisPitchDeg = 4f, pelvisRollDeg = 2.5f,
+                thighPitchDeg = ang[0], thighRollDeg = ang[1], kneePitchDeg = ang[2],
+                outXYZ = fkTarget
+            )
+            com.example.gl.TwoBoneLegIkSolver.solve(
+                isLeft = true,
+                rootX = 0.01f, rootY = -0.04f, rootZ = 0f,
+                pelvisYawDeg = 8f, pelvisPitchDeg = 4f, pelvisRollDeg = 2.5f,
+                targetLocalX = fkTarget[0], targetLocalY = fkTarget[1], targetLocalZ = fkTarget[2],
+                outAnglesDeg = ikAngles
+            )
+            com.example.game.MotionDatabase.computeLocalAnklePos(
+                isLeft = true,
+                rootX = 0.01f, rootY = -0.04f, rootZ = 0f,
+                pelvisYawDeg = 8f, pelvisPitchDeg = 4f, pelvisRollDeg = 2.5f,
+                thighPitchDeg = ikAngles[0], thighRollDeg = ikAngles[1], kneePitchDeg = ikAngles[2],
+                outXYZ = fkCheck
+            )
+            val errM = kotlin.math.sqrt(
+                (fkCheck[0] - fkTarget[0]) * (fkCheck[0] - fkTarget[0]) +
+                    (fkCheck[1] - fkTarget[1]) * (fkCheck[1] - fkTarget[1]) +
+                    (fkCheck[2] - fkTarget[2]) * (fkCheck[2] - fkTarget[2])
+            )
+            assertTrue("2-Bone Leg IK roundtrip error must be < 0.02m (got $errM)", errM < 0.02f)
+        }
+    }
+
+    @Test
+    fun motionMatchingSimulationToggleZeroSpeedJumpsAndAudio() {
+        var nowMs = 1_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        val warnings = mutableListOf<String>()
+        val audioEvents = mutableListOf<Pair<AudioEvent, Float>>()
+        sim.listener = object : DungeonSimulation.Listener {
+            override fun onAudio(event: AudioEvent) = Unit
+            override fun onAudioScaled(event: AudioEvent, volumeScale: Float) {
+                audioEvents.add(event to volumeScale)
+            }
+            override fun onLogWarning(tag: String, message: String) {
+                warnings.add("$tag: $message")
+            }
+            override fun onHaptic(heavy: Boolean) = Unit
+            override fun onLevelUp(offer: com.example.model.LevelUpOffer) = Unit
+            override fun onOpenAnvil(state: com.example.model.AnvilState) = Unit
+            override fun onFloorChanged(snapshot: com.example.model.ActiveRunData) = Unit
+            override fun onRunEnded(summary: com.example.model.RunSummaryData) = Unit
+        }
+        sim.startSandbox()
+        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState(motionMatchingEnabled = true))
+
+        // Move straight, curve smoothly, pivot 180 deg, then stop
+        sim.hero.x = 12.0f
+        sim.hero.z = 18.0f
+        sim.hero.yaw = 0f
+        input.setMove(0f, -1f)
+        repeat(40) { nowMs += 16L; sim.step(0.016f) }
+        val midDbg = sim.buildHudSnapshot { _, _, _ -> null }.level1Debug
+        assertNotNull(midDbg)
+        assertTrue("HUD debug snapshot should report Motion Matching active", midDbg?.motionMatchingActive == true)
+        assertTrue("Trajectory debug should export 12 XZ points", (midDbg?.mmTrajPointsXZ?.size ?: 0) == 24)
+
+        // Smooth curved turn -> 180-deg pivot -> release
+        input.setMove(1f, -1f)
+        repeat(20) { nowMs += 16L; sim.step(0.016f) }
+        input.setMove(0f, 1f)
+        repeat(25) { nowMs += 16L; sim.step(0.016f) }
+        input.setMove(0f, 0f)
+        repeat(35) { nowMs += 16L; sim.step(0.016f) }
+
+        assertTrue("Expected zero >3.0 m/s speed-jump warnings in Motion Matching, got: $warnings", warnings.isEmpty())
+        assertTrue(
+            "Expected Motion Matching foot plants to emit step audio",
+            audioEvents.any {
+                it.first == AudioEvent.STEP_MEDIUM || it.first == AudioEvent.STEP_HEAVY ||
+                    it.first == AudioEvent.STEP_LIGHT || it.first == AudioEvent.STEP_BARE
+            }
+        )
+
+        // Dash & Jump still execute properly inside Motion Matching mode
+        sim.hero.dashCooldown = 0f
+        input.triggerDash()
+        repeat(45) { nowMs += 16L; sim.step(0.016f) }
+        input.triggerJump()
+        repeat(95) { nowMs += 16L; sim.step(0.016f) }
+        assertTrue("Hero must finish jump grounded", sim.hero.grounded)
+
+        // Runtime toggle back to preserved Step-Based mode works immediately without restart
+        sim.updateVerticalDebugSettings(com.example.game.Level1RuntimeDebugState(motionMatchingEnabled = false))
+        input.setMove(0f, -1f)
+        nowMs += 16L
+        sim.step(0.016f)
+        assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
     }
 }
 

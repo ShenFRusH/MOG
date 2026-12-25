@@ -21,6 +21,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.game.BrazierLight
 import com.example.game.CutawayController
+import com.example.game.DungeonFloor
 import com.example.game.DungeonSimulation
 import com.example.game.EffectiveQualityProfile
 import com.example.game.EnemyAiState
@@ -665,7 +666,10 @@ class IsometricGLRenderer(
                 gaitRootSwayM = dbg.gaitRootSwayM,
                 gaitPelvisYawDeg = dbg.gaitPelvisYawDeg,
                 gaitArmSwingDeg = dbg.gaitArmSwingDeg,
-                poseBlendSec = dbg.poseBlendSec
+                poseBlendSec = dbg.poseBlendSec,
+                mmInertialHalfLifeSec = dbg.mmInertialHalfLifeSec,
+                mmFootLockEnabled = dbg.mmFootLockEnabled,
+                mmBankLeanScale = dbg.mmBankLeanScale
             )
             lit.resetDrawCalls()
 
@@ -1825,6 +1829,7 @@ class IsometricGLRenderer(
             if (hero.cryActiveTimer > 0f) {
                 drawRing(renderHeroX, hero.supportGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
             }
+            drawTrajectoryDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
 
             // Soft camera-facing billboards for dust, smoke, and bandage mist
             val camBillboardYaw = (PI / 4.0).toFloat()
@@ -2668,6 +2673,7 @@ class IsometricGLRenderer(
         if (!hero.grounded && dbg.showVerticalDebug) {
             drawRing(heroX, hero.supportGroundY + 0.024f, heroZ, hero.radius * 0.85f, 0.35f, 0.82f, 0.96f, 0.72f)
         }
+        drawTrajectoryDebug(floor, heroX, heroY, heroZ)
 
         drawSoftParticles((PI / 4.0).toFloat(), isLevel1 = false)
         weaponTrailRenderer.draw(unlit, vpMatrix, textures)
@@ -3771,6 +3777,38 @@ class IsometricGLRenderer(
         GLES20.glUniform4f(unlit.uColor, r, g, b, a)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
         drawUnlitMesh(fullRing)
+    }
+
+    private fun drawTrajectoryDebug(floor: DungeonFloor, heroX: Float, heroY: Float, heroZ: Float) {
+        if (!simulation.motionMatchingEnabled || !level1DebugState.mmShowTrajectoryDebug) return
+        val q = simulation.trajectoryPredictor.query
+        for (i in 0 until 6) {
+            val px = q.worldPastX[i]
+            val pz = q.worldPastZ[i]
+            val py = floor.terrainHeightAtSim(px, pz) + 0.028f
+            drawGroundSprite(px, py, pz, 0.14f, 0.14f, 0f, textures.radialGlow, 0.42f, 0.65f, 0.92f, 0.22f + i * 0.05f)
+        }
+        val pivot = q.pivotScore > 0.35f
+        for (i in 0 until 6) {
+            val fx = q.worldFutureX[i]
+            val fz = q.worldFutureZ[i]
+            val fy = floor.terrainHeightAtSim(fx, fz) + 0.036f
+            val r = if (pivot) 0.98f else (0.34f + i * 0.08f)
+            val g = if (pivot) (0.52f + i * 0.04f) else (0.90f - i * 0.04f)
+            val b = if (pivot) 0.22f else (0.46f + i * 0.05f)
+            val rad = 0.085f - i * 0.005f
+            drawRing(fx, fy, fz, rad, r, g, b, 0.88f - i * 0.08f)
+            drawGroundSprite(fx, fy - 0.004f, fz, rad * 2.2f, rad * 2.2f, 0f, textures.radialGlow, r, g, b, 0.38f)
+        }
+        val fl = heroAnimator.activeFootLock
+        if (fl.leftLocked) {
+            drawRing(fl.leftWorldX, fl.leftWorldY + 0.032f, fl.leftWorldZ, 0.11f, 0.32f, 0.95f, 0.58f, 0.88f)
+        }
+        if (fl.rightLocked) {
+            drawRing(fl.rightWorldX, fl.rightWorldY + 0.032f, fl.rightWorldZ, 0.11f, 0.95f, 0.82f, 0.30f, 0.88f)
+        }
+        // Keep compiler happy when heroX/Y/Z used for debug anchor if needed
+        if (heroY < -999f && heroX < -999f && heroZ < -999f) return
     }
 
     private fun drawSector(

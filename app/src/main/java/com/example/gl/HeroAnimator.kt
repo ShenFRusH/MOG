@@ -6,6 +6,7 @@ import com.example.game.DungeonSimulation
 import com.example.game.JumpPhase
 import com.example.game.LEVEL1_CONFIG
 import com.example.game.LocomotionProfile
+import com.example.game.MotionClipKind
 import com.example.game.StepMovePhase
 import com.example.model.ArmorClass
 import com.example.model.ArmorSetId
@@ -310,6 +311,11 @@ class HeroAnimator {
     private var swordPrevValid = false
     private var swordRecoveryCaptured = false
     private val armSolver = ArmCollisionSolver()
+    private val motionMatchingAnimator = MotionMatchingAnimator()
+    private var motionMatchingWasActive = false
+
+    val activeFootLock: FootLockController
+        get() = motionMatchingAnimator.footLock
 
     fun update(
         sim: DungeonSimulation,
@@ -335,7 +341,10 @@ class HeroAnimator {
         gaitRootSwayM: Float = LEVEL1_CONFIG.gaitRootSwayM,
         gaitPelvisYawDeg: Float = LEVEL1_CONFIG.gaitPelvisYawDeg,
         gaitArmSwingDeg: Float = LEVEL1_CONFIG.gaitArmSwingDeg,
-        poseBlendSec: Float = LEVEL1_CONFIG.poseBlendSec
+        poseBlendSec: Float = LEVEL1_CONFIG.poseBlendSec,
+        mmInertialHalfLifeSec: Float = LEVEL1_CONFIG.mmInertialHalfLifeSec,
+        mmFootLockEnabled: Boolean = LEVEL1_CONFIG.mmFootLockEnabled,
+        mmBankLeanScale: Float = LEVEL1_CONFIG.mmBankLeanScale
     ): HeroPose {
         val dt = dtRaw.coerceIn(0f, 0.05f)
         val h = sim.hero
@@ -358,10 +367,19 @@ class HeroAnimator {
         lastHitFlash = h.hitFlash
         recoil = (recoil - dt * 4.5f).coerceAtLeast(0f)
 
+        val mmModeActive = sim.motionMatchingEnabled
+        if (mmModeActive != motionMatchingWasActive) {
+            motionMatchingAnimator.reset()
+            motionMatchingWasActive = mmModeActive
+        }
         val speedNorm = (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
-        val isStepDiscrete = sim.stepMoveEnabled
-        val targetWalk = if (h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE && !isStepDiscrete && renderSpeed > 0.16f) speedNorm.coerceAtMost(1f) else 0f
-        walkBlend += (targetWalk - walkBlend) * dampAlpha(12f, dt)
+        val isStepDiscrete = !mmModeActive && sim.stepMoveEnabled
+        if (mmModeActive) {
+            walkBlend = 0f
+        } else {
+            val targetWalk = if (h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE && !isStepDiscrete && renderSpeed > 0.16f) speedNorm.coerceAtMost(1f) else 0f
+            walkBlend += (targetWalk - walkBlend) * dampAlpha(12f, dt)
+        }
 
         // 1. Idle Breathing (grounded stance — weapon LEFT, shield RIGHT)
         pose.resetToIdle()
@@ -568,6 +586,20 @@ class HeroAnimator {
             val armSwing = gaitArmSwingDeg * cos(twoPi * uL) * gaitEnv
             pose.leftArmPitch += armSwing
             pose.rightArmPitch -= armSwing * (if (hasShield) 0.72f else 1.0f)
+        } else if (mmModeActive && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE) {
+            // 2c. Motion Matching + Inertialization + 2-Bone Foot-Lock IK
+            motionMatchingAnimator.update(
+                pose = pose,
+                sim = sim,
+                renderX = renderX,
+                renderY = renderY,
+                renderZ = renderZ,
+                renderYaw = renderYaw,
+                inertialHalfLifeSec = mmInertialHalfLifeSec,
+                footLockEnabled = mmFootLockEnabled,
+                bankLeanScale = mmBankLeanScale,
+                dtRaw = dt
+            )
         }
 
         // 3. Weapon-Specific 3-Hit Melee Combos
@@ -822,7 +854,7 @@ class HeroAnimator {
 
         // 8b. Vertical Movement: Stairs & Seamlessly Stitched Phased Jump (PREP -> AIR -> RECOVERY -> STANCE)
         val upperBodyBusy = isAttacking || isSkillAnim || h.flaskAnimTimer > 0f || (h.isBlocking && hasShield)
-        val stairActive = h.grounded && h.onStairs && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE &&
+        val stairActive = !mmModeActive && h.grounded && h.onStairs && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE &&
             (walkBlend > 0.05f || (sim.stepMoveEnabled && h.stepMovePhase != StepMovePhase.IDLE))
         if (stairActive) {
             val w = if (sim.stepMoveEnabled) 1f else walkBlend
@@ -986,6 +1018,7 @@ class HeroAnimator {
             isAttacking -> AnimState.ATTACK
             h.flaskAnimTimer > 0f -> AnimState.FLASK
             h.isBlocking && hasShield -> AnimState.BLOCK
+            mmModeActive -> AnimState.GAIT
             (isStepDiscrete && h.stepMovePhase != StepMovePhase.IDLE) || walkBlend > 0.05f -> AnimState.GAIT
             else -> AnimState.IDLE
         }
@@ -1007,12 +1040,16 @@ class HeroAnimator {
         lastBasePose.copyFrom(pose)
 
         // 9. Secondary Cloak Physics (substepped spring + frame-rate-independent exponential damping)
-        val gaitBlendForCloak = if (isStepDiscrete) {
-            if (h.stepMovePhase != StepMovePhase.IDLE) (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1f) else 0f
-        } else {
-            walkBlend
+        val gaitBlendForCloak = when {
+            mmModeActive -> (renderSpeed / sim.mmMaxRunSpeedMps.coerceAtLeast(0.5f)).coerceIn(0f, 1f)
+            isStepDiscrete -> if (h.stepMovePhase != StepMovePhase.IDLE) (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1f) else 0f
+            else -> walkBlend
         }
-        val cloakCycleAngle = if (isStepDiscrete) renderGaitPhase else renderWalkCycle
+        val cloakCycleAngle = when {
+            mmModeActive -> h.mmFrameFloat * (PI.toFloat() / 9f)
+            isStepDiscrete -> renderGaitPhase
+            else -> renderWalkCycle
+        }
         val forwardDashFactor = if (h.dashTimer > 0f) {
             val forwardDot = sin(renderYaw) * h.dashDirX + cos(renderYaw) * h.dashDirZ
             if (forwardDot >= -0.2f) 58f else -24f

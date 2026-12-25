@@ -122,7 +122,21 @@ class DungeonSimulation(
     @Volatile var stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate
     @Volatile var dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled
 
-    // Step-based locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
+    // Trajectory + Motion Matching locomotion settings (v1.2.18)
+    @Volatile var motionMatchingEnabled: Boolean = LEVEL1_CONFIG.motionMatchingEnabled
+    @Volatile var mmMaxRunSpeedMps: Float = LEVEL1_CONFIG.mmMaxRunSpeedMps
+    @Volatile var mmAccelMps2: Float = LEVEL1_CONFIG.mmAccelMps2
+    @Volatile var mmDecelMps2: Float = LEVEL1_CONFIG.mmDecelMps2
+    @Volatile var mmTurnRateDeg: Float = LEVEL1_CONFIG.mmTurnRateDeg
+    @Volatile var mmTrajWeight: Float = LEVEL1_CONFIG.mmTrajWeight
+    @Volatile var mmPoseWeight: Float = LEVEL1_CONFIG.mmPoseWeight
+    @Volatile var mmContinuingBias: Float = LEVEL1_CONFIG.mmContinuingBias
+    @Volatile var mmInertialHalfLifeSec: Float = LEVEL1_CONFIG.mmInertialHalfLifeSec
+    @Volatile var mmFootLockEnabled: Boolean = LEVEL1_CONFIG.mmFootLockEnabled
+    @Volatile var mmBankLeanScale: Float = LEVEL1_CONFIG.mmBankLeanScale
+    @Volatile var mmShowTrajectoryDebug: Boolean = LEVEL1_CONFIG.mmShowTrajectoryDebug
+
+    // Step-based floor locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
     @Volatile var stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled
     @Volatile var stepLengthM: Float = LEVEL1_CONFIG.stepLengthM
     @Volatile var stepDurationSec: Float = LEVEL1_CONFIG.stepDurationSec
@@ -145,6 +159,10 @@ class DungeonSimulation(
     @Volatile var jumpRecoveryDistM: Float = LEVEL1_CONFIG.jumpRecoveryDistM
     @Volatile var jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec
 
+    val trajectoryPredictor = TrajectoryPredictor()
+    val motionMatcher = MotionMatcher()
+    private val mmTrajSnapshotPoints = ArrayList<Float>(16)
+
     private var tmpSupportOnStairs: Boolean = false
     private var tmpSupportStairAlongX: Boolean = false
     private var tmpSupportStairSign: Int = 0
@@ -159,6 +177,36 @@ class DungeonSimulation(
         stairSnapDistM = state.stairSnapDistM.coerceIn(0.05f, 0.9f)
         stepSmoothRate = state.stepSmoothRate.coerceIn(4f, 40f)
         dummyAttacksEnabled = state.dummyAttacksEnabled
+
+        if (motionMatchingEnabled != state.motionMatchingEnabled) {
+            motionMatchingEnabled = state.motionMatchingEnabled
+            synchronized(lock) {
+                trajectoryPredictor.reset(hero.x, hero.z, hero.yaw)
+                motionMatcher.reset()
+                hero.stepMovePhase = StepMovePhase.IDLE
+                hero.stepPhaseTimer = 0f
+                hero.stepPhaseCommandedM = 0f
+                hero.mmClipKind = MotionClipKind.IDLE
+                hero.mmClipIdx = 0
+                hero.mmFrameFloat = 0f
+                hero.mmMatchCost = 0f
+                hero.mmBankRollDeg = 0f
+                hero.vx = 0f
+                hero.vz = 0f
+                hasPrevTickSpeed = false
+            }
+        }
+        mmMaxRunSpeedMps = state.mmMaxRunSpeedMps.coerceIn(1.5f, 5.0f)
+        mmAccelMps2 = state.mmAccelMps2.coerceIn(4f, 35f)
+        mmDecelMps2 = state.mmDecelMps2.coerceIn(4f, 35f)
+        mmTurnRateDeg = state.mmTurnRateDeg.coerceIn(180f, 1440f)
+        mmTrajWeight = state.mmTrajWeight.coerceIn(0.1f, 3.0f)
+        mmPoseWeight = state.mmPoseWeight.coerceIn(0.05f, 3.0f)
+        mmContinuingBias = state.mmContinuingBias.coerceIn(0f, 1.0f)
+        mmInertialHalfLifeSec = state.mmInertialHalfLifeSec.coerceIn(0.02f, 0.35f)
+        mmFootLockEnabled = state.mmFootLockEnabled
+        mmBankLeanScale = state.mmBankLeanScale.coerceIn(0f, 2.0f)
+        mmShowTrajectoryDebug = state.mmShowTrajectoryDebug
 
         stepMoveEnabled = state.stepMoveEnabled
         stepLengthM = state.stepLengthM.coerceIn(0.25f, 1.8f)
@@ -487,6 +535,18 @@ class DungeonSimulation(
         hero.prevGaitPhase = 0f
         hero.prevFootULeft = 0.25f
         hero.prevFootURight = 0.75f
+        hero.mmClipKind = MotionClipKind.IDLE
+        hero.mmClipIdx = 0
+        hero.mmFrameFloat = 0f
+        hero.mmMatchCost = 0f
+        hero.mmBankRollDeg = 0f
+        hero.mmFootPlantL = 1f
+        hero.mmFootPlantR = 1f
+        hero.mmPrevFootPlantL = 1f
+        hero.mmPrevFootPlantR = 1f
+        hero.mmTrajCurvatureDeg = 0f
+        trajectoryPredictor.reset(hero.x, hero.z, hero.yaw)
+        motionMatcher.reset()
         speedHistoryBuffer.clear()
         prevTickSpeedMps = 0f
         hasPrevTickSpeed = false
@@ -662,6 +722,18 @@ class DungeonSimulation(
         hero.prevGaitPhase = 0f
         hero.prevFootULeft = 0.25f
         hero.prevFootURight = 0.75f
+        hero.mmClipKind = MotionClipKind.IDLE
+        hero.mmClipIdx = 0
+        hero.mmFrameFloat = 0f
+        hero.mmMatchCost = 0f
+        hero.mmBankRollDeg = 0f
+        hero.mmFootPlantL = 1f
+        hero.mmFootPlantR = 1f
+        hero.mmPrevFootPlantL = 1f
+        hero.mmPrevFootPlantR = 1f
+        hero.mmTrajCurvatureDeg = 0f
+        trajectoryPredictor.reset(hero.x, hero.z, hero.yaw)
+        motionMatcher.reset()
         speedHistoryBuffer.clear()
         prevTickSpeedMps = 0f
         hasPrevTickSpeed = false
@@ -1310,7 +1382,10 @@ class DungeonSimulation(
             var worldMoveX = (jx - jy) * INV_SQRT2
             var worldMoveZ = (-jx - jy) * INV_SQRT2
             val rawMoveLen = hypot(worldMoveX, worldMoveZ)
-            val isMovingInput = if (stepMoveEnabled) {
+            val isMovingInput = if (motionMatchingEnabled) {
+                hero.stickEngaged = rawMoveLen > deadzone
+                rawMoveLen > deadzone
+            } else if (stepMoveEnabled) {
                 val engaged = if (hero.stickEngaged) {
                     rawMoveLen > stickHoldThreshold
                 } else {
@@ -1327,7 +1402,7 @@ class DungeonSimulation(
             if (isMovingInput && rawMoveLen > 0.0001f) {
                 dirX = worldMoveX / rawMoveLen
                 dirZ = worldMoveZ / rawMoveLen
-                val activeDeadzone = if (stepMoveEnabled) stickHoldThreshold else deadzone
+                val activeDeadzone = if (!motionMatchingEnabled && stepMoveEnabled) stickHoldThreshold else deadzone
                 val strength = if (cfg.fixedStickSpeed) {
                     1f
                 } else {
@@ -1993,7 +2068,101 @@ class DungeonSimulation(
                 val settleDurT = LocomotionProfile.computeStepDurationSec(stepSettleSec, BASE_MOVE_SPEED, effMoveSpeed)
                 val turnRateRad = stepTurnRateDeg * (PI.toFloat() / 180f)
                 val maxLagRad = LocomotionProfile.DEFAULT_MAX_TRAVEL_YAW_DIFF_DEG * (PI.toFloat() / 180f)
-                if (stepMoveEnabled) {
+                if (motionMatchingEnabled) {
+                    manualWalkCycle = true
+                    hero.stepMovePhase = StepMovePhase.IDLE
+                    val isCombatShuffle = hero.attackTimer > 0f || hero.isBlocking || hero.flaskAnimTimer > 0f || hero.skillAnimTimer > 0f
+                    val statScale = (stats.moveSpeed / BASE_MOVE_SPEED).coerceIn(0.6f, 1.8f)
+                    val baseTargetSpeed = if (cfg.fixedStickSpeed) {
+                        mmMaxRunSpeedMps * statScale * cryMove * slow
+                    } else {
+                        val stickMag = hypot(worldMoveX, worldMoveZ).coerceIn(0f, 1f)
+                        val walkSpeed = 1.55f * statScale * cryMove
+                        val runSpeed = mmMaxRunSpeedMps * statScale * cryMove
+                        val magSpeed = if (stickMag < 0.55f) {
+                            walkSpeed * (0.65f + 0.35f * (stickMag / 0.55f))
+                        } else {
+                            walkSpeed + (runSpeed - walkSpeed) * ((stickMag - 0.55f) / 0.45f)
+                        }
+                        magSpeed * slow
+                    }
+                    val autoAimActive = hero.autoAimTurnTimer > 0f && hero.autoAimTargetYaw != null
+                    trajectoryPredictor.step(
+                        heroX = hero.x,
+                        heroZ = hero.z,
+                        heroYaw = hero.yaw,
+                        desiredDirX = dirX,
+                        desiredDirZ = dirZ,
+                        hasMoveInput = isMovingInput && hero.attackTimer <= 0.04f,
+                        targetSpeedMps = baseTargetSpeed,
+                        accelMps2 = mmAccelMps2,
+                        decelMps2 = mmDecelMps2,
+                        turnRateDegSec = mmTurnRateDeg,
+                        bankLeanScale = mmBankLeanScale,
+                        isCombatShuffle = isCombatShuffle,
+                        autoAimActive = autoAimActive,
+                        onStairs = hero.onStairs && hero.grounded,
+                        stairClimbDir = hero.stairClimbDir,
+                        dtRaw = dt
+                    )
+                    if (!autoAimActive) {
+                        hero.yaw = trajectoryPredictor.outYaw
+                    } else {
+                        hero.autoAimTurnTimer = (hero.autoAimTurnTimer - dt).coerceAtLeast(0f)
+                        hero.yaw = stepAngleToward(hero.yaw, hero.autoAimTargetYaw!!, hero.autoAimTurnSpeed * dt)
+                        if (hero.autoAimTurnTimer <= 0f) {
+                            hero.yaw = hero.autoAimTargetYaw!!
+                            hero.autoAimTargetYaw = null
+                        }
+                    }
+
+                    val preCollX = hero.x
+                    val preCollZ = hero.z
+                    moveWithCollision(trajectoryPredictor.outDx, trajectoryPredictor.outDz)
+                    val postDx = hero.x - preCollX
+                    val postDz = hero.z - preCollZ
+                    trajectoryPredictor.onPostMoveCollision(postDx, postDz, dt, hero.touchingWall)
+                    hero.vx = trajectoryPredictor.velX
+                    hero.vz = trajectoryPredictor.velZ
+                    hero.mmBankRollDeg = trajectoryPredictor.bankingRollDeg
+                    hero.mmTrajCurvatureDeg = trajectoryPredictor.query.curvatureDeg
+
+                    // Run Motion Matching Pose Search against current live foot state + predicted trajectory
+                    val db = MotionDatabase.frames
+                    val curPoseFrame = db[motionMatcher.result.matchedFrameIdx.coerceIn(0, db.size - 1)]
+                    val mmRes = motionMatcher.update(
+                        query = trajectoryPredictor.query,
+                        curLeftFootX = curPoseFrame.leftFootX,
+                        curLeftFootY = curPoseFrame.leftFootY,
+                        curLeftFootZ = curPoseFrame.leftFootZ,
+                        curLeftFootVelX = curPoseFrame.leftFootVelX,
+                        curLeftFootVelZ = curPoseFrame.leftFootVelZ,
+                        curRightFootX = curPoseFrame.rightFootX,
+                        curRightFootY = curPoseFrame.rightFootY,
+                        curRightFootZ = curPoseFrame.rightFootZ,
+                        curRightFootVelX = curPoseFrame.rightFootVelX,
+                        curRightFootVelZ = curPoseFrame.rightFootVelZ,
+                        trajWeight = mmTrajWeight,
+                        poseWeight = mmPoseWeight,
+                        continuingBias = mmContinuingBias,
+                        dtRaw = dt
+                    )
+                    hero.mmClipKind = mmRes.clipKind
+                    hero.mmClipIdx = mmRes.clipIdx
+                    hero.mmFrameFloat = mmRes.frameFloat
+                    hero.mmMatchCost = mmRes.matchCost
+                    val activeDbFrame = db[mmRes.matchedFrameIdx.coerceIn(0, db.size - 1)]
+                    hero.mmFootPlantL = activeDbFrame.footContactL
+                    hero.mmFootPlantR = activeDbFrame.footContactR
+
+                    activeMovePhaseKind = when (mmRes.clipKind) {
+                        MotionClipKind.IDLE -> MovePhaseKind.IDLE
+                        MotionClipKind.START, MotionClipKind.PIVOT_L, MotionClipKind.PIVOT_R -> MovePhaseKind.FIRST_STEP
+                        MotionClipKind.STOP -> MovePhaseKind.SETTLING
+                        MotionClipKind.WALK, MotionClipKind.RUN, MotionClipKind.SHUFFLE,
+                        MotionClipKind.STAIR_UP, MotionClipKind.STAIR_DOWN -> MovePhaseKind.STEPPING
+                    }
+                } else if (stepMoveEnabled) {
                     manualWalkCycle = true
                     var remDt = dt
                     var totalStepVx = 0f
@@ -2208,7 +2377,11 @@ class DungeonSimulation(
             speedHistoryBuffer.push(hero.currentSpeed, activeMovePhaseKind)
 
             if (hero.dashPhase == DashPhase.NONE && hero.jumpPhase == JumpPhase.NONE && hero.grounded) {
-                if (manualWalkCycle) {
+                if (motionMatchingEnabled) {
+                    if (actualDist > 0.0001f) {
+                        hero.walkCycle += actualDist * 2.1f
+                    }
+                } else if (manualWalkCycle) {
                     if (hero.stepMovePhase != StepMovePhase.IDLE && actualDist > 0f) {
                         hero.gaitPhase += PI.toFloat() * (actualDist / stepLengthM.coerceAtLeast(0.15f))
                         hero.walkCycle = hero.gaitPhase
@@ -4032,7 +4205,34 @@ class DungeonSimulation(
         val twoPi = (2.0 * PI).toFloat()
         val uL = LocomotionProfile.fract(hero.gaitPhase / twoPi + 0.25f)
         val uR = LocomotionProfile.fract(uL + 0.5f)
-        if (stepMoveEnabled) {
+        if (motionMatchingEnabled) {
+            val leftPlantEdge = hero.mmFootPlantL >= 0.60f && hero.mmPrevFootPlantL < 0.60f
+            val rightPlantEdge = hero.mmFootPlantR >= 0.60f && hero.mmPrevFootPlantR < 0.60f
+            if (!isDashing && hero.jumpPhase == JumpPhase.NONE && hero.grounded &&
+                hero.currentSpeed > 0.25f && (leftPlantEdge || rightPlantEdge)
+            ) {
+                val side = if (leftPlantEdge) -0.14f else 0.14f
+                val px = hero.x + cos(hero.yaw) * side
+                val pz = hero.z - sin(hero.yaw) * side
+                val speedGain = (hero.currentSpeed / BASE_MOVE_SPEED).coerceIn(0.28f, 1.0f)
+                spawnDustPuff(px, hero.y + 0.06f, pz, 2, 0.08f, 0.48f * speedGain, 0.52f, 0.48f, 0.42f, 0.22f, 0.19f)
+                val l1 = floor.level1
+                val inCrypt = l1 != null && hero.x >= l1.crypt.minX && hero.x <= l1.crypt.maxX &&
+                    hero.z >= l1.crypt.minY && hero.z <= l1.crypt.maxY
+                val stepEv = if (l1 != null && !inCrypt) {
+                    AudioEvent.STEP_MUD_LEAVES
+                } else when (stats.dominantArmorClass) {
+                    null -> AudioEvent.STEP_BARE
+                    ArmorClass.LIGHT -> AudioEvent.STEP_LIGHT
+                    ArmorClass.MEDIUM -> AudioEvent.STEP_MEDIUM
+                    ArmorClass.HEAVY -> AudioEvent.STEP_HEAVY
+                }
+                scaledAudioQueueBuffer.add(stepEv to speedGain)
+                emitArmorJingles((0.78f + rng.nextFloat() * 0.20f) * speedGain)
+            }
+            hero.mmPrevFootPlantL = hero.mmFootPlantL
+            hero.mmPrevFootPlantR = hero.mmFootPlantR
+        } else if (stepMoveEnabled) {
             val leftCrossed = uL < hero.prevFootULeft - 0.5f
             val rightCrossed = uR < hero.prevFootURight - 0.5f
             if (!isDashing && hero.jumpPhase == JumpPhase.NONE && hero.grounded &&
@@ -5963,6 +6163,15 @@ class DungeonSimulation(
             val samplesCopy = speedGraphSnapshotSamples.toList()
             val phasesCopy = speedGraphSnapshotPhases.toList()
             val phaseCode = currentMovePhaseKind().code
+            mmTrajSnapshotPoints.clear()
+            if (motionMatchingEnabled) {
+                val q = trajectoryPredictor.query
+                for (ti in 0 until TrajectoryQuery.FUTURE_SAMPLES) {
+                    mmTrajSnapshotPoints.add(q.worldFutureX[ti])
+                    mmTrajSnapshotPoints.add(q.worldFutureZ[ti])
+                }
+            }
+            val trajPointsCopy = mmTrajSnapshotPoints.toList()
             if (l1 != null) {
                 val horizCount = l1.graveBlocks.count { it.orientation == GraveOrientation.HORIZONTAL }
                 val vertCount = l1.graveBlocks.size - horizCount
@@ -6010,7 +6219,12 @@ class DungeonSimulation(
                     heroMoveSpeedMps = hero.currentSpeed,
                     heroMovePhaseCode = phaseCode,
                     speedGraphSamples = samplesCopy,
-                    speedGraphPhases = phasesCopy
+                    speedGraphPhases = phasesCopy,
+                    motionMatchingActive = motionMatchingEnabled,
+                    mmClipLabel = hero.mmClipKind.label,
+                    mmMatchCost = hero.mmMatchCost,
+                    mmTrajCurvatureDeg = hero.mmTrajCurvatureDeg,
+                    mmTrajPointsXZ = trajPointsCopy
                 )
             } else {
                 com.example.model.Level1DebugSnapshot(
@@ -6031,7 +6245,12 @@ class DungeonSimulation(
                     heroMoveSpeedMps = hero.currentSpeed,
                     heroMovePhaseCode = phaseCode,
                     speedGraphSamples = samplesCopy,
-                    speedGraphPhases = phasesCopy
+                    speedGraphPhases = phasesCopy,
+                    motionMatchingActive = motionMatchingEnabled,
+                    mmClipLabel = hero.mmClipKind.label,
+                    mmMatchCost = hero.mmMatchCost,
+                    mmTrajCurvatureDeg = hero.mmTrajCurvatureDeg,
+                    mmTrajPointsXZ = trajPointsCopy
                 )
             }
         } else null
@@ -6174,6 +6393,12 @@ class DungeonSimulation(
     private fun currentMovePhaseKind(): MovePhaseKind = when {
         hero.dashPhase != DashPhase.NONE -> MovePhaseKind.DASH
         hero.jumpPhase != JumpPhase.NONE -> MovePhaseKind.JUMP
+        motionMatchingEnabled -> when (hero.mmClipKind) {
+            MotionClipKind.IDLE -> MovePhaseKind.IDLE
+            MotionClipKind.START, MotionClipKind.PIVOT_L, MotionClipKind.PIVOT_R -> MovePhaseKind.FIRST_STEP
+            MotionClipKind.STOP -> MovePhaseKind.SETTLING
+            else -> MovePhaseKind.STEPPING
+        }
         hero.stepMovePhase == StepMovePhase.STEPPING ->
             if (hero.stepFirstFromIdle) MovePhaseKind.FIRST_STEP else MovePhaseKind.STEPPING
         hero.stepMovePhase == StepMovePhase.SETTLING -> MovePhaseKind.SETTLING

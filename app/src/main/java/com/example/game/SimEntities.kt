@@ -841,7 +841,27 @@ class HeroSim(
     var landingTimer: Float = 0f,
     var landingImpact: Float = 0f,
     var stepUpOffset: Float = 0f,
-    var supportGroundY: Float = 0f
+    var supportGroundY: Float = 0f,
+    // Phased Dash (prep half-step -> 2-cell burst -> inertia step) with full i-frames
+    var dashPhase: DashPhase = DashPhase.NONE,
+    var dashPhaseTimer: Float = 0f,
+    var dashPhaseDuration: Float = 0f,
+    var dashTotalDuration: Float = 0f,
+    // Phased Jump (prep half-step -> locked 2-cell leap -> inertia step)
+    var jumpPhase: JumpPhase = JumpPhase.NONE,
+    var jumpPhaseTimer: Float = 0f,
+    var jumpPhaseDuration: Float = 0f,
+    var jumpDirX: Float = 0f,
+    var jumpDirZ: Float = 1f,
+    var jumpAirSpeed: Float = 0f,
+    // Step-based floor locomotion
+    var stepMovePhase: StepMovePhase = StepMovePhase.IDLE,
+    var stepPhaseTimer: Float = 0f,
+    var stepPhaseDuration: Float = 0f,
+    var stepDirX: Float = 0f,
+    var stepDirZ: Float = 1f,
+    var stepTargetYaw: Float = 0f,
+    var stepLeadFootRight: Boolean = false
 ) {
     var radius: Float = 0.40f
     var prevX: Float = x
@@ -868,6 +888,10 @@ class HeroSim(
         prevStepUpOffset = stepUpOffset
     }
 }
+
+enum class DashPhase { NONE, PREP, BURST, RECOVERY }
+enum class JumpPhase { NONE, PREP, AIR, RECOVERY }
+enum class StepMovePhase { IDLE, STEPPING, SETTLING }
 
 data class PlatformSurface(
     val id: Int,

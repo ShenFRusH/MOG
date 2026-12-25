@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,18 +32,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.Level1RuntimeDebugState
 import com.example.model.Level1DebugSnapshot
@@ -72,8 +79,27 @@ fun Level1DebugPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var copiedNotice by remember { mutableStateOf(false) }
+
+    // Hoisted scroll state & saved offset so collapsing/expanding never resets scroll to top
+    val scrollState = rememberScrollState()
+    var savedScrollPx by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(scrollState, expanded) {
+        if (expanded && savedScrollPx > 0) {
+            scrollState.scrollTo(savedScrollPx)
+        }
+        snapshotFlow { scrollState.value }.collect { v ->
+            if (expanded) savedScrollPx = v
+        }
+    }
+
+    // Persistent collapsible section states
+    var secStep by rememberSaveable { mutableStateOf(true) }
+    var secDash by rememberSaveable { mutableStateOf(true) }
+    var secJump by rememberSaveable { mutableStateOf(true) }
+    var secVert by rememberSaveable { mutableStateOf(false) }
+    var secArm by rememberSaveable { mutableStateOf(false) }
 
     val vertStateText = when {
         !snapshot.heroGrounded -> stringResource(R.string.debug_vert_state_air)
@@ -82,21 +108,21 @@ fun Level1DebugPanel(
     }
 
     Surface(
-        color = ObsidianVoid.copy(alpha = 0.86f),
+        color = ObsidianVoid.copy(alpha = 0.88f),
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.90f)),
         modifier = modifier
-            .widthIn(max = if (isCompactPortrait) 256.dp else 304.dp)
+            .widthIn(max = if (isCompactPortrait) 236.dp else 274.dp)
             .testTag("level1_debug_panel")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 34.dp)
                     .clickable { expanded = !expanded }
                     .testTag("debug_panel_toggle_expand"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -104,18 +130,18 @@ fun Level1DebugPanel(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.BugReport,
                         contentDescription = null,
                         tint = TorchEmber,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = stringResource(R.string.level1_debug_title),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = BrassBright,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -128,7 +154,7 @@ fun Level1DebugPanel(
                         if (expanded) R.string.level1_debug_collapse_cd else R.string.level1_debug_expand_cd
                     ),
                     tint = AshLinen,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -136,165 +162,294 @@ fun Level1DebugPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = if (isCompactPortrait) 280.dp else 340.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .heightIn(max = if (isCompactPortrait) 260.dp else 320.dp)
+                        .verticalScroll(scrollState),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    // Section 1: Vertical Movement & Polygon Arena
-                    Surface(
-                        color = CharcoalIron.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("debug_vert_section")
+                    Text(
+                        text = stringResource(
+                            R.string.debug_vert_readout,
+                            snapshot.heroY,
+                            snapshot.heroVy,
+                            snapshot.heroSlopeDeg,
+                            vertStateText
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = when {
+                            !snapshot.heroGrounded -> TorchEmber
+                            snapshot.heroOnStairs -> PositiveGreen
+                            else -> AshLinen
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    // Section 1: Step-Based Floor Locomotion
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_step_section),
+                        expanded = secStep,
+                        tag = "debug_step_section",
+                        onToggle = { secStep = !secStep }
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.debug_vert_section).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassBright,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.debug_vert_readout,
-                                    snapshot.heroY,
-                                    snapshot.heroVy,
-                                    snapshot.heroSlopeDeg,
-                                    vertStateText
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = when {
-                                    !snapshot.heroGrounded -> TorchEmber
-                                    snapshot.heroOnStairs -> PositiveGreen
-                                    else -> AshLinen
-                                }
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_vert_jump_enabled),
-                                checked = debugState.jumpEnabled,
-                                tag = "debug_toggle_jump_enabled",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(jumpEnabled = it)) }
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_vert_dummy_attacks),
-                                checked = debugState.dummyAttacksEnabled,
-                                tag = "debug_toggle_dummy_attacks",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(dummyAttacksEnabled = it)) }
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_vert_show_debug),
-                                checked = debugState.showVerticalDebug,
-                                tag = "debug_toggle_show_vertical_debug",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(showVerticalDebug = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_vert_gravity, debugState.verticalGravity),
-                                value = debugState.verticalGravity,
-                                valueRange = 8f..36f,
-                                tag = "debug_slider_vertical_gravity",
-                                onChange = { onUpdateDebugState(debugState.copy(verticalGravity = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_vert_jump_vel, debugState.jumpVelocity),
-                                value = debugState.jumpVelocity,
-                                valueRange = 3f..12f,
-                                tag = "debug_slider_jump_velocity",
-                                onChange = { onUpdateDebugState(debugState.copy(jumpVelocity = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_vert_max_step, debugState.maxStepUpHeightM),
-                                value = debugState.maxStepUpHeightM,
-                                valueRange = 0.10f..0.75f,
-                                tag = "debug_slider_max_step_up",
-                                onChange = { onUpdateDebugState(debugState.copy(maxStepUpHeightM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_vert_max_slope, debugState.maxWalkableSlopeDeg),
-                                value = debugState.maxWalkableSlopeDeg,
-                                valueRange = 15f..60f,
-                                tag = "debug_slider_max_walkable_slope",
-                                onChange = { onUpdateDebugState(debugState.copy(maxWalkableSlopeDeg = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_vert_stair_snap, debugState.stairSnapDistM),
-                                value = debugState.stairSnapDistM,
-                                valueRange = 0.10f..0.70f,
-                                tag = "debug_slider_stair_snap_dist",
-                                onChange = { onUpdateDebugState(debugState.copy(stairSnapDistM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_vert_step_smooth, debugState.stepSmoothRate),
-                                value = debugState.stepSmoothRate,
-                                valueRange = 6f..30f,
-                                tag = "debug_slider_step_smooth_rate",
-                                onChange = { onUpdateDebugState(debugState.copy(stepSmoothRate = it)) }
-                            )
-                        }
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_step_enabled),
+                            checked = debugState.stepMoveEnabled,
+                            tag = "debug_toggle_step_move",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(stepMoveEnabled = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_step_len, debugState.stepLengthM),
+                            value = debugState.stepLengthM,
+                            valueRange = 0.30f..1.60f,
+                            tag = "debug_slider_step_len",
+                            onChange = { onUpdateDebugState(debugState.copy(stepLengthM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_step_dur, debugState.stepDurationSec),
+                            value = debugState.stepDurationSec,
+                            valueRange = 0.12f..0.60f,
+                            tag = "debug_slider_step_dur",
+                            onChange = { onUpdateDebugState(debugState.copy(stepDurationSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_step_settle, debugState.stepSettleSec),
+                            value = debugState.stepSettleSec,
+                            valueRange = 0.06f..0.45f,
+                            tag = "debug_slider_step_settle",
+                            onChange = { onUpdateDebugState(debugState.copy(stepSettleSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_step_turn, debugState.stepTurnRateRad),
+                            value = debugState.stepTurnRateRad,
+                            valueRange = 4f..28f,
+                            tag = "debug_slider_step_turn",
+                            onChange = { onUpdateDebugState(debugState.copy(stepTurnRateRad = it)) }
+                        )
                     }
 
-                    // Section 2: Procedural Arm & Elbow Obstacle Collision Bending
-                    Surface(
-                        color = CharcoalIron.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(5.dp),
-                        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .testTag("debug_arm_section")
+                    // Section 2: 3-Phase Dash
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_dash_section),
+                        expanded = secDash,
+                        tag = "debug_dash_section",
+                        onToggle = { secDash = !secDash }
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.debug_arm_section).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassBright,
-                                fontWeight = FontWeight.Bold
-                            )
-                            DebugToggleRow(
-                                label = stringResource(R.string.debug_arm_enabled_toggle),
-                                checked = debugState.armCollisionEnabled,
-                                tag = "debug_toggle_arm_collision",
-                                onCheckedChange = { onUpdateDebugState(debugState.copy(armCollisionEnabled = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_arm_margin, debugState.armCollisionMarginM),
-                                value = debugState.armCollisionMarginM,
-                                valueRange = 0.05f..0.45f,
-                                tag = "debug_slider_arm_margin",
-                                onChange = { onUpdateDebugState(debugState.copy(armCollisionMarginM = it)) }
-                            )
-                            DebugSliderRow(
-                                label = stringResource(R.string.debug_arm_max_elbow, debugState.armMaxElbowBendDeg),
-                                value = debugState.armMaxElbowBendDeg,
-                                valueRange = 85f..140f,
-                                tag = "debug_slider_arm_max_elbow",
-                                onChange = { onUpdateDebugState(debugState.copy(armMaxElbowBendDeg = it)) }
-                            )
-                        }
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_dash_prep_dist, debugState.dashPrepDistM),
+                            value = debugState.dashPrepDistM,
+                            valueRange = 0.05f..1.00f,
+                            tag = "debug_slider_dash_prep_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(dashPrepDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_dash_prep_sec, debugState.dashPrepSec),
+                            value = debugState.dashPrepSec,
+                            valueRange = 0.04f..0.35f,
+                            tag = "debug_slider_dash_prep_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(dashPrepSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_dash_burst_dist, debugState.dashBurstDistM),
+                            value = debugState.dashBurstDistM,
+                            valueRange = 0.60f..4.00f,
+                            tag = "debug_slider_dash_burst_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(dashBurstDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_dash_burst_sec, debugState.dashBurstSec),
+                            value = debugState.dashBurstSec,
+                            valueRange = 0.06f..0.50f,
+                            tag = "debug_slider_dash_burst_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(dashBurstSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_dash_rec_dist, debugState.dashRecoveryDistM),
+                            value = debugState.dashRecoveryDistM,
+                            valueRange = 0.05f..1.50f,
+                            tag = "debug_slider_dash_rec_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(dashRecoveryDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_dash_rec_sec, debugState.dashRecoverySec),
+                            value = debugState.dashRecoverySec,
+                            valueRange = 0.04f..0.45f,
+                            tag = "debug_slider_dash_rec_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(dashRecoverySec = it)) }
+                        )
+                    }
+
+                    // Section 3: 3-Phase Jump
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_jump_section),
+                        expanded = secJump,
+                        tag = "debug_jump_section",
+                        onToggle = { secJump = !secJump }
+                    ) {
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_vert_jump_enabled),
+                            checked = debugState.jumpEnabled,
+                            tag = "debug_toggle_jump_enabled",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(jumpEnabled = it)) }
+                        )
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_vert_show_debug),
+                            checked = debugState.showVerticalDebug,
+                            tag = "debug_toggle_show_vertical_debug",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(showVerticalDebug = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_jump_prep_dist, debugState.jumpPrepDistM),
+                            value = debugState.jumpPrepDistM,
+                            valueRange = 0.05f..1.00f,
+                            tag = "debug_slider_jump_prep_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(jumpPrepDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_jump_prep_sec, debugState.jumpPrepSec),
+                            value = debugState.jumpPrepSec,
+                            valueRange = 0.04f..0.35f,
+                            tag = "debug_slider_jump_prep_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(jumpPrepSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_jump_air_dist, debugState.jumpAirDistM),
+                            value = debugState.jumpAirDistM,
+                            valueRange = 0.50f..4.00f,
+                            tag = "debug_slider_jump_air_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(jumpAirDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_vert_jump_vel, debugState.jumpVelocity),
+                            value = debugState.jumpVelocity,
+                            valueRange = 3f..12f,
+                            tag = "debug_slider_jump_velocity",
+                            onChange = { onUpdateDebugState(debugState.copy(jumpVelocity = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_vert_gravity, debugState.verticalGravity),
+                            value = debugState.verticalGravity,
+                            valueRange = 8f..36f,
+                            tag = "debug_slider_vertical_gravity",
+                            onChange = { onUpdateDebugState(debugState.copy(verticalGravity = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_jump_rec_dist, debugState.jumpRecoveryDistM),
+                            value = debugState.jumpRecoveryDistM,
+                            valueRange = 0.05f..1.50f,
+                            tag = "debug_slider_jump_rec_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(jumpRecoveryDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_jump_rec_sec, debugState.jumpRecoverySec),
+                            value = debugState.jumpRecoverySec,
+                            valueRange = 0.04f..0.45f,
+                            tag = "debug_slider_jump_rec_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(jumpRecoverySec = it)) }
+                        )
+                    }
+
+                    // Section 4: Stairs, Slopes & Polygon
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_vert_section),
+                        expanded = secVert,
+                        tag = "debug_vert_section",
+                        onToggle = { secVert = !secVert }
+                    ) {
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_vert_dummy_attacks),
+                            checked = debugState.dummyAttacksEnabled,
+                            tag = "debug_toggle_dummy_attacks",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(dummyAttacksEnabled = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_vert_max_step, debugState.maxStepUpHeightM),
+                            value = debugState.maxStepUpHeightM,
+                            valueRange = 0.10f..0.75f,
+                            tag = "debug_slider_max_step_up",
+                            onChange = { onUpdateDebugState(debugState.copy(maxStepUpHeightM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_vert_max_slope, debugState.maxWalkableSlopeDeg),
+                            value = debugState.maxWalkableSlopeDeg,
+                            valueRange = 15f..60f,
+                            tag = "debug_slider_max_walkable_slope",
+                            onChange = { onUpdateDebugState(debugState.copy(maxWalkableSlopeDeg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_vert_stair_snap, debugState.stairSnapDistM),
+                            value = debugState.stairSnapDistM,
+                            valueRange = 0.10f..0.70f,
+                            tag = "debug_slider_stair_snap_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(stairSnapDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_vert_step_smooth, debugState.stepSmoothRate),
+                            value = debugState.stepSmoothRate,
+                            valueRange = 6f..30f,
+                            tag = "debug_slider_step_smooth_rate",
+                            onChange = { onUpdateDebugState(debugState.copy(stepSmoothRate = it)) }
+                        )
+                    }
+
+                    // Section 5: Arm Collision Bending
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_arm_section),
+                        expanded = secArm,
+                        tag = "debug_arm_section",
+                        onToggle = { secArm = !secArm }
+                    ) {
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_arm_enabled_toggle),
+                            checked = debugState.armCollisionEnabled,
+                            tag = "debug_toggle_arm_collision",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(armCollisionEnabled = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_arm_margin, debugState.armCollisionMarginM),
+                            value = debugState.armCollisionMarginM,
+                            valueRange = 0.05f..0.45f,
+                            tag = "debug_slider_arm_margin",
+                            onChange = { onUpdateDebugState(debugState.copy(armCollisionMarginM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_arm_max_elbow, debugState.armMaxElbowBendDeg),
+                            value = debugState.armMaxElbowBendDeg,
+                            valueRange = 85f..140f,
+                            tag = "debug_slider_arm_max_elbow",
+                            onChange = { onUpdateDebugState(debugState.copy(armMaxElbowBendDeg = it)) }
+                        )
                     }
 
                     // Copy config + reset defaults
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(top = 2.dp, bottom = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Surface(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val snippet = buildString {
+                                    appendLine("stepMoveEnabled = ${debugState.stepMoveEnabled},")
+                                    appendLine("stepLengthM = ${"%.2f".format(debugState.stepLengthM)}f,")
+                                    appendLine("stepDurationSec = ${"%.2f".format(debugState.stepDurationSec)}f,")
+                                    appendLine("stepSettleSec = ${"%.2f".format(debugState.stepSettleSec)}f,")
+                                    appendLine("stepTurnRateRad = ${"%.1f".format(debugState.stepTurnRateRad)}f,")
+                                    appendLine("dashPrepDistM = ${"%.2f".format(debugState.dashPrepDistM)}f,")
+                                    appendLine("dashPrepSec = ${"%.2f".format(debugState.dashPrepSec)}f,")
+                                    appendLine("dashBurstDistM = ${"%.2f".format(debugState.dashBurstDistM)}f,")
+                                    appendLine("dashBurstSec = ${"%.2f".format(debugState.dashBurstSec)}f,")
+                                    appendLine("dashRecoveryDistM = ${"%.2f".format(debugState.dashRecoveryDistM)}f,")
+                                    appendLine("dashRecoverySec = ${"%.2f".format(debugState.dashRecoverySec)}f,")
                                     appendLine("jumpEnabled = ${debugState.jumpEnabled},")
-                                    appendLine("verticalGravity = ${"%.1f".format(debugState.verticalGravity)}f,")
+                                    appendLine("jumpPrepDistM = ${"%.2f".format(debugState.jumpPrepDistM)}f,")
+                                    appendLine("jumpPrepSec = ${"%.2f".format(debugState.jumpPrepSec)}f,")
+                                    appendLine("jumpAirDistM = ${"%.2f".format(debugState.jumpAirDistM)}f,")
                                     appendLine("jumpVelocity = ${"%.1f".format(debugState.jumpVelocity)}f,")
+                                    appendLine("verticalGravity = ${"%.1f".format(debugState.verticalGravity)}f,")
+                                    appendLine("jumpRecoveryDistM = ${"%.2f".format(debugState.jumpRecoveryDistM)}f,")
+                                    appendLine("jumpRecoverySec = ${"%.2f".format(debugState.jumpRecoverySec)}f,")
                                     appendLine("maxStepUpHeightM = ${"%.2f".format(debugState.maxStepUpHeightM)}f,")
                                     appendLine("maxWalkableSlopeDeg = ${"%.0f".format(debugState.maxWalkableSlopeDeg)}f,")
                                     appendLine("stairSnapDistM = ${"%.2f".format(debugState.stairSnapDistM)}f,")
@@ -305,7 +460,7 @@ fun Level1DebugPanel(
                                     appendLine("armCollisionMarginM = ${"%.2f".format(debugState.armCollisionMarginM)}f,")
                                     append("armMaxElbowBendDeg = ${"%.0f".format(debugState.armMaxElbowBendDeg)}f")
                                 }
-                                cm?.setPrimaryClip(ClipData.newPlainText("VERTICAL_CONFIG", snippet))
+                                cm?.setPrimaryClip(ClipData.newPlainText("LOCOMOTION_CONFIG", snippet))
                                 copiedNotice = true
                             },
                             color = CharcoalIron,
@@ -313,11 +468,11 @@ fun Level1DebugPanel(
                             border = BorderStroke(1.dp, AntiqueBrass),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 32.dp)
                                 .testTag("debug_copy_config_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
+                                modifier = Modifier.padding(horizontal = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -325,17 +480,17 @@ fun Level1DebugPanel(
                                     imageVector = Icons.Filled.ContentCopy,
                                     contentDescription = null,
                                     tint = BrassBright,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                                 Text(
                                     text = stringResource(
                                         if (copiedNotice) R.string.debug_config_copied else R.string.debug_copy_config
                                     ),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = if (copiedNotice) PositiveGreen else BrassBright,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 4.dp)
+                                    modifier = Modifier.padding(start = 3.dp)
                                 )
                             }
                         }
@@ -348,13 +503,13 @@ fun Level1DebugPanel(
                             shape = RoundedCornerShape(4.dp),
                             border = BorderStroke(1.dp, BrassDim),
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = 32.dp)
                                 .testTag("debug_reset_config_button")
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 7.dp)) {
                                 Text(
                                     text = stringResource(R.string.debug_reset_config),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = AshLinen,
                                     maxLines = 1
                                 )
@@ -362,6 +517,57 @@ fun Level1DebugPanel(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactDebugSection(
+    title: String,
+    expanded: Boolean,
+    tag: String,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        color = CharcoalIron.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 24.dp)
+                    .clickable(onClick = onToggle),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = BrassBright,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = AshLinen,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            if (expanded) {
+                content()
             }
         }
     }
@@ -379,7 +585,7 @@ private fun DebugSliderRow(
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
             color = ParchmentInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -396,7 +602,7 @@ private fun DebugSliderRow(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .height(22.dp)
                 .testTag(tag)
         )
     }
@@ -412,16 +618,16 @@ private fun DebugToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .height(26.dp)
             .clickable { onCheckedChange(!checked) },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
             color = ParchmentInk,
-            modifier = Modifier.weight(1f).padding(end = 6.dp),
+            modifier = Modifier.weight(1f).padding(end = 4.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -434,7 +640,9 @@ private fun DebugToggleRow(
                 uncheckedThumbColor = AshLinen,
                 uncheckedTrackColor = CharcoalIron
             ),
-            modifier = Modifier.testTag(tag)
+            modifier = Modifier
+                .scale(0.68f)
+                .testTag(tag)
         )
     }
 }

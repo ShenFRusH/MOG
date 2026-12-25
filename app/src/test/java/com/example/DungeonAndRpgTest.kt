@@ -2944,4 +2944,105 @@ class DungeonAndRpgTest {
         assertEquals("Dummy HP must remain infinite/full", initHp, dummy.hp, 0.001f)
         assertTrue("Dummy must attack when hero is within melee range", dummyDidSwing)
     }
+
+    @Test
+    fun phasedDashJumpAndStepLocomotionWorkAsSpecified() {
+        var nowMs = 1_000L
+        val input = InputState(clockMs = { nowMs })
+        val sim = DungeonSimulation(input)
+        sim.startSandbox()
+        sim.updateVerticalDebugSettings(Level1RuntimeDebugState())
+
+        // 1. Step-based locomotion: partial stick still triggers a full step and settles on release
+        sim.hero.x = 12.0f
+        sim.hero.z = 16.0f
+        sim.hero.y = 0f
+        sim.hero.yaw = 0f
+        val stepStartZ = sim.hero.z
+        input.setMove(0.5f, 0.5f) // screen (+0.5, +0.5) -> world (0, -1)
+        nowMs += 16L
+        sim.step(0.016f)
+        assertEquals(com.example.game.StepMovePhase.STEPPING, sim.hero.stepMovePhase)
+        input.setMove(0f, 0f)
+        var sawSettling = false
+        repeat(40) {
+            nowMs += 16L
+            sim.step(0.016f)
+            if (sim.hero.stepMovePhase == com.example.game.StepMovePhase.SETTLING) sawSettling = true
+        }
+        assertTrue("Releasing joystick must enter rear-foot SETTLING phase", sawSettling)
+        assertEquals(com.example.game.StepMovePhase.IDLE, sim.hero.stepMovePhase)
+        val steppedDist = kotlin.math.abs(sim.hero.z - stepStartZ)
+        assertTrue("Single discrete step must move near stepLengthM (~0.78m, got $steppedDist)", steppedDist > 0.70f)
+
+        // 2. Phased Dash: PREP -> BURST -> RECOVERY in facing direction with full i-frames throughout
+        sim.hero.x = 12.0f
+        sim.hero.z = 16.0f
+        sim.hero.y = 0f
+        sim.hero.yaw = 0f // facing +Z
+        sim.hero.dashCooldown = 0f
+        val hpBeforeDash = sim.hero.hp
+        input.triggerDash()
+        var sawDashPrep = false
+        var sawDashBurst = false
+        var sawDashRecovery = false
+        var dashTotalInvulnSafe = true
+        repeat(45) {
+            nowMs += 16L
+            sim.step(0.016f)
+            when (sim.hero.dashPhase) {
+                com.example.game.DashPhase.PREP -> sawDashPrep = true
+                com.example.game.DashPhase.BURST -> sawDashBurst = true
+                com.example.game.DashPhase.RECOVERY -> sawDashRecovery = true
+                com.example.game.DashPhase.NONE -> Unit
+            }
+            if (sim.hero.dashPhase != com.example.game.DashPhase.NONE && sim.hero.invulnTimer <= 0f) {
+                dashTotalInvulnSafe = false
+            }
+        }
+        assertTrue("Dash must traverse PREP phase", sawDashPrep)
+        assertTrue("Dash must traverse BURST phase", sawDashBurst)
+        assertTrue("Dash must traverse RECOVERY phase", sawDashRecovery)
+        assertTrue("Dash must keep invulnerability across every phase", dashTotalInvulnSafe)
+        assertEquals(hpBeforeDash, sim.hero.hp, 0.001f)
+        val dashDist = sim.hero.z - 16.0f
+        assertTrue("Phased dash must travel ~3.12m forward (got $dashDist)", dashDist > 2.8f && dashDist < 3.5f)
+
+        // 3. Phased Jump: PREP -> AIR -> RECOVERY with locked direction and no steering
+        sim.hero.x = 12.0f
+        sim.hero.z = 16.0f
+        sim.hero.y = 0f
+        sim.hero.yaw = 0f // facing +Z
+        sim.hero.grounded = true
+        input.triggerJump()
+        var sawJumpPrep = false
+        var sawJumpAir = false
+        var sawJumpRecovery = false
+        var finishedJump = false
+        repeat(60) {
+            if (!finishedJump) {
+                // Try to steer sharply sideways while jumping — must remain locked to +Z
+                input.setMove(1f, -1f)
+                nowMs += 16L
+                sim.step(0.016f)
+                when (sim.hero.jumpPhase) {
+                    com.example.game.JumpPhase.PREP -> sawJumpPrep = true
+                    com.example.game.JumpPhase.AIR -> sawJumpAir = true
+                    com.example.game.JumpPhase.RECOVERY -> sawJumpRecovery = true
+                    com.example.game.JumpPhase.NONE -> if (sawJumpRecovery) finishedJump = true
+                }
+                if (!finishedJump) {
+                    assertEquals("Jump must forbid lateral steering in X", 12.0f, sim.hero.x, 0.05f)
+                }
+            }
+        }
+        input.setMove(0f, 0f)
+        assertTrue("Jump must traverse PREP phase", sawJumpPrep)
+        assertTrue("Jump must traverse AIR phase", sawJumpAir)
+        assertTrue("Jump must traverse RECOVERY phase", sawJumpRecovery)
+        assertTrue("Jump must finish cleanly within 60 frames", finishedJump)
+        val jumpDist = sim.hero.z - 16.0f
+        assertTrue("Phased jump must travel ~3.08m forward (got $jumpDist)", jumpDist > 2.7f && jumpDist < 3.5f)
+    }
 }
+

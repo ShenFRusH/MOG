@@ -376,4 +376,25 @@
     <string name="settings_quality_max_hint">60 FPS, MSAA 4×, масштаб 1.0, полные тени и туман.</string>
     <string name="settings_quality_eco_hint">30 FPS, MSAA выкл, масштаб 0.75×, тени через кадр, туман 1 слой.</string>
     <string name="settings_quality_auto_hint">Работает как «Макс», переходит в «Эконом» при нагреве (Moderate+) или энергосбережении. Возврат через 60 с охлаждения.</string>
+
+    <!-- v1.2.16 Step-based locomotion, 3-phase dash & 3-phase jump -->
+    <string name="debug_step_section">Шаги (ходьба)</string>
+    <string name="debug_step_enabled">Движение по шагам</string>
+    <string name="debug_step_len">Длина шага: %1$.2f м</string>
+    <string name="debug_step_dur">Время шага: %1$.2f с</string>
+    <string name="debug_step_settle">Приставление ноги: %1$.2f с</string>
+    <string name="debug_step_turn">Поворот к шагу: %1$.1f р/с</string>
+    <string name="debug_dash_section">Рывок (3 фазы)</string>
+    <string name="debug_dash_prep_dist">Подготовка (дист.): %1$.2f м</string>
+    <string name="debug_dash_prep_sec">Подготовка (время): %1$.2f с</string>
+    <string name="debug_dash_burst_dist">Рывок (дист.): %1$.2f м</string>
+    <string name="debug_dash_burst_sec">Рывок (время): %1$.2f с</string>
+    <string name="debug_dash_rec_dist">Инерция (дист.): %1$.2f м</string>
+    <string name="debug_dash_rec_sec">Инерция (время): %1$.2f с</string>
+    <string name="debug_jump_section">Прыжок (3 фазы)</string>
+    <string name="debug_jump_prep_dist">Подготовка (дист.): %1$.2f м</string>
+    <string name="debug_jump_prep_sec">Подготовка (время): %1$.2f с</string>
+    <string name="debug_jump_air_dist">Дальность прыжка: %1$.2f м</string>
+    <string name="debug_jump_rec_dist">Инерция (дист.): %1$.2f м</string>
+    <string name="debug_jump_rec_sec">Инерция (время): %1$.2f с</string>
 </resources>

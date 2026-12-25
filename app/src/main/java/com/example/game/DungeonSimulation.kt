@@ -121,6 +121,24 @@ class DungeonSimulation(
     @Volatile var stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate
     @Volatile var dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled
 
+    // Step-based locomotion, 3-phase dash & 3-phase jump settings (v1.2.16)
+    @Volatile var stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled
+    @Volatile var stepLengthM: Float = LEVEL1_CONFIG.stepLengthM
+    @Volatile var stepDurationSec: Float = LEVEL1_CONFIG.stepDurationSec
+    @Volatile var stepSettleSec: Float = LEVEL1_CONFIG.stepSettleSec
+    @Volatile var stepTurnRateRad: Float = LEVEL1_CONFIG.stepTurnRateRad
+    @Volatile var dashPrepDistM: Float = LEVEL1_CONFIG.dashPrepDistM
+    @Volatile var dashPrepSec: Float = LEVEL1_CONFIG.dashPrepSec
+    @Volatile var dashBurstDistM: Float = LEVEL1_CONFIG.dashBurstDistM
+    @Volatile var dashBurstSec: Float = LEVEL1_CONFIG.dashBurstSec
+    @Volatile var dashRecoveryDistM: Float = LEVEL1_CONFIG.dashRecoveryDistM
+    @Volatile var dashRecoverySec: Float = LEVEL1_CONFIG.dashRecoverySec
+    @Volatile var jumpPrepDistM: Float = LEVEL1_CONFIG.jumpPrepDistM
+    @Volatile var jumpPrepSec: Float = LEVEL1_CONFIG.jumpPrepSec
+    @Volatile var jumpAirDistM: Float = LEVEL1_CONFIG.jumpAirDistM
+    @Volatile var jumpRecoveryDistM: Float = LEVEL1_CONFIG.jumpRecoveryDistM
+    @Volatile var jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec
+
     private var tmpSupportOnStairs: Boolean = false
     private var tmpSupportStairAlongX: Boolean = false
     private var tmpSupportStairSign: Int = 0
@@ -135,6 +153,23 @@ class DungeonSimulation(
         stairSnapDistM = state.stairSnapDistM.coerceIn(0.05f, 0.9f)
         stepSmoothRate = state.stepSmoothRate.coerceIn(4f, 40f)
         dummyAttacksEnabled = state.dummyAttacksEnabled
+
+        stepMoveEnabled = state.stepMoveEnabled
+        stepLengthM = state.stepLengthM.coerceIn(0.25f, 1.8f)
+        stepDurationSec = state.stepDurationSec.coerceIn(0.10f, 0.8f)
+        stepSettleSec = state.stepSettleSec.coerceIn(0.06f, 0.6f)
+        stepTurnRateRad = state.stepTurnRateRad.coerceIn(4f, 30f)
+        dashPrepDistM = state.dashPrepDistM.coerceIn(0.05f, 1.2f)
+        dashPrepSec = state.dashPrepSec.coerceIn(0.04f, 0.4f)
+        dashBurstDistM = state.dashBurstDistM.coerceIn(0.5f, 4.5f)
+        dashBurstSec = state.dashBurstSec.coerceIn(0.06f, 0.6f)
+        dashRecoveryDistM = state.dashRecoveryDistM.coerceIn(0.05f, 1.8f)
+        dashRecoverySec = state.dashRecoverySec.coerceIn(0.04f, 0.5f)
+        jumpPrepDistM = state.jumpPrepDistM.coerceIn(0.05f, 1.2f)
+        jumpPrepSec = state.jumpPrepSec.coerceIn(0.04f, 0.4f)
+        jumpAirDistM = state.jumpAirDistM.coerceIn(0.4f, 4.5f)
+        jumpRecoveryDistM = state.jumpRecoveryDistM.coerceIn(0.05f, 1.8f)
+        jumpRecoverySec = state.jumpRecoverySec.coerceIn(0.04f, 0.5f)
     }
 
     internal var enemySimTick: Int = 0
@@ -408,6 +443,17 @@ class DungeonSimulation(
         hero.attackTimer = 0f
         hero.lungeTimer = 0f
         hero.dashTimer = 0f
+        hero.dashPhase = DashPhase.NONE
+        hero.dashPhaseTimer = 0f
+        hero.dashPhaseDuration = 0f
+        hero.dashTotalDuration = 0f
+        hero.jumpPhase = JumpPhase.NONE
+        hero.jumpPhaseTimer = 0f
+        hero.jumpPhaseDuration = 0f
+        hero.jumpAirSpeed = 0f
+        hero.stepMovePhase = StepMovePhase.IDLE
+        hero.stepPhaseTimer = 0f
+        hero.stepPhaseDuration = 0f
         hero.dashCooldown = 0f
         hero.invulnTimer = 0f
         hero.secondWindTimer = 0f
@@ -555,6 +601,17 @@ class DungeonSimulation(
         hero.attackTimer = 0f
         hero.lungeTimer = 0f
         hero.dashTimer = 0f
+        hero.dashPhase = DashPhase.NONE
+        hero.dashPhaseTimer = 0f
+        hero.dashPhaseDuration = 0f
+        hero.dashTotalDuration = 0f
+        hero.jumpPhase = JumpPhase.NONE
+        hero.jumpPhaseTimer = 0f
+        hero.jumpPhaseDuration = 0f
+        hero.jumpAirSpeed = 0f
+        hero.stepMovePhase = StepMovePhase.IDLE
+        hero.stepPhaseTimer = 0f
+        hero.stepPhaseDuration = 0f
         hero.invulnTimer = 0.6f
         hero.hitFlash = 0f
         hero.lastStepSin = 0f
@@ -1229,19 +1286,33 @@ class DungeonSimulation(
                 input.consumeJump()
             }
 
-            // Jump trigger (works on Polygon and any level with jumpEnabled = true)
-            if (jumpEnabled && !hero.level1StairsTriggered && !hero.isBlocking && hero.dashTimer <= 0f &&
+            // Phased Jump trigger (prep half-step -> locked 2-cell leap -> inertia step; controls locked throughout)
+            val isJumpActive = hero.jumpPhase != JumpPhase.NONE
+            if (isJumpActive) {
+                hero.isBlocking = false
+                input.consumeJump()
+                input.consumeDash()
+                input.consumeAttack()
+                input.consumeSkill()
+                input.consumeFlask()
+                input.consumeCry()
+                input.consumeBlockStart()
+            } else if (jumpEnabled && !hero.level1StairsTriggered && !hero.isBlocking && hero.dashPhase == DashPhase.NONE &&
                 input.consumeJump() && (hero.grounded || hero.coyoteTimer > 0f)
             ) {
-                hero.vy = jumpVelocity
-                hero.grounded = false
-                hero.isFalling = false
-                hero.onStairs = false
-                hero.stairClimbDir = 0f
-                hero.airTime = 0f
-                hero.coyoteTimer = 0f
-                hero.stepUpOffset = 0f
-                spawnDustPuff(hero.x, hero.y + 0.08f, hero.z, 5, 0.20f, 1.15f, 0.54f, 0.50f, 0.44f, 0.28f, 0.22f)
+                hero.jumpDirX = sin(hero.yaw)
+                hero.jumpDirZ = cos(hero.yaw)
+                hero.jumpPhase = JumpPhase.PREP
+                hero.jumpPhaseDuration = jumpPrepSec.coerceAtLeast(0.04f)
+                hero.jumpPhaseTimer = hero.jumpPhaseDuration
+                hero.jumpAirSpeed = 0f
+                hero.stepMovePhase = StepMovePhase.IDLE
+                hero.stepPhaseTimer = 0f
+                hero.vx = 0f
+                hero.vz = 0f
+                hero.lungeTimer = 0f
+                hero.autoAimTurnTimer = 0f
+                hero.autoAimTargetYaw = null
                 audioQueue.add(AudioEvent.STEP_BARE)
                 hapticLight = true
             }
@@ -1324,8 +1395,10 @@ class DungeonSimulation(
                 hapticHeavy = true
             }
 
-            // Dash (cancels active flask drink; refunds charge if heal hasn't landed yet)
-            if (hero.dashTimer <= 0f && input.consumeDash() && hero.dashCooldown <= 0f && hero.stamina >= stats.dashCost) {
+            // Phased Dash (prep half-step -> 2-cell burst in facing dir -> inertia step; full i-frames throughout)
+            if (hero.dashPhase == DashPhase.NONE && hero.jumpPhase == JumpPhase.NONE &&
+                input.consumeDash() && hero.dashCooldown <= 0f && hero.stamina >= stats.dashCost
+            ) {
                 if (hero.flaskAnimTimer > 0f) {
                     hero.flaskAnimTimer = 0f
                     hero.flaskGulpStage = 0
@@ -1335,17 +1408,31 @@ class DungeonSimulation(
                     }
                 }
                 hero.stamina -= stats.dashCost
-                hero.dashTimer = cfg.dashDuration
+                val prepD = dashPrepSec.coerceAtLeast(0.04f)
+                val burstD = dashBurstSec.coerceAtLeast(0.06f)
+                val recD = dashRecoverySec.coerceAtLeast(0.04f)
+                val totalDur = prepD + burstD + recD
+                hero.dashPhase = DashPhase.PREP
+                hero.dashPhaseDuration = prepD
+                hero.dashPhaseTimer = prepD
+                hero.dashTotalDuration = totalDur
+                hero.dashTimer = totalDur
                 hero.dashCooldown = cfg.dashCooldown
-                val dashInvuln = cfg.dashDuration + cfg.dashInvulnBonusSec
+                val dashInvuln = totalDur + cfg.dashInvulnBonusSec
                 hero.invulnTimer = maxOf(hero.invulnTimer, dashInvuln)
                 hero.dashInvulnTimer = dashInvuln
                 if (stats.secondWind) hero.secondWindTimer = 2.5f
-                val dashSign = if (isMovingInput) 1f else -1f
-                hero.dashDirX = sin(hero.yaw) * dashSign
-                hero.dashDirZ = cos(hero.yaw) * dashSign
+                hero.dashDirX = sin(hero.yaw)
+                hero.dashDirZ = cos(hero.yaw)
+                hero.stepMovePhase = StepMovePhase.IDLE
+                hero.stepPhaseTimer = 0f
+                hero.vx = 0f
+                hero.vz = 0f
+                hero.lungeTimer = 0f
+                hero.autoAimTurnTimer = 0f
+                hero.autoAimTargetYaw = null
                 hero.dashDustTimer = 0.055f
-                spawnDustPuff(hero.x - hero.dashDirX * 0.20f, 0.12f, hero.z - hero.dashDirZ * 0.20f, 6, 0.22f, 1.45f, 0.56f, 0.50f, 0.42f, 0.32f, 0.28f)
+                spawnDustPuff(hero.x - hero.dashDirX * 0.20f, hero.y + 0.12f, hero.z - hero.dashDirZ * 0.20f, 6, 0.22f, 1.45f, 0.56f, 0.50f, 0.42f, 0.32f, 0.28f)
                 audioQueue.add(AudioEvent.DASH)
                 emitArmorJingles(1.1f)
                 hapticLight = true
@@ -1621,16 +1708,144 @@ class DungeonSimulation(
                 }
             }
 
-            // Integrate hero movement
+            // Integrate hero movement: phased Dash -> phased Jump -> step-based (or continuous) locomotion
             val prevX = hero.x
             val prevZ = hero.z
-            if (hero.dashTimer > 0f) {
+            var manualWalkCycle = false
+            val wasGroundedBeforeVert = hero.grounded
+
+            if (hero.dashPhase != DashPhase.NONE) {
                 hero.lungeTimer = 0f
-                hero.dashTimer -= dt
-                moveWithCollision(hero.dashDirX * cfg.dashSpeed * dt, hero.dashDirZ * cfg.dashSpeed * dt)
-                if (hero.dashTimer <= 0f) {
-                    hero.dashTimer = 0f
-                    if (stats.dashLungeStacks > 0) hero.postDashTimer = 1.0f
+                hero.invulnTimer = maxOf(hero.invulnTimer, 0.05f)
+                hero.dashInvulnTimer = maxOf(hero.dashInvulnTimer, 0.05f)
+                val dur = hero.dashPhaseDuration.coerceAtLeast(0.01f)
+                val prevTimer = hero.dashPhaseTimer
+                val p0 = (1f - prevTimer / dur).coerceIn(0f, 1f)
+                hero.dashPhaseTimer = (prevTimer - dt).coerceAtLeast(0f)
+                val p1 = (1f - hero.dashPhaseTimer / dur).coerceIn(0f, 1f)
+                val moveDist = when (hero.dashPhase) {
+                    // Ease-in anticipation half-step
+                    DashPhase.PREP -> dashPrepDistM * (p1 * p1 - p0 * p0)
+                    // Fast 2-cell burst (strong launch + steady travel)
+                    DashPhase.BURST -> {
+                        val e0 = 0.35f * p0 + 0.65f * (1f - (1f - p0) * (1f - p0))
+                        val e1 = 0.35f * p1 + 0.65f * (1f - (1f - p1) * (1f - p1))
+                        dashBurstDistM * (e1 - e0)
+                    }
+                    // Ease-out inertia step forward
+                    DashPhase.RECOVERY -> {
+                        val e0 = 1f - (1f - p0) * (1f - p0)
+                        val e1 = 1f - (1f - p1) * (1f - p1)
+                        dashRecoveryDistM * (e1 - e0)
+                    }
+                    DashPhase.NONE -> 0f
+                }
+                if (moveDist > 0f) {
+                    moveWithCollision(hero.dashDirX * moveDist, hero.dashDirZ * moveDist)
+                    if (dt > 0.0001f) {
+                        hero.vx = hero.dashDirX * (moveDist / dt)
+                        hero.vz = hero.dashDirZ * (moveDist / dt)
+                    }
+                }
+                if (hero.dashPhaseTimer <= 0f) {
+                    when (hero.dashPhase) {
+                        DashPhase.PREP -> {
+                            hero.dashPhase = DashPhase.BURST
+                            hero.dashPhaseDuration = dashBurstSec.coerceAtLeast(0.06f)
+                            hero.dashPhaseTimer = hero.dashPhaseDuration
+                            spawnDustPuff(hero.x - hero.dashDirX * 0.22f, hero.y + 0.12f, hero.z - hero.dashDirZ * 0.22f, 7, 0.24f, 1.85f, 0.58f, 0.52f, 0.44f, 0.34f, 0.28f)
+                        }
+                        DashPhase.BURST -> {
+                            hero.dashPhase = DashPhase.RECOVERY
+                            hero.dashPhaseDuration = dashRecoverySec.coerceAtLeast(0.04f)
+                            hero.dashPhaseTimer = hero.dashPhaseDuration
+                            spawnDustPuff(hero.x + hero.dashDirX * 0.12f, hero.y + 0.08f, hero.z + hero.dashDirZ * 0.12f, 4, 0.18f, 1.25f, 0.54f, 0.48f, 0.40f, 0.28f, 0.24f)
+                        }
+                        DashPhase.RECOVERY, DashPhase.NONE -> {
+                            hero.dashPhase = DashPhase.NONE
+                            hero.dashPhaseTimer = 0f
+                            hero.dashPhaseDuration = 0f
+                            hero.dashTimer = 0f
+                            hero.vx = 0f
+                            hero.vz = 0f
+                            if (stats.dashLungeStacks > 0) hero.postDashTimer = 1.0f
+                        }
+                    }
+                }
+                hero.dashTimer = when (hero.dashPhase) {
+                    DashPhase.PREP -> hero.dashPhaseTimer + dashBurstSec + dashRecoverySec
+                    DashPhase.BURST -> hero.dashPhaseTimer + dashRecoverySec
+                    DashPhase.RECOVERY -> hero.dashPhaseTimer
+                    DashPhase.NONE -> 0f
+                }
+            } else if (hero.jumpPhase != JumpPhase.NONE) {
+                hero.lungeTimer = 0f
+                when (hero.jumpPhase) {
+                    JumpPhase.PREP -> {
+                        val dur = hero.jumpPhaseDuration.coerceAtLeast(0.01f)
+                        val prevTimer = hero.jumpPhaseTimer
+                        val p0 = (1f - prevTimer / dur).coerceIn(0f, 1f)
+                        hero.jumpPhaseTimer = (prevTimer - dt).coerceAtLeast(0f)
+                        val p1 = (1f - hero.jumpPhaseTimer / dur).coerceIn(0f, 1f)
+                        val moveDist = jumpPrepDistM * (p1 * p1 - p0 * p0)
+                        if (moveDist > 0f) {
+                            moveWithCollision(hero.jumpDirX * moveDist, hero.jumpDirZ * moveDist)
+                            if (dt > 0.0001f) {
+                                hero.vx = hero.jumpDirX * (moveDist / dt)
+                                hero.vz = hero.jumpDirZ * (moveDist / dt)
+                            }
+                        }
+                        if (hero.jumpPhaseTimer <= 0f) {
+                            val flightSec = (2f * jumpVelocity / verticalGravity.coerceAtLeast(1f)).coerceAtLeast(0.12f)
+                            hero.jumpAirSpeed = jumpAirDistM / flightSec
+                            hero.jumpPhase = JumpPhase.AIR
+                            hero.jumpPhaseDuration = flightSec
+                            hero.jumpPhaseTimer = flightSec
+                            hero.vy = jumpVelocity
+                            hero.grounded = false
+                            hero.isFalling = false
+                            hero.onStairs = false
+                            hero.stairClimbDir = 0f
+                            hero.airTime = 0f
+                            hero.coyoteTimer = 0f
+                            hero.stepUpOffset = 0f
+                            spawnDustPuff(hero.x, hero.y + 0.08f, hero.z, 5, 0.20f, 1.15f, 0.54f, 0.50f, 0.44f, 0.28f, 0.22f)
+                            audioQueue.add(AudioEvent.STEP_BARE)
+                        }
+                    }
+                    JumpPhase.AIR -> {
+                        // Locked direction & locked controls throughout the entire jump arc
+                        val moveDist = hero.jumpAirSpeed * dt
+                        moveWithCollision(hero.jumpDirX * moveDist, hero.jumpDirZ * moveDist)
+                        hero.vx = hero.jumpDirX * hero.jumpAirSpeed
+                        hero.vz = hero.jumpDirZ * hero.jumpAirSpeed
+                    }
+                    JumpPhase.RECOVERY -> {
+                        val dur = hero.jumpPhaseDuration.coerceAtLeast(0.01f)
+                        val prevTimer = hero.jumpPhaseTimer
+                        val p0 = (1f - prevTimer / dur).coerceIn(0f, 1f)
+                        hero.jumpPhaseTimer = (prevTimer - dt).coerceAtLeast(0f)
+                        val p1 = (1f - hero.jumpPhaseTimer / dur).coerceIn(0f, 1f)
+                        val e0 = 1f - (1f - p0) * (1f - p0)
+                        val e1 = 1f - (1f - p1) * (1f - p1)
+                        val moveDist = jumpRecoveryDistM * (e1 - e0)
+                        if (moveDist > 0f) {
+                            moveWithCollision(hero.jumpDirX * moveDist, hero.jumpDirZ * moveDist)
+                            if (dt > 0.0001f) {
+                                hero.vx = hero.jumpDirX * (moveDist / dt)
+                                hero.vz = hero.jumpDirZ * (moveDist / dt)
+                            }
+                        }
+                        if (hero.jumpPhaseTimer <= 0f) {
+                            hero.jumpPhase = JumpPhase.NONE
+                            hero.jumpPhaseTimer = 0f
+                            hero.jumpPhaseDuration = 0f
+                            hero.jumpAirSpeed = 0f
+                            hero.vx = 0f
+                            hero.vz = 0f
+                        }
+                    }
+                    JumpPhase.NONE -> Unit
                 }
             } else {
                 if (hero.lungeTimer > 0f) {
@@ -1645,30 +1860,118 @@ class DungeonSimulation(
                     hero.flaskAnimTimer > 0f -> 0.60f
                     else -> 1.0f
                 }
-                val targetVx = worldMoveX * stats.moveSpeed * cryMove * slow
-                val targetVz = worldMoveZ * stats.moveSpeed * cryMove * slow
-                val rate = if (isMovingInput) cfg.moveAccel else cfg.moveDecel
-                moveVelocityToward(targetVx, targetVz, rate * dt)
-                if (!isMovingInput && hypot(hero.vx, hero.vz) < 0.02f) {
-                    hero.vx = 0f
-                    hero.vz = 0f
-                }
-                moveWithCollision(hero.vx * dt, hero.vz * dt)
-                if (hero.autoAimTurnTimer > 0f && hero.autoAimTargetYaw != null) {
-                    hero.autoAimTurnTimer = (hero.autoAimTurnTimer - dt).coerceAtLeast(0f)
-                    hero.yaw = stepAngleToward(hero.yaw, hero.autoAimTargetYaw!!, hero.autoAimTurnSpeed * dt)
-                    if (hero.autoAimTurnTimer <= 0f) {
-                        hero.yaw = hero.autoAimTargetYaw!!
-                        hero.autoAimTargetYaw = null
+                if (stepMoveEnabled) {
+                    manualWalkCycle = true
+                    when (hero.stepMovePhase) {
+                        StepMovePhase.IDLE -> {
+                            hero.vx = 0f
+                            hero.vz = 0f
+                            if (isMovingInput && hero.attackTimer <= 0.04f) {
+                                hero.stepDirX = dirX
+                                hero.stepDirZ = dirZ
+                                hero.stepTargetYaw = atan2(dirX, dirZ)
+                                hero.stepLeadFootRight = !hero.stepLeadFootRight
+                                hero.stepMovePhase = StepMovePhase.STEPPING
+                                val speedFactor = (cryMove * slow).coerceAtLeast(0.40f)
+                                hero.stepPhaseDuration = (stepDurationSec / speedFactor).coerceAtLeast(0.08f)
+                                hero.stepPhaseTimer = hero.stepPhaseDuration
+                            }
+                        }
+                        StepMovePhase.STEPPING -> {
+                            val dur = hero.stepPhaseDuration.coerceAtLeast(0.02f)
+                            val prevTimer = hero.stepPhaseTimer
+                            val p0 = (1f - prevTimer / dur).coerceIn(0f, 1f)
+                            hero.stepPhaseTimer = (prevTimer - dt).coerceAtLeast(0f)
+                            val p1 = (1f - hero.stepPhaseTimer / dur).coerceIn(0f, 1f)
+                            // Smoothstep stride curve: lift off smoothly, peak mid-step, plant front foot
+                            val e0 = p0 * p0 * (3f - 2f * p0)
+                            val e1 = p1 * p1 * (3f - 2f * p1)
+                            val moveDist = stepLengthM * (e1 - e0)
+                            if (moveDist > 0f) {
+                                moveWithCollision(hero.stepDirX * moveDist, hero.stepDirZ * moveDist)
+                                if (dt > 0.0001f) {
+                                    hero.vx = hero.stepDirX * (moveDist / dt)
+                                    hero.vz = hero.stepDirZ * (moveDist / dt)
+                                }
+                            }
+                            if (hero.grounded) {
+                                hero.walkCycle += PI.toFloat() * (p1 - p0)
+                            }
+                            if (hero.autoAimTurnTimer <= 0f) {
+                                hero.yaw = stepAngleToward(hero.yaw, hero.stepTargetYaw, stepTurnRateRad * dt)
+                            }
+                            if (hero.stepPhaseTimer <= 0f) {
+                                // Choose next step direction ONLY after the current step completes
+                                if (isMovingInput && hero.attackTimer <= 0.04f) {
+                                    hero.stepDirX = dirX
+                                    hero.stepDirZ = dirZ
+                                    hero.stepTargetYaw = atan2(dirX, dirZ)
+                                    hero.stepLeadFootRight = !hero.stepLeadFootRight
+                                    val speedFactor = (cryMove * slow).coerceAtLeast(0.40f)
+                                    hero.stepPhaseDuration = (stepDurationSec / speedFactor).coerceAtLeast(0.08f)
+                                    hero.stepPhaseTimer = hero.stepPhaseDuration
+                                } else {
+                                    // Stop where the front foot landed and bring rear foot forward
+                                    hero.vx = 0f
+                                    hero.vz = 0f
+                                    hero.stepMovePhase = StepMovePhase.SETTLING
+                                    hero.stepPhaseDuration = stepSettleSec.coerceAtLeast(0.06f)
+                                    hero.stepPhaseTimer = hero.stepPhaseDuration
+                                }
+                            }
+                        }
+                        StepMovePhase.SETTLING -> {
+                            hero.vx = 0f
+                            hero.vz = 0f
+                            hero.stepPhaseTimer = (hero.stepPhaseTimer - dt).coerceAtLeast(0f)
+                            if (hero.stepPhaseTimer <= 0f) {
+                                hero.stepMovePhase = StepMovePhase.IDLE
+                                hero.stepPhaseDuration = 0f
+                            }
+                        }
                     }
-                } else if (isMovingInput && hero.attackTimer <= 0.04f) {
-                    val targetYaw = atan2(dirX, dirZ)
-                    hero.yaw = stepAngleToward(hero.yaw, targetYaw, cfg.turnSpeedRadPerSec * dt)
+                    if (hero.autoAimTurnTimer > 0f && hero.autoAimTargetYaw != null) {
+                        hero.autoAimTurnTimer = (hero.autoAimTurnTimer - dt).coerceAtLeast(0f)
+                        hero.yaw = stepAngleToward(hero.yaw, hero.autoAimTargetYaw!!, hero.autoAimTurnSpeed * dt)
+                        if (hero.autoAimTurnTimer <= 0f) {
+                            hero.yaw = hero.autoAimTargetYaw!!
+                            hero.autoAimTargetYaw = null
+                        }
+                    }
+                } else {
+                    hero.stepMovePhase = StepMovePhase.IDLE
+                    val targetVx = worldMoveX * stats.moveSpeed * cryMove * slow
+                    val targetVz = worldMoveZ * stats.moveSpeed * cryMove * slow
+                    val rate = if (isMovingInput) cfg.moveAccel else cfg.moveDecel
+                    moveVelocityToward(targetVx, targetVz, rate * dt)
+                    if (!isMovingInput && hypot(hero.vx, hero.vz) < 0.02f) {
+                        hero.vx = 0f
+                        hero.vz = 0f
+                    }
+                    moveWithCollision(hero.vx * dt, hero.vz * dt)
+                    if (hero.autoAimTurnTimer > 0f && hero.autoAimTargetYaw != null) {
+                        hero.autoAimTurnTimer = (hero.autoAimTurnTimer - dt).coerceAtLeast(0f)
+                        hero.yaw = stepAngleToward(hero.yaw, hero.autoAimTargetYaw!!, hero.autoAimTurnSpeed * dt)
+                        if (hero.autoAimTurnTimer <= 0f) {
+                            hero.yaw = hero.autoAimTargetYaw!!
+                            hero.autoAimTargetYaw = null
+                        }
+                    } else if (isMovingInput && hero.attackTimer <= 0.04f) {
+                        val targetYaw = atan2(dirX, dirZ)
+                        hero.yaw = stepAngleToward(hero.yaw, targetYaw, cfg.turnSpeedRadPerSec * dt)
+                    }
                 }
             }
             hero.currentSpeed = if (dt > 0.0001f) hypot(hero.x - prevX, hero.z - prevZ) / dt else 0f
-            if (hero.grounded && hero.currentSpeed > 0.35f) hero.walkCycle += dt * hero.currentSpeed * 2.5f
+            if (!manualWalkCycle && hero.grounded && hero.currentSpeed > 0.35f) hero.walkCycle += dt * hero.currentSpeed * 2.5f
             integrateHeroVertical(dt, audioQueue, hero.x - prevX, hero.z - prevZ).also { if (it) hapticLight = true }
+            if (hero.jumpPhase == JumpPhase.AIR && !wasGroundedBeforeVert && hero.grounded) {
+                hero.jumpPhase = JumpPhase.RECOVERY
+                hero.jumpPhaseDuration = jumpRecoverySec.coerceAtLeast(0.04f)
+                hero.jumpPhaseTimer = hero.jumpPhaseDuration
+                hero.vx = 0f
+                hero.vz = 0f
+            }
             updateHeroLocomotionVfx(dt, audioQueue)
             updateTorchAmbience(dt)
 
@@ -3054,8 +3357,8 @@ class DungeonSimulation(
         attacker: EnemySim? = null
     ): Boolean {
         if (tuning.godMode || runEnded) return false
-        if (hero.invulnTimer > 0f) {
-            if (hero.dashInvulnTimer > 0f && stats.measuredStep && hero.evasiveCooldown <= 0f) {
+        if (hero.invulnTimer > 0f || hero.dashPhase != DashPhase.NONE) {
+            if ((hero.dashInvulnTimer > 0f || hero.dashPhase != DashPhase.NONE) && stats.measuredStep && hero.evasiveCooldown <= 0f) {
                 hero.evasiveBuffTimer = 2.0f
                 hero.evasiveCooldown = 3.0f
                 spawnText(hero.x, 1.6f, hero.z, "КОНТРАТАКА!", FloatingTextKind.STATUS, 0.95f)

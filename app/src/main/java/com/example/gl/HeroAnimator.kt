@@ -1,8 +1,11 @@
 package com.example.gl
 
 import com.example.game.ArmCollisionSolver
+import com.example.game.DashPhase
 import com.example.game.DungeonSimulation
+import com.example.game.JumpPhase
 import com.example.game.LEVEL1_CONFIG
+import com.example.game.StepMovePhase
 import com.example.model.ArmorClass
 import com.example.model.ArmorSetId
 import com.example.model.HeroOrigin
@@ -264,10 +267,11 @@ class HeroAnimator {
         recoil = (recoil - dt * 4.5f).coerceAtLeast(0f)
 
         val speedNorm = (renderSpeed / sim.stats.moveSpeed.coerceAtLeast(0.5f)).coerceIn(0f, 1.3f)
-        val targetWalk = if (h.dashTimer <= 0f && renderSpeed > 0.16f) speedNorm.coerceAtMost(1f) else 0f
+        val isStepDiscrete = h.stepMovePhase != StepMovePhase.IDLE
+        val targetWalk = if (h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE && !isStepDiscrete && renderSpeed > 0.16f) speedNorm.coerceAtMost(1f) else 0f
         walkBlend += (targetWalk - walkBlend) * dampAlpha(12f, dt)
 
-        val targetDash = if (h.dashTimer > 0f) 1f else 0f
+        val targetDash = if (h.dashPhase != DashPhase.NONE || h.dashTimer > 0f) 1f else 0f
         dashBlend += (targetDash - dashBlend) * dampAlpha(18f, dt)
 
         // 1. Idle Breathing (grounded stance — weapon LEFT, shield RIGHT)
@@ -389,6 +393,76 @@ class HeroAnimator {
                 pose.rightArmPitch += (-c * 28f) * w
                 pose.rightElbowPitch -= (6f + rightFwdPhase * 18f) * w
                 pose.rightArmRoll += (rightFwdPhase * 4f) * w
+            }
+        } else if (isStepDiscrete && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE) {
+            // 2b. Discrete Step-Based Locomotion: single alternating stride -> rear-foot settle to idle
+            val dur = h.stepPhaseDuration.coerceAtLeast(0.02f)
+            val p = (1f - h.stepPhaseTimer / dur).coerceIn(0f, 1f)
+            val leadRight = h.stepLeadFootRight
+            val sign = if (leadRight) -1f else 1f
+            if (h.stepMovePhase == StepMovePhase.STEPPING) {
+                val swing = sin(p * PI.toFloat())
+                val ease = p * p * (3f - 2f * p)
+                pose.rootY = -0.02f + 0.032f * swing - 0.032f * ease
+                pose.rootX = sign * 0.022f * swing
+                pose.spinePitch = 7f + 3f * swing
+                pose.headPitch = -5f
+                pose.pelvisYaw = sign * (-6f + 16f * ease)
+                pose.spineYaw = -pose.pelvisYaw * 0.8f
+                pose.pelvisRoll = sign * 2.8f * swing
+
+                val frontThigh = -30f * ease - 8f * swing
+                val frontKnee = 8f + 42f * swing * (1f - ease * 0.55f)
+                val frontAnkle = -6f - (frontThigh + frontKnee) * 0.45f
+                val backThigh = 24f * ease
+                val backKnee = 8f + 16f * ease
+                val backAnkle = -14f * ease
+
+                if (leadRight) {
+                    pose.rightThighPitch = frontThigh
+                    pose.rightKneePitch = frontKnee
+                    pose.rightAnklePitch = frontAnkle
+                    pose.leftThighPitch = backThigh
+                    pose.leftKneePitch = backKnee
+                    pose.leftAnklePitch = backAnkle
+                } else {
+                    pose.leftThighPitch = frontThigh
+                    pose.leftKneePitch = frontKnee
+                    pose.leftAnklePitch = frontAnkle
+                    pose.rightThighPitch = backThigh
+                    pose.rightKneePitch = backKnee
+                    pose.rightAnklePitch = backAnkle
+                }
+                pose.leftArmPitch += (if (leadRight) -16f else 18f) * ease
+                pose.rightArmPitch += (if (leadRight) 16f else -14f) * ease
+            } else if (h.stepMovePhase == StepMovePhase.SETTLING) {
+                // Rear foot lifts and steps forward to align cleanly with planted front foot
+                val remain = 1f - (p * p * (3f - 2f * p))
+                val rearLift = sin(p * PI.toFloat())
+                pose.rootY = -0.02f - 0.028f * remain + 0.022f * rearLift
+                pose.spinePitch = 4f + 4f * remain
+                pose.pelvisYaw = sign * 10f * remain
+                pose.spineYaw = -pose.pelvisYaw * 0.8f
+
+                val frontThigh = -30f * remain
+                val frontKnee = 8f * remain
+                val backThigh = 24f * remain - 10f * rearLift
+                val backKnee = 24f * remain + 34f * rearLift
+                val backAnkle = -14f * remain - 8f * rearLift
+
+                if (leadRight) {
+                    pose.rightThighPitch = frontThigh
+                    pose.rightKneePitch = frontKnee
+                    pose.leftThighPitch = backThigh
+                    pose.leftKneePitch = backKnee
+                    pose.leftAnklePitch = backAnkle
+                } else {
+                    pose.leftThighPitch = frontThigh
+                    pose.leftKneePitch = frontKnee
+                    pose.rightThighPitch = backThigh
+                    pose.rightKneePitch = backKnee
+                    pose.rightAnklePitch = backAnkle
+                }
             }
         }
 
@@ -531,47 +605,62 @@ class HeroAnimator {
             pose.breathScale += 0.06f * env
         }
 
-        // 7. Directional Dash
+        // 7. Phased 3-Step Directional Dash (PREP coil -> BURST 2-cell lunge -> RECOVERY inertia step)
         if (dashBlend > 0.01f) {
             val d = dashBlend
-            val forwardDot = sin(renderYaw) * h.dashDirX + cos(renderYaw) * h.dashDirZ
-            val isBackDash = forwardDot < -0.2f
-            if (isBackDash) {
-                pose.rootY -= 0.06f * d
-                pose.spinePitch += 12f * d
-                pose.headPitch -= 10f * d
-                pose.rightThighPitch += 18f * d
-                pose.rightKneePitch += 32f * d
-                pose.rightAnklePitch -= 28f * d
-                pose.leftThighPitch -= 28f * d
-                pose.leftKneePitch += 36f * d
-                pose.leftAnklePitch -= 12f * d
-                pose.rightArmPitch -= 30f * d
-                pose.rightElbowPitch -= 22f * d
-                pose.leftArmPitch += 12f * d
-                pose.leftElbowPitch -= 16f * d
-                pose.shieldPushZ += 0.14f * d
-            } else {
-                pose.rootY -= 0.14f * d
-                pose.pelvisPitch += 14f * d
-                pose.spinePitch += 30f * d
-                pose.headPitch -= 26f * d
-                pose.rightThighPitch -= 42f * d
-                pose.rightKneePitch += 56f * d
-                pose.rightAnklePitch -= 14f * d
-                pose.leftThighPitch += 28f * d
-                pose.leftKneePitch += 32f * d
-                pose.leftAnklePitch -= 36f * d
-                if (hasShield) {
-                    pose.rightArmPitch -= 28f * d
-                    pose.rightArmRoll += 8f * d
-                    pose.leftArmPitch += 36f * d
-                    pose.shieldPushZ += 0.18f * d
-                    pose.shieldYaw -= 12f * d
-                } else {
-                    pose.leftArmPitch += 34f * d
-                    pose.leftElbowPitch -= 28f * d
-                    pose.rightArmPitch += 18f * d
+            val dur = h.dashPhaseDuration.coerceAtLeast(0.01f)
+            val p = (1f - h.dashPhaseTimer / dur).coerceIn(0f, 1f)
+            when (h.dashPhase) {
+                DashPhase.PREP -> {
+                    val k = p * p
+                    pose.rootY -= (0.06f + 0.14f * k) * d
+                    pose.pelvisPitch += 10f * k * d
+                    pose.spinePitch += (14f + 16f * k) * d
+                    pose.headPitch -= (10f + 12f * k) * d
+                    pose.leftThighPitch += 18f * k * d
+                    pose.leftKneePitch += 32f * k * d
+                    pose.rightThighPitch -= 24f * k * d
+                    pose.rightKneePitch += 42f * k * d
+                    pose.leftArmPitch += 24f * k * d
+                    pose.rightArmPitch += 18f * k * d
+                }
+                DashPhase.RECOVERY -> {
+                    val rem = (1f - p) * (1f - p)
+                    pose.rootY -= (0.14f * rem + 0.04f * sin(p * PI.toFloat())) * d
+                    pose.pelvisPitch += 10f * rem * d
+                    pose.spinePitch += (24f * rem + 4f) * d
+                    pose.headPitch -= 18f * rem * d
+                    pose.rightThighPitch -= 32f * rem * d
+                    pose.rightKneePitch += (44f * rem + 10f * (1f - rem)) * d
+                    pose.leftThighPitch += 22f * rem * d
+                    pose.leftKneePitch += 26f * rem * d
+                    if (hasShield) {
+                        pose.rightArmPitch -= 20f * rem * d
+                        pose.shieldPushZ += 0.14f * rem * d
+                    }
+                }
+                else -> {
+                    pose.rootY -= 0.16f * d
+                    pose.pelvisPitch += 16f * d
+                    pose.spinePitch += 34f * d
+                    pose.headPitch -= 28f * d
+                    pose.rightThighPitch -= 46f * d
+                    pose.rightKneePitch += 58f * d
+                    pose.rightAnklePitch -= 16f * d
+                    pose.leftThighPitch += 32f * d
+                    pose.leftKneePitch += 30f * d
+                    pose.leftAnklePitch -= 38f * d
+                    if (hasShield) {
+                        pose.rightArmPitch -= 30f * d
+                        pose.rightArmRoll += 8f * d
+                        pose.leftArmPitch += 38f * d
+                        pose.shieldPushZ += 0.20f * d
+                        pose.shieldYaw -= 12f * d
+                    } else {
+                        pose.leftArmPitch += 36f * d
+                        pose.leftElbowPitch -= 28f * d
+                        pose.rightArmPitch += 20f * d
+                    }
                 }
             }
         }
@@ -586,10 +675,12 @@ class HeroAnimator {
             if (!pose.holdingFlask) pose.rightArmPitch -= 8f * k
         }
 
-        // 8b. Vertical Movement: Stairs, Jump Takeoff/Rise, Airborne Fall & Landing Squash
+        // 8b. Vertical Movement: Stairs, Phased Jump (PREP -> AIR -> RECOVERY), Airborne Fall & Landing Squash
         val upperBodyBusy = isAttacking || isSkillAnim || h.flaskAnimTimer > 0f || (h.isBlocking && hasShield)
-        if (h.grounded && h.onStairs && walkBlend > 0.05f && h.dashTimer <= 0f) {
-            val w = walkBlend
+        val stairActive = h.grounded && h.onStairs && h.dashPhase == DashPhase.NONE && h.jumpPhase == JumpPhase.NONE &&
+            (walkBlend > 0.05f || h.stepMovePhase == StepMovePhase.STEPPING)
+        if (stairActive) {
+            val w = if (h.stepMovePhase == StepMovePhase.STEPPING) 1f else walkBlend
             val sCycle = sin(renderWalkCycle)
             val cCycle = abs(cos(renderWalkCycle))
             val leftLift = sCycle.coerceAtLeast(0f)
@@ -634,6 +725,40 @@ class HeroAnimator {
                     pose.rightArmRoll += 7f * w
                     pose.rightElbowPitch -= 16f * w
                 }
+            }
+        }
+        if (h.jumpPhase == JumpPhase.PREP) {
+            val dur = h.jumpPhaseDuration.coerceAtLeast(0.01f)
+            val p = (1f - h.jumpPhaseTimer / dur).coerceIn(0f, 1f)
+            val k = p * p
+            pose.rootY -= 0.16f * k
+            pose.spinePitch += 18f * k
+            pose.headPitch -= 10f * k
+            pose.leftThighPitch -= 28f * k
+            pose.leftKneePitch += 48f * k
+            pose.leftAnklePitch -= 20f * k
+            pose.rightThighPitch -= 10f * k
+            pose.rightKneePitch += 38f * k
+            pose.rightAnklePitch -= 18f * k
+            if (!upperBodyBusy) {
+                pose.leftArmPitch += 28f * k
+                pose.rightArmPitch += 28f * k
+            }
+        } else if (h.jumpPhase == JumpPhase.RECOVERY) {
+            val dur = h.jumpPhaseDuration.coerceAtLeast(0.01f)
+            val p = (1f - h.jumpPhaseTimer / dur).coerceIn(0f, 1f)
+            val rem = (1f - p) * (1f - p)
+            val stepBump = sin(p * PI.toFloat())
+            pose.rootY -= (0.12f * rem + 0.03f * stepBump)
+            pose.spinePitch += 14f * rem
+            pose.headPitch -= 8f * rem
+            pose.rightThighPitch -= 26f * rem
+            pose.rightKneePitch += 42f * rem
+            pose.leftThighPitch += 20f * rem
+            pose.leftKneePitch += 24f * rem
+            if (!upperBodyBusy) {
+                pose.leftArmPitch += 14f * rem
+                pose.rightArmPitch += 14f * rem
             }
         }
         if (!h.grounded) {

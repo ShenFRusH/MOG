@@ -178,6 +178,28 @@ data class Level1Config(
     val dummyAttacksEnabled: Boolean = true,
     val showVerticalDebug: Boolean = false,
 
+    // Step-based floor locomotion (v1.2.16)
+    val stepMoveEnabled: Boolean = true,
+    val stepLengthM: Float = 0.78f,
+    val stepDurationSec: Float = 0.28f,
+    val stepSettleSec: Float = 0.18f,
+    val stepTurnRateRad: Float = 14.0f,
+
+    // 3-phase Dash (prep half-step -> 2-cell burst -> inertia step) with full i-frames
+    val dashPrepDistM: Float = 0.40f,
+    val dashPrepSec: Float = 0.11f,
+    val dashBurstDistM: Float = 2.00f,
+    val dashBurstSec: Float = 0.20f,
+    val dashRecoveryDistM: Float = 0.72f,
+    val dashRecoverySec: Float = 0.16f,
+
+    // 3-phase Jump (prep half-step -> locked 2-cell leap -> inertia step)
+    val jumpPrepDistM: Float = 0.40f,
+    val jumpPrepSec: Float = 0.12f,
+    val jumpAirDistM: Float = 2.00f,
+    val jumpRecoveryDistM: Float = 0.68f,
+    val jumpRecoverySec: Float = 0.18f,
+
     // Melee Auto-Aim (v1.2.1)
     val autoAimExtraRangeCells: Float = 1.0f,
     val autoAimConeHalfDeg: Float = 45.0f,
@@ -329,7 +351,29 @@ data class Level1RuntimeDebugState(
     val stairSnapDistM: Float = LEVEL1_CONFIG.stairSnapDistM,
     val stepSmoothRate: Float = LEVEL1_CONFIG.stepSmoothRate,
     val dummyAttacksEnabled: Boolean = LEVEL1_CONFIG.dummyAttacksEnabled,
-    val showVerticalDebug: Boolean = LEVEL1_CONFIG.showVerticalDebug
+    val showVerticalDebug: Boolean = LEVEL1_CONFIG.showVerticalDebug,
+
+    // Step-based floor locomotion (v1.2.16)
+    val stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled,
+    val stepLengthM: Float = LEVEL1_CONFIG.stepLengthM,
+    val stepDurationSec: Float = LEVEL1_CONFIG.stepDurationSec,
+    val stepSettleSec: Float = LEVEL1_CONFIG.stepSettleSec,
+    val stepTurnRateRad: Float = LEVEL1_CONFIG.stepTurnRateRad,
+
+    // 3-phase Dash
+    val dashPrepDistM: Float = LEVEL1_CONFIG.dashPrepDistM,
+    val dashPrepSec: Float = LEVEL1_CONFIG.dashPrepSec,
+    val dashBurstDistM: Float = LEVEL1_CONFIG.dashBurstDistM,
+    val dashBurstSec: Float = LEVEL1_CONFIG.dashBurstSec,
+    val dashRecoveryDistM: Float = LEVEL1_CONFIG.dashRecoveryDistM,
+    val dashRecoverySec: Float = LEVEL1_CONFIG.dashRecoverySec,
+
+    // 3-phase Jump
+    val jumpPrepDistM: Float = LEVEL1_CONFIG.jumpPrepDistM,
+    val jumpPrepSec: Float = LEVEL1_CONFIG.jumpPrepSec,
+    val jumpAirDistM: Float = LEVEL1_CONFIG.jumpAirDistM,
+    val jumpRecoveryDistM: Float = LEVEL1_CONFIG.jumpRecoveryDistM,
+    val jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec
 ) {
     fun effectiveGroundFogDensity(): Float = if (fogGroundEnabled) fogGroundDensity else 0f
 

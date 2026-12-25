@@ -3655,13 +3655,15 @@ class DungeonSimulation(
             }
         }
 
+        val isL1 = floor.level1 != null
         val obs = floor.obstacles
         for (i in obs.indices) {
             val o = obs[i]
             if (!o.alive || o.subBoxes.isNotEmpty()) continue
             if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
-            if (o.overlapsCircle(wx, wz, radius * 0.22f) && o.topY <= refY + maxClimb && o.topY > bestY) {
-                bestY = o.topY
+            val obsTopY = (if (isL1) floor.terrainHeightAtSim(o.x, o.z) else o.baseY) + o.effectiveHeight
+            if (o.overlapsCircle(wx, wz, radius * 0.22f) && obsTopY <= refY + maxClimb && obsTopY > bestY) {
+                bestY = obsTopY
                 bestStairs = false
                 bestSlope = 0f
             }
@@ -3784,8 +3786,8 @@ class DungeonSimulation(
             hero.touchingWall = false
             return
         }
-        val maxStep = r * 0.5f
-        val steps = kotlin.math.ceil((dist / maxStep).toDouble()).toInt().coerceIn(1, 16)
+        val maxStep = minOf(r * 0.25f, 0.08f)
+        val steps = kotlin.math.ceil((dist / maxStep).toDouble()).toInt().coerceIn(1, 24)
         val sx = dx / steps
         val sz = dz / steps
         var blocked = false
@@ -3870,44 +3872,84 @@ class DungeonSimulation(
             ) return false
         }
         val stepThreshold = if (grounded) footY + maxStepUpHeightM else footY + 0.14f
+        val isL1 = floor.level1 != null
         val obs = floor.obstacles
         for (i in obs.indices) {
             val o = obs[i]
             if (!o.alive) continue
-            if (o.topY > stepThreshold + 0.005f && o.baseY < footY + 1.75f && o.overlapsCircle(x, z, r)) {
+            val obsBaseY = if (isL1) floor.terrainHeightAtSim(o.x, o.z) else o.baseY
+            val obsTopY = obsBaseY + o.effectiveHeight
+            val alwaysSolidOnL1 = isL1 && (
+                o.subBoxes.isNotEmpty() ||
+                    o.kind == ObstacleKind.WOOD_FENCE ||
+                    o.kind == ObstacleKind.IRON_FENCE ||
+                    o.kind == ObstacleKind.TREE_TRUNK ||
+                    o.kind == ObstacleKind.WALL_SEGMENT ||
+                    o.kind == ObstacleKind.BRICK_PILLAR ||
+                    o.kind == ObstacleKind.CRYPT_GATE ||
+                    o.kind == ObstacleKind.STOREHOUSE_DOOR
+                )
+            if ((alwaysSolidOnL1 || obsTopY > stepThreshold + 0.005f) && obsBaseY < footY + 1.75f && o.overlapsCircle(x, z, r)) {
                 return false
             }
         }
         val plats = floor.platforms
         val stairs = floor.stairs
         val ramps = floor.ramps
-        val pRad = r * 0.85f
+        val pRad = r * 0.96f
         val pRadSq = pRad * pRad
         for (i in plats.indices) {
             val p = plats[i]
             if (p.topY > stepThreshold + 0.005f && p.baseY < footY + 1.75f) {
                 val nextDistSq = rectDistSqXZ(x, z, p.minX, p.maxX, p.minZ, p.maxZ)
                 if (nextDistSq < pRadSq) {
-                    // Allow climbing smoothly from a connected staircase onto a flush platform top seam
-                    var supportedByFlushStair = false
+                    // Allow climbing smoothly from a connected staircase or ramp onto a flush platform top seam
+                    // strictly within the stair/ramp width (zero corner/side bleed).
+                    var supportedByFlushConnector = false
                     for (si in stairs.indices) {
                         val st = stairs[si]
-                        if (st.containsPointXZ(x, z, r * 0.25f) || st.containsPointXZ(prevX, prevZ, r * 0.25f)) {
+                        val connectsTop = kotlin.math.abs(p.topY - st.endY) < 0.05f || kotlin.math.abs(p.topY - st.startY) < 0.05f
+                        if (!connectsTop) continue
+                        val inWidth = if (st.alongX) {
+                            z >= st.minZ && z <= st.maxZ
+                        } else {
+                            x >= st.minX && x <= st.maxX
+                        }
+                        if (inWidth && (st.containsPointXZ(x, z, r * 0.08f) || st.containsPointXZ(prevX, prevZ, r * 0.08f))) {
                             val sy = st.heightAt(x.coerceIn(st.minX, st.maxX), z.coerceIn(st.minZ, st.maxZ))
-                            if (sy >= p.topY - maxStepUpHeightM - 0.02f && sy <= stepThreshold + 0.06f) {
-                                supportedByFlushStair = true
+                            if (footY >= p.topY - maxStepUpHeightM - 0.04f && sy >= p.topY - maxStepUpHeightM - 0.02f && sy <= stepThreshold + 0.06f) {
+                                supportedByFlushConnector = true
                                 break
                             }
                         }
                     }
-                    if (!supportedByFlushStair) {
+                    if (!supportedByFlushConnector) {
+                        for (ri in ramps.indices) {
+                            val rm = ramps[ri]
+                            val connectsTop = kotlin.math.abs(p.topY - rm.endY) < 0.05f || kotlin.math.abs(p.topY - rm.startY) < 0.05f
+                            if (!connectsTop) continue
+                            val inWidth = if (rm.alongX) {
+                                z >= rm.minZ && z <= rm.maxZ
+                            } else {
+                                x >= rm.minX && x <= rm.maxX
+                            }
+                            if (inWidth && (rm.containsPointXZ(x, z, r * 0.08f) || rm.containsPointXZ(prevX, prevZ, r * 0.08f))) {
+                                val ry = rm.heightAt(x.coerceIn(rm.minX, rm.maxX), z.coerceIn(rm.minZ, rm.maxZ))
+                                if (footY >= p.topY - maxStepUpHeightM - 0.04f && ry >= p.topY - maxStepUpHeightM - 0.02f && ry <= stepThreshold + 0.06f) {
+                                    supportedByFlushConnector = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (!supportedByFlushConnector) {
                         val currDistSq = rectDistSqXZ(prevX, prevZ, p.minX, p.maxX, p.minZ, p.maxZ)
                         if (nextDistSq <= currDistSq) return false
                     }
                 }
             }
         }
-        val sRad = r * 0.72f
+        val sRad = r * 0.94f
         val sRadSq = sRad * sRad
         for (i in stairs.indices) {
             val s = stairs[i]
@@ -3916,12 +3958,13 @@ class DungeonSimulation(
                 val cx = x.coerceIn(s.minX, s.maxX)
                 val cz = z.coerceIn(s.minZ, s.maxZ)
                 val sy = s.heightAt(cx, cz)
-                val alreadyOnStair = s.containsPointXZ(prevX, prevZ, r * 0.12f)
+                val alreadyOnStair = s.containsPointXZ(prevX, prevZ, 0.01f)
                 if (alreadyOnStair) {
                     if (s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f) {
                         return false
                     }
-                    if (grounded && sy > stepThreshold + 0.04f && s.heightAt(prevX, prevZ) < sy - maxStepUpHeightM - 0.04f) {
+                    val maxAllowedRiser = if (grounded) maxStepUpHeightM + 0.04f else 0.16f
+                    if (sy > stepThreshold + 0.04f && s.heightAt(prevX, prevZ) < sy - maxAllowedRiser) {
                         return false
                     }
                 } else {
@@ -3934,7 +3977,7 @@ class DungeonSimulation(
                 }
             }
         }
-        val rmRad = r * 0.78f
+        val rmRad = r * 0.94f
         val rmRadSq = rmRad * rmRad
         for (i in ramps.indices) {
             val rm = ramps[i]
@@ -3943,7 +3986,7 @@ class DungeonSimulation(
                 val cx = x.coerceIn(rm.minX, rm.maxX)
                 val cz = z.coerceIn(rm.minZ, rm.maxZ)
                 val ry = rm.heightAt(cx, cz)
-                val alreadyOnRamp = rm.containsPointXZ(prevX, prevZ, r * 0.25f)
+                val alreadyOnRamp = rm.containsPointXZ(prevX, prevZ, 0.02f)
                 val currDistSq = rectDistSqXZ(prevX, prevZ, rm.minX, rm.maxX, rm.minZ, rm.maxZ)
                 if (ry > stepThreshold + 0.05f && !alreadyOnRamp && nextDistSq <= currDistSq) {
                     return false
@@ -3986,8 +4029,8 @@ class DungeonSimulation(
         grounded: Boolean = hero.grounded
     ): Boolean {
         if (!canStandWithoutProps(nextX, nextZ, r, footY, grounded, currX, currZ)) return false
-        if (footY > 0.72f) return true
         val isL1 = floor.level1 != null
+        if (!isL1 && footY > 0.72f) return true
         val crateHalf = LEVEL1_CONFIG.crateHalfSize
         val minDist = PROP_COLLISION_RADIUS + r
         val minDistSq = minDist * minDist
@@ -3997,6 +4040,7 @@ class DungeonSimulation(
         for (i in props.indices) {
             val p = props[i]
             if (!p.alive) continue
+            if (isL1 && footY > floor.terrainHeightAtSim(p.x, p.z) + 0.72f) continue
             if (isL1 || p.kind == PropKind.CRATE) {
                 val yaw = p.rotY * degToRad
                 val nextSq = distSqToRotatedBox(nextX, nextZ, p.x, p.z, yaw, crateHalf, crateHalf)
@@ -4022,6 +4066,7 @@ class DungeonSimulation(
             val cd = LEVEL1_CONFIG.chestHalfDepth
             for (i in chests.indices) {
                 val c = chests[i]
+                if (isL1 && footY > floor.terrainHeightAtSim(c.x, c.z) + 0.72f) continue
                 val nextSq = distSqToRotatedBox(nextX, nextZ, c.x, c.z, c.yaw, cw, cd)
                 if (nextSq < rSq) {
                     val currSq = distSqToRotatedBox(currX, currZ, c.x, c.z, c.yaw, cw, cd)
@@ -4034,8 +4079,8 @@ class DungeonSimulation(
 
     fun canStand(x: Float, z: Float, r: Float): Boolean {
         if (!canStandWithoutProps(x, z, r, hero.y, hero.grounded, x, z)) return false
-        if (hero.y > 0.72f) return true
         val isL1 = floor.level1 != null
+        if (!isL1 && hero.y > 0.72f) return true
         val crateHalf = LEVEL1_CONFIG.crateHalfSize
         val minDist = PROP_COLLISION_RADIUS + r
         val minDistSq = minDist * minDist
@@ -4044,6 +4089,7 @@ class DungeonSimulation(
         for (i in props.indices) {
             val p = props[i]
             if (!p.alive) continue
+            if (isL1 && hero.y > floor.terrainHeightAtSim(p.x, p.z) + 0.72f) continue
             if (isL1 || p.kind == PropKind.CRATE) {
                 if (overlapsRotatedBox(x, z, r, p.x, p.z, p.rotY * degToRad, crateHalf, crateHalf)) return false
             } else {
@@ -4058,6 +4104,7 @@ class DungeonSimulation(
             val cd = LEVEL1_CONFIG.chestHalfDepth
             for (i in chests.indices) {
                 val c = chests[i]
+                if (isL1 && hero.y > floor.terrainHeightAtSim(c.x, c.z) + 0.72f) continue
                 if (overlapsRotatedBox(x, z, r, c.x, c.z, c.yaw, cw, cd)) return false
             }
         }

@@ -479,7 +479,7 @@ class IsometricGLRenderer(
                 builtGenerationId = floor.generationId
                 camX = hero.x
                 camZ = hero.z
-                camY = floor.terrainHeightAtSim(hero.x, hero.z)
+                camY = hero.supportGroundY
                 camInitialized = true
                 shadowDirty = true
                 lastShadowHeroX = Float.NaN
@@ -524,7 +524,8 @@ class IsometricGLRenderer(
                 perfProfiler.beginStage(PerfProfiler.STAGE_PREP)
             }
 
-            val heroGroundY = if (greyboxMode || simulation.sandboxMode) visualHeroY else floor.terrainHeightAtSim(renderHeroX, renderHeroZ)
+            val heroGroundY = visualHeroY
+            val camTargetY = if (greyboxMode || simulation.sandboxMode) heroGroundY else hero.supportGroundY
             val torchTarget = if (hero.torchActive) 1f else 0f
             val torchFadeSec = if (isLevel1) LEVEL1_CONFIG.lightFadeDurationSec else LEVEL1_CONFIG.torchSwapDurationSec
             val torchRate = 1f / torchFadeSec.coerceAtLeast(0.05f)
@@ -546,13 +547,13 @@ class IsometricGLRenderer(
             if (!camInitialized) {
                 camX = renderHeroX
                 camZ = renderHeroZ
-                camY = heroGroundY
+                camY = camTargetY
                 camInitialized = true
             } else {
                 val smooth = (1f - kotlin.math.exp(-cfg.cameraSmoothRate * dt))
                 camX += (renderHeroX - camX) * smooth
                 camZ += (renderHeroZ - camZ) * smooth
-                camY += (heroGroundY - camY) * smooth
+                camY += (camTargetY - camY) * smooth
             }
 
             val shake = if (greyboxMode) 0f else simulation.shakeIntensity * cfg.cameraShakeFactor
@@ -1733,8 +1734,13 @@ class IsometricGLRenderer(
             // Stage: Unlit Transparent Pass (shadows, decals, telegraphs, soft particles, weapon trail, torch flames)
             perfProfiler.beginStage(PerfProfiler.STAGE_TRANSPARENT)
 
-            // Soft boot contact AO complementing the real-time directional shadow map
-            drawGroundSprite(renderHeroX, heroGroundY + 0.02f, renderHeroZ, 0.95f, 0.95f, 0f, textures.radialGlow, 0f, 0f, 0f, if (isLevel1) 0.28f else 0.34f)
+            // Soft boot contact AO projected onto support surface below (stays grounded during jumps)
+            val heroShadowY = hero.supportGroundY
+            val heroAirH = (heroGroundY - heroShadowY).coerceAtLeast(0f)
+            val heroShScale = (0.95f - heroAirH * 0.18f).coerceIn(0.45f, 0.95f)
+            val heroShBaseAlpha = if (isLevel1) 0.28f else 0.34f
+            val heroShAlpha = (heroShBaseAlpha - heroAirH * 0.08f).coerceIn(0.08f, heroShBaseAlpha)
+            drawGroundSprite(renderHeroX, heroShadowY + 0.02f, renderHeroZ, heroShScale, heroShScale, 0f, textures.radialGlow, 0f, 0f, 0f, heroShAlpha)
             if (!isLevel1) {
                 val enemyCullSq = 16f * 16f
                 val enemies = floor.enemies
@@ -1790,7 +1796,7 @@ class IsometricGLRenderer(
 
             // War cry active aura ring
             if (hero.cryActiveTimer > 0f) {
-                drawRing(renderHeroX, heroGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
+                drawRing(renderHeroX, hero.supportGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
             }
 
             // Soft camera-facing billboards for dust, smoke, and bandage mist

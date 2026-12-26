@@ -105,6 +105,7 @@ fun Level1DebugPanel(
     var secJump by rememberSaveable { mutableStateOf(false) }
     var secVert by rememberSaveable { mutableStateOf(false) }
     var secArm by rememberSaveable { mutableStateOf(false) }
+    var secPackAi by rememberSaveable { mutableStateOf(false) }
 
     val vertStateText = when {
         !snapshot.heroGrounded -> stringResource(R.string.debug_vert_state_air)
@@ -944,6 +945,202 @@ fun Level1DebugPanel(
                         )
                     }
 
+                    // Section 6: Distance-based NPC Activation & Wolf PackBrain
+                    CompactDebugSection(
+                        title = stringResource(R.string.debug_pack_section),
+                        expanded = secPackAi,
+                        tag = "debug_pack_section",
+                        onToggle = { secPackAi = !secPackAi }
+                    ) {
+                        DebugToggleRow(
+                            label = stringResource(R.string.debug_pack_show_overlay),
+                            checked = debugState.showPackDebug,
+                            tag = "debug_toggle_pack_overlay",
+                            onCheckedChange = { onUpdateDebugState(debugState.copy(showPackDebug = it)) }
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.debug_pack_groups_readout,
+                                snapshot.activeGroupsCount,
+                                snapshot.collapsedGroupsCount
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = BrassBright,
+                            modifier = Modifier
+                                .padding(vertical = 1.dp)
+                                .testTag("debug_pack_groups_readout")
+                        )
+                        Text(
+                            text = stringResource(R.string.debug_pack_update_ms, snapshot.updateEnemiesMs),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = PositiveGreen,
+                            modifier = Modifier
+                                .padding(bottom = 2.dp)
+                                .testTag("debug_pack_update_ms")
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_grp_activate_r, debugState.groupActivateRadiusM),
+                            value = debugState.groupActivateRadiusM,
+                            valueRange = 14f..50f,
+                            tag = "debug_slider_grp_activate_r",
+                            onChange = { onUpdateDebugState(debugState.copy(groupActivateRadiusM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_grp_deactivate_r, debugState.groupDeactivateRadiusM),
+                            value = debugState.groupDeactivateRadiusM,
+                            valueRange = 20f..70f,
+                            tag = "debug_slider_grp_deactivate_r",
+                            onChange = { onUpdateDebugState(debugState.copy(groupDeactivateRadiusM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_npc_full_ai_r, debugState.npcFullAiRadiusM),
+                            value = debugState.npcFullAiRadiusM,
+                            valueRange = 8f..30f,
+                            tag = "debug_slider_npc_full_ai_r",
+                            onChange = { onUpdateDebugState(debugState.copy(npcFullAiRadiusM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_npc_full_ai_hz, debugState.npcFullAiHz),
+                            value = debugState.npcFullAiHz,
+                            valueRange = 2f..20f,
+                            tag = "debug_slider_npc_full_ai_hz",
+                            onChange = { onUpdateDebugState(debugState.copy(npcFullAiHz = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_npc_idle_hz, debugState.npcIdleHz),
+                            value = debugState.npcIdleHz,
+                            valueRange = 1f..10f,
+                            tag = "debug_slider_npc_idle_hz",
+                            onChange = { onUpdateDebugState(debugState.copy(npcIdleHz = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_grp_leash_r, debugState.groupLeashRadiusM),
+                            value = debugState.groupLeashRadiusM,
+                            valueRange = 12f..45f,
+                            tag = "debug_slider_grp_leash_r",
+                            onChange = { onUpdateDebugState(debugState.copy(groupLeashRadiusM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_grp_leash_sec, debugState.groupLeashTimeoutSec),
+                            value = debugState.groupLeashTimeoutSec,
+                            valueRange = 2f..15f,
+                            tag = "debug_slider_grp_leash_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(groupLeashTimeoutSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_spatial_cell_m, debugState.spatialGridCellM),
+                            value = debugState.spatialGridCellM,
+                            valueRange = 4f..16f,
+                            tag = "debug_slider_spatial_cell_m",
+                            onChange = { onUpdateDebugState(debugState.copy(spatialGridCellM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_hz, debugState.packDecisionHz),
+                            value = debugState.packDecisionHz,
+                            valueRange = 1f..12f,
+                            tag = "debug_slider_pack_hz",
+                            onChange = { onUpdateDebugState(debugState.copy(packDecisionHz = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_alert_sec, debugState.packAlertSec),
+                            value = debugState.packAlertSec,
+                            valueRange = 0.1f..1.5f,
+                            tag = "debug_slider_pack_alert_sec",
+                            onChange = { onUpdateDebugState(debugState.copy(packAlertSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_ring_r, debugState.packRingRadiusM),
+                            value = debugState.packRingRadiusM,
+                            valueRange = 1.6f..4.5f,
+                            tag = "debug_slider_pack_ring_r",
+                            onChange = { onUpdateDebugState(debugState.copy(packRingRadiusM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_slot_min_r, debugState.packSlotMinRadiusM),
+                            value = debugState.packSlotMinRadiusM,
+                            valueRange = 1.2f..3.0f,
+                            tag = "debug_slider_pack_slot_min_r",
+                            onChange = { onUpdateDebugState(debugState.copy(packSlotMinRadiusM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_slot_nudge_deg, debugState.packSlotObstacleAngleDeg),
+                            value = debugState.packSlotObstacleAngleDeg,
+                            valueRange = 5f..45f,
+                            tag = "debug_slider_pack_slot_nudge_deg",
+                            onChange = { onUpdateDebugState(debugState.copy(packSlotObstacleAngleDeg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_slot_reassign, debugState.packSlotReassignSec),
+                            value = debugState.packSlotReassignSec,
+                            valueRange = 0.3f..4.0f,
+                            tag = "debug_slider_pack_slot_reassign",
+                            onChange = { onUpdateDebugState(debugState.copy(packSlotReassignSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_pause_min, debugState.packAttackPauseMinSec),
+                            value = debugState.packAttackPauseMinSec,
+                            valueRange = 0.2f..2.5f,
+                            tag = "debug_slider_pack_pause_min",
+                            onChange = { onUpdateDebugState(debugState.copy(packAttackPauseMinSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_pause_max, debugState.packAttackPauseMaxSec),
+                            value = debugState.packAttackPauseMaxSec,
+                            valueRange = 0.4f..3.5f,
+                            tag = "debug_slider_pack_pause_max",
+                            onChange = { onUpdateDebugState(debugState.copy(packAttackPauseMaxSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_arc_deg, debugState.packArcThresholdDeg),
+                            value = debugState.packArcThresholdDeg,
+                            valueRange = 15f..100f,
+                            tag = "debug_slider_pack_arc_deg",
+                            onChange = { onUpdateDebugState(debugState.copy(packArcThresholdDeg = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_brake_gain, debugState.packBrakeGain),
+                            value = debugState.packBrakeGain,
+                            valueRange = 1f..10f,
+                            tag = "debug_slider_pack_brake_gain",
+                            onChange = { onUpdateDebugState(debugState.copy(packBrakeGain = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_stop_dist, debugState.packSlotStopDistM),
+                            value = debugState.packSlotStopDistM,
+                            valueRange = 0.08f..0.60f,
+                            tag = "debug_slider_pack_stop_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(packSlotStopDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_resume_dist, debugState.packSlotResumeDistM),
+                            value = debugState.packSlotResumeDistM,
+                            valueRange = 0.20f..1.40f,
+                            tag = "debug_slider_pack_resume_dist",
+                            onChange = { onUpdateDebugState(debugState.copy(packSlotResumeDistM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_min_sep, debugState.packWolfMinSepM),
+                            value = debugState.packWolfMinSepM,
+                            valueRange = 0.40f..1.60f,
+                            tag = "debug_slider_pack_min_sep",
+                            onChange = { onUpdateDebugState(debugState.copy(packWolfMinSepM = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_path_cd, debugState.packPathCooldownSec),
+                            value = debugState.packPathCooldownSec,
+                            valueRange = 0.15f..1.50f,
+                            tag = "debug_slider_pack_path_cd",
+                            onChange = { onUpdateDebugState(debugState.copy(packPathCooldownSec = it)) }
+                        )
+                        DebugSliderRow(
+                            label = stringResource(R.string.debug_pack_center_smooth, debugState.packRingCenterSmoothRate),
+                            value = debugState.packRingCenterSmoothRate,
+                            valueRange = 1f..16f,
+                            tag = "debug_slider_pack_center_smooth",
+                            onChange = { onUpdateDebugState(debugState.copy(packRingCenterSmoothRate = it)) }
+                        )
+                    }
+
                     // Copy config + reset defaults
                     Row(
                         modifier = Modifier
@@ -1028,7 +1225,31 @@ fun Level1DebugPanel(
                                     appendLine("showVerticalDebug = ${debugState.showVerticalDebug},")
                                     appendLine("armCollisionEnabled = ${debugState.armCollisionEnabled},")
                                     appendLine("armCollisionMarginM = ${"%.2f".format(debugState.armCollisionMarginM)}f,")
-                                    append("armMaxElbowBendDeg = ${"%.0f".format(debugState.armMaxElbowBendDeg)}f")
+                                    appendLine("armMaxElbowBendDeg = ${"%.0f".format(debugState.armMaxElbowBendDeg)}f,")
+                                    appendLine("groupActivateRadiusM = ${"%.1f".format(debugState.groupActivateRadiusM)}f,")
+                                    appendLine("groupDeactivateRadiusM = ${"%.1f".format(debugState.groupDeactivateRadiusM)}f,")
+                                    appendLine("npcFullAiRadiusM = ${"%.1f".format(debugState.npcFullAiRadiusM)}f,")
+                                    appendLine("npcFullAiHz = ${"%.1f".format(debugState.npcFullAiHz)}f,")
+                                    appendLine("npcIdleHz = ${"%.1f".format(debugState.npcIdleHz)}f,")
+                                    appendLine("groupLeashRadiusM = ${"%.1f".format(debugState.groupLeashRadiusM)}f,")
+                                    appendLine("groupLeashTimeoutSec = ${"%.1f".format(debugState.groupLeashTimeoutSec)}f,")
+                                    appendLine("spatialGridCellM = ${"%.1f".format(debugState.spatialGridCellM)}f,")
+                                    appendLine("packDecisionHz = ${"%.1f".format(debugState.packDecisionHz)}f,")
+                                    appendLine("packAlertSec = ${"%.2f".format(debugState.packAlertSec)}f,")
+                                    appendLine("packRingRadiusM = ${"%.2f".format(debugState.packRingRadiusM)}f,")
+                                    appendLine("packSlotMinRadiusM = ${"%.2f".format(debugState.packSlotMinRadiusM)}f,")
+                                    appendLine("packSlotObstacleAngleDeg = ${"%.0f".format(debugState.packSlotObstacleAngleDeg)}f,")
+                                    appendLine("packSlotReassignSec = ${"%.2f".format(debugState.packSlotReassignSec)}f,")
+                                    appendLine("packAttackPauseMinSec = ${"%.2f".format(debugState.packAttackPauseMinSec)}f,")
+                                    appendLine("packAttackPauseMaxSec = ${"%.2f".format(debugState.packAttackPauseMaxSec)}f,")
+                                    appendLine("packArcThresholdDeg = ${"%.0f".format(debugState.packArcThresholdDeg)}f,")
+                                    appendLine("packBrakeGain = ${"%.1f".format(debugState.packBrakeGain)}f,")
+                                    appendLine("packSlotStopDistM = ${"%.2f".format(debugState.packSlotStopDistM)}f,")
+                                    appendLine("packSlotResumeDistM = ${"%.2f".format(debugState.packSlotResumeDistM)}f,")
+                                    appendLine("packWolfMinSepM = ${"%.2f".format(debugState.packWolfMinSepM)}f,")
+                                    appendLine("packPathCooldownSec = ${"%.2f".format(debugState.packPathCooldownSec)}f,")
+                                    appendLine("packRingCenterSmoothRate = ${"%.1f".format(debugState.packRingCenterSmoothRate)}f,")
+                                    append("showPackDebug = ${debugState.showPackDebug}")
                                 }
                                 cm?.setPrimaryClip(ClipData.newPlainText("LOCOMOTION_CONFIG", snippet))
                                 copiedNotice = true

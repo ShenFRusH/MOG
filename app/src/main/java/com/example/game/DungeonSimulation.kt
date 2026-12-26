@@ -166,6 +166,44 @@ class DungeonSimulation(
     @Volatile var mmVerticalTrajEnabled: Boolean = LEVEL1_CONFIG.mmVerticalTrajEnabled
     @Volatile var mmShowTrajectoryDebug: Boolean = LEVEL1_CONFIG.mmShowTrajectoryDebug
 
+    // Distance-based NPC group activation, leash, spatial grid & wolf PackBrain
+    @Volatile var groupActivateRadiusM: Float = LEVEL1_CONFIG.groupActivateRadiusM
+    @Volatile var groupDeactivateRadiusM: Float = LEVEL1_CONFIG.groupDeactivateRadiusM
+    @Volatile var npcFullAiRadiusM: Float = LEVEL1_CONFIG.npcFullAiRadiusM
+    @Volatile var npcFullAiHz: Float = LEVEL1_CONFIG.npcFullAiHz
+    @Volatile var npcIdleHz: Float = LEVEL1_CONFIG.npcIdleHz
+    @Volatile var groupLeashRadiusM: Float = LEVEL1_CONFIG.groupLeashRadiusM
+    @Volatile var groupLeashTimeoutSec: Float = LEVEL1_CONFIG.groupLeashTimeoutSec
+    @Volatile var spatialGridCellM: Float = LEVEL1_CONFIG.spatialGridCellM
+    @Volatile var packDecisionHz: Float = LEVEL1_CONFIG.packDecisionHz
+    @Volatile var packAlertSec: Float = LEVEL1_CONFIG.packAlertSec
+    @Volatile var packRingRadiusM: Float = LEVEL1_CONFIG.packRingRadiusM
+    @Volatile var packSlotMinRadiusM: Float = LEVEL1_CONFIG.packSlotMinRadiusM
+    @Volatile var packSlotObstacleAngleDeg: Float = LEVEL1_CONFIG.packSlotObstacleAngleDeg
+    @Volatile var packSlotReassignSec: Float = LEVEL1_CONFIG.packSlotReassignSec
+    @Volatile var packAttackPauseMinSec: Float = LEVEL1_CONFIG.packAttackPauseMinSec
+    @Volatile var packAttackPauseMaxSec: Float = LEVEL1_CONFIG.packAttackPauseMaxSec
+    @Volatile var packArcThresholdDeg: Float = LEVEL1_CONFIG.packArcThresholdDeg
+    @Volatile var packBrakeGain: Float = LEVEL1_CONFIG.packBrakeGain
+    @Volatile var packSlotStopDistM: Float = LEVEL1_CONFIG.packSlotStopDistM
+    @Volatile var packSlotResumeDistM: Float = LEVEL1_CONFIG.packSlotResumeDistM
+    @Volatile var packWolfMinSepM: Float = LEVEL1_CONFIG.packWolfMinSepM
+    @Volatile var packPathCooldownSec: Float = LEVEL1_CONFIG.packPathCooldownSec
+    @Volatile var packRingCenterSmoothRate: Float = LEVEL1_CONFIG.packRingCenterSmoothRate
+    @Volatile var showPackDebug: Boolean = LEVEL1_CONFIG.showPackDebug
+
+    val packBrains: HashMap<Int, PackBrain> = HashMap()
+    val enemySpatialGrid: EnemySpatialGrid = EnemySpatialGrid(LEVEL1_CONFIG.spatialGridCellM)
+    @Volatile var lastUpdateEnemiesMs: Float = 0f
+        private set
+    @Volatile var activeGroupCount: Int = 0
+        private set
+    @Volatile var collapsedGroupCount: Int = 0
+        private set
+    private val groupByIdScratch: HashMap<Int, GroupSpawn> = HashMap()
+    private var pathReqGoalX: FloatArray = FloatArray(64)
+    private var pathReqGoalZ: FloatArray = FloatArray(64)
+
     // Step-based floor locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
     @Volatile var stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled
     @Volatile var stepLengthM: Float = LEVEL1_CONFIG.stepLengthM
@@ -268,6 +306,31 @@ class DungeonSimulation(
         mmRootBobScale = state.mmRootBobScale.coerceIn(0.00f, 1.80f)
         mmVerticalTrajEnabled = state.mmVerticalTrajEnabled
         mmShowTrajectoryDebug = state.mmShowTrajectoryDebug
+
+        groupActivateRadiusM = state.groupActivateRadiusM.coerceIn(12f, 60f)
+        groupDeactivateRadiusM = state.groupDeactivateRadiusM.coerceIn(groupActivateRadiusM + 4f, 80f)
+        npcFullAiRadiusM = state.npcFullAiRadiusM.coerceIn(8f, groupActivateRadiusM)
+        npcFullAiHz = state.npcFullAiHz.coerceIn(2f, 30f)
+        npcIdleHz = state.npcIdleHz.coerceIn(1f, 15f)
+        groupLeashRadiusM = state.groupLeashRadiusM.coerceIn(10f, 50f)
+        groupLeashTimeoutSec = state.groupLeashTimeoutSec.coerceIn(1f, 20f)
+        spatialGridCellM = state.spatialGridCellM.coerceIn(2f, 24f)
+        packDecisionHz = state.packDecisionHz.coerceIn(1f, 15f)
+        packAlertSec = state.packAlertSec.coerceIn(0.1f, 2.0f)
+        packRingRadiusM = state.packRingRadiusM.coerceIn(1.5f, 5.0f)
+        packSlotMinRadiusM = state.packSlotMinRadiusM.coerceIn(1.2f, packRingRadiusM)
+        packSlotObstacleAngleDeg = state.packSlotObstacleAngleDeg.coerceIn(5f, 60f)
+        packSlotReassignSec = state.packSlotReassignSec.coerceIn(0.3f, 5.0f)
+        packAttackPauseMinSec = state.packAttackPauseMinSec.coerceIn(0.1f, 3.0f)
+        packAttackPauseMaxSec = state.packAttackPauseMaxSec.coerceIn(packAttackPauseMinSec, 4.0f)
+        packArcThresholdDeg = state.packArcThresholdDeg.coerceIn(10f, 120f)
+        packBrakeGain = state.packBrakeGain.coerceIn(0.5f, 12.0f)
+        packSlotStopDistM = state.packSlotStopDistM.coerceIn(0.05f, 0.8f)
+        packSlotResumeDistM = state.packSlotResumeDistM.coerceIn(packSlotStopDistM + 0.05f, 1.8f)
+        packWolfMinSepM = state.packWolfMinSepM.coerceIn(0.3f, 2.0f)
+        packPathCooldownSec = state.packPathCooldownSec.coerceIn(0.1f, 2.0f)
+        packRingCenterSmoothRate = state.packRingCenterSmoothRate.coerceIn(1f, 20f)
+        showPackDebug = state.showPackDebug
 
         stepMoveEnabled = state.stepMoveEnabled
         stepLengthM = state.stepLengthM.coerceIn(0.25f, 1.8f)
@@ -464,6 +527,15 @@ class DungeonSimulation(
                     e.maxHp = (e.maxHp * ratio).coerceAtLeast(1f)
                     if (e.hp > 0f) {
                         e.hp = (e.hp * ratio).coerceIn(1f, e.maxHp)
+                    }
+                }
+                for (g in floor.groupSpawns) {
+                    if (g.active) continue
+                    for (m in g.members) {
+                        m.maxHp = (m.maxHp * ratio).coerceAtLeast(1f)
+                        if (m.alive && m.hp > 0f) {
+                            m.hp = (m.hp * ratio).coerceIn(1f, m.maxHp)
+                        }
                     }
                 }
             }
@@ -864,6 +936,22 @@ class DungeonSimulation(
         lastHitEnemyId = null
         anvilRestUsed = false
         anvilSharpenPurchases = 0
+        packBrains.clear()
+        groupByIdScratch.clear()
+        for (gi in floor.groupSpawns.indices) {
+            val g = floor.groupSpawns[gi]
+            groupByIdScratch[g.groupId] = g
+        }
+        enemySpatialGrid.configure(
+            floor.width * floor.cellSizeMeters,
+            floor.height * floor.cellSizeMeters,
+            spatialGridCellM
+        )
+        enemySpatialGrid.clear()
+        lastUpdateEnemiesMs = 0f
+        activeGroupCount = 0
+        collapsedGroupCount = 0
+        updateGroupActivation(0f)
         hero.snapPrevState()
     }
 
@@ -3314,29 +3402,281 @@ class DungeonSimulation(
             toastTimer = 3.5f
             shakeIntensity = 0.28f
         }
+
+        // Persist death in GroupSpawn so killed enemies never respawn on collapse/reactivation
+        if (e.groupId >= 0) {
+            val g = groupByIdScratch[e.groupId] ?: floor.groupSpawns.firstOrNull { it.groupId == e.groupId }
+            val m = g?.findMemberById(e.id)
+            if (m != null) {
+                m.alive = false
+                m.hp = 0f
+                m.carriesCryptKey = false
+            }
+        }
+        if (e.kind == EnemyKind.HOUND && e.packId > 0) {
+            packBrains[e.packId]?.removeMember(e)
+        }
+    }
+
+    private fun currentPackTuning(): PackTuning = PackTuning(
+        decisionIntervalSec = (1f / packDecisionHz.coerceAtLeast(1f)).coerceIn(0.05f, 1.0f),
+        alertSec = packAlertSec,
+        ringRadiusM = packRingRadiusM,
+        slotMinRadiusM = packSlotMinRadiusM,
+        slotObstacleAngleDeg = packSlotObstacleAngleDeg,
+        slotReassignSec = packSlotReassignSec,
+        attackPauseMinSec = packAttackPauseMinSec,
+        attackPauseMaxSec = packAttackPauseMaxSec,
+        slotStopDistM = packSlotStopDistM,
+        slotResumeDistM = packSlotResumeDistM,
+        ringCenterSmoothRate = packRingCenterSmoothRate
+    )
+
+    private fun updateGroupActivation(dt: Float) {
+        val groups = floor.groupSpawns
+        if (groups.isEmpty()) {
+            activeGroupCount = 0
+            collapsedGroupCount = 0
+            return
+        }
+        val actR = groupActivateRadiusM
+        val deactR = groupDeactivateRadiusM.coerceAtLeast(actR + 2f)
+        val actRSq = actR * actR
+        val deactRSq = deactR * deactR
+        val leashRSq = groupLeashRadiusM * groupLeashRadiusM
+
+        var activeCnt = 0
+        var collapsedCnt = 0
+        for (gi in groups.indices) {
+            val g = groups[gi]
+            groupByIdScratch[g.groupId] = g
+            val dx = hero.x - g.homeX
+            val dz = hero.z - g.homeZ
+            val distSq = dx * dx + dz * dz
+
+            if (!g.active) {
+                if (g.aliveCount() > 0 && distSq <= actRSq) {
+                    val pack = if (g.kind == EnemyKind.HOUND && g.packId > 0) {
+                        packBrains.getOrPut(g.packId) { PackBrain(g.packId, g.groupId, g.homeX, g.homeZ) }.also {
+                            it.reset()
+                            it.clearMembers()
+                        }
+                    } else null
+                    for (mi in g.members.indices) {
+                        val m = g.members[mi]
+                        if (!m.alive || m.hp <= 0f) continue
+                        val spawned = DungeonGenerator.spawnEnemy(
+                            id = m.enemyId,
+                            kind = g.kind,
+                            x = m.x,
+                            z = m.z,
+                            floor = floor.floorNumber,
+                            rng = Random(m.rngSeed),
+                            tuning = tuning,
+                            packId = m.packId,
+                            aggroRadius = m.aggroRadius,
+                            groupId = g.groupId,
+                            memberSlotIndex = m.slotIndex,
+                            homeX = m.homeX,
+                            homeZ = m.homeZ
+                        )
+                        spawned.carriesCryptKey = m.carriesCryptKey
+                        spawned.y = floor.terrainHeightAtSim(spawned.x, spawned.z)
+                        spawned.yaw = m.yaw
+                        spawned.maxHp = m.maxHp.coerceAtLeast(1f)
+                        spawned.hp = m.hp.coerceIn(1f, spawned.maxHp)
+                        spawned.snapPrevState()
+                        floor.enemies.add(spawned)
+                        pack?.addMember(spawned)
+                    }
+                    g.active = true
+                    g.leashOutTimer = 0f
+                    g.returningHome = false
+                    activeCnt++
+                } else {
+                    collapsedCnt++
+                }
+            } else {
+                var aliveInFloor = 0
+                var inCombat = false
+                var anyReturning = false
+                var anyAggro = false
+                val pack = if (g.kind == EnemyKind.HOUND && g.packId > 0) packBrains[g.packId] else null
+
+                for (ei in floor.enemies.indices) {
+                    val e = floor.enemies[ei]
+                    if (e.groupId != g.groupId || e.hp <= 0f) continue
+                    aliveInFloor++
+                    if (e.aggroed) anyAggro = true
+                    if (e.wolfReturningHome) anyReturning = true
+                    if (e.aggroed || e.state == EnemyAiState.WINDUP || e.state == EnemyAiState.RECOVER || e.state == EnemyAiState.STUNNED || e.bleedTimer > 0f) {
+                        inCombat = true
+                    }
+                }
+                if (pack != null && pack.isInCombat()) {
+                    inCombat = true
+                }
+
+                if (aliveInFloor == 0) {
+                    packBrains.remove(g.packId)
+                    g.active = false
+                    g.leashOutTimer = 0f
+                    g.returningHome = false
+                    collapsedCnt++
+                    continue
+                }
+
+                // Leash timer: if hero stays > LEASH_RADIUS from group home for > 6s, return home & drop aggro
+                if (inCombat || anyAggro) {
+                    if (distSq > leashRSq) {
+                        g.leashOutTimer += dt
+                        if (g.leashOutTimer >= groupLeashTimeoutSec) {
+                            g.leashOutTimer = 0f
+                            g.returningHome = true
+                            if (pack != null) {
+                                pack.beginReturn()
+                            } else {
+                                for (ei in floor.enemies.indices) {
+                                    val e = floor.enemies[ei]
+                                    if (e.groupId != g.groupId) continue
+                                    e.aggroed = false
+                                    e.wolfReturningHome = true
+                                    if (e.state != EnemyAiState.STUNNED) {
+                                        e.state = EnemyAiState.CHASE
+                                    }
+                                }
+                            }
+                            inCombat = false
+                            anyReturning = true
+                        }
+                    } else {
+                        g.leashOutTimer = 0f
+                    }
+                } else {
+                    g.leashOutTimer = 0f
+                    if (!anyReturning) {
+                        g.returningHome = false
+                    }
+                }
+
+                // Collapse back to GroupSpawn when out of combat and hero beyond DEACTIVATE_RADIUS
+                if (!inCombat && distSq > deactRSq) {
+                    val wasReturning = g.returningHome || anyReturning
+                    for (ei in floor.enemies.size - 1 downTo 0) {
+                        val e = floor.enemies[ei]
+                        if (e.groupId != g.groupId) continue
+                        val m = g.findMemberById(e.id)
+                        if (m != null) {
+                            if (e.hp > 0f) {
+                                m.alive = true
+                                m.x = if (wasReturning) m.homeX else e.x
+                                m.z = if (wasReturning) m.homeZ else e.z
+                                m.yaw = e.yaw
+                                m.hp = e.hp
+                                m.maxHp = e.maxHp
+                                m.carriesCryptKey = e.carriesCryptKey
+                            } else {
+                                m.alive = false
+                                m.hp = 0f
+                                m.carriesCryptKey = false
+                            }
+                        }
+                        floor.enemies.removeAt(ei)
+                    }
+                    if (g.kind == EnemyKind.HOUND && g.packId > 0) {
+                        packBrains.remove(g.packId)
+                    }
+                    g.active = false
+                    g.leashOutTimer = 0f
+                    g.returningHome = false
+                    collapsedCnt++
+                } else {
+                    activeCnt++
+                }
+            }
+        }
+        activeGroupCount = activeCnt
+        collapsedGroupCount = collapsedCnt
     }
 
     private fun updateEnemies(dt: Float, audioQueue: MutableList<AudioEvent>): String? {
+        val startNs = System.nanoTime()
         var lastKiller: String? = null
         val summons = summonsBuffer
         summons.clear()
 
-        val tick = enemySimTick++
+        enemySimTick++
         lastStepAiUpdates = 0
         lastStepPathCalcs = 0
-        val useStagger = perfStaggeredAi
         val useAllocFree = perfAllocFreeAstar
-        val aiInterval = Level1Config.AI_UPDATE_INTERVAL_STEPS
+
+        // 1. Activate / leash / collapse lightweight NPC groups
+        updateGroupActivation(dt)
 
         val enemyCount = floor.enemies.size
         var pathReqCount = 0
         if (pathReqEnemyIdx.size < enemyCount) {
             pathReqEnemyIdx = IntArray(enemyCount + 16)
             pathReqDistSq = FloatArray(enemyCount + 16)
+            pathReqGoalX = FloatArray(enemyCount + 16)
+            pathReqGoalZ = FloatArray(enemyCount + 16)
         }
 
-        // First pass: timers, staggered AI decisions, pathfinding requests (budgeted below)
-        val sleepDistSq = 28f * 28f
+        // 2. Rebuild 8 m spatial hash grid once per step (O(n))
+        enemySpatialGrid.configure(
+            floor.width * floor.cellSizeMeters,
+            floor.height * floor.cellSizeMeters,
+            spatialGridCellM
+        )
+        enemySpatialGrid.clear()
+        for (i in 0 until enemyCount) {
+            val e = floor.enemies[i]
+            enemySpatialGrid.insert(i, e.x, e.z)
+            // Ensure ad-hoc hounds (e.g. from tests) with packId > 0 join a PackBrain
+            if (e.kind == EnemyKind.HOUND && e.packId > 0) {
+                val brain = packBrains.getOrPut(e.packId) { PackBrain(e.packId, e.groupId, e.homeX, e.homeZ) }
+                brain.addMember(e)
+            }
+        }
+
+        // 3. Update centralized wolf PackBrains (5 Hz decisions inside PackBrain.update)
+        val packCfg = currentPackTuning()
+        if (packBrains.isNotEmpty()) {
+            val blockedFn: (Float, Float, Float) -> Boolean = { px, pz, r -> !canStand(px, pz, r) }
+            val iter = packBrains.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                val brain = entry.value
+                // Prune dead references just in case tests mutated hp directly
+                for (mi in brain.members.size - 1 downTo 0) {
+                    if (brain.members[mi].hp <= 0f) {
+                        brain.removeMember(brain.members[mi])
+                    }
+                }
+                if (brain.members.isEmpty()) {
+                    iter.remove()
+                    continue
+                }
+                brain.update(
+                    dt = dt,
+                    heroX = hero.x,
+                    heroZ = hero.z,
+                    heroYaw = hero.yaw,
+                    cfg = packCfg,
+                    isBlocked = blockedFn,
+                    rng = rng,
+                    onBark = { audioQueue.add(AudioEvent.HOUND_BARK) }
+                )
+            }
+        }
+
+        val fullAiRSq = npcFullAiRadiusM * npcFullAiRadiusM
+        val fullAiInterval = (1f / npcFullAiHz.coerceAtLeast(1f)).coerceIn(0.02f, 1.0f)
+        val idleInterval = (1f / npcIdleHz.coerceAtLeast(1f)).coerceIn(0.05f, 1.5f)
+        val arcThresholdRad = packArcThresholdDeg * (PI.toFloat() / 180f)
+        val wolfMinSep = packWolfMinSepM
+
+        // 4. First pass: timers, distance-tiered AI decisions, pathfinding requests (budgeted below)
         for (i in 0 until enemyCount) {
             val e = floor.enemies[i]
             val dx = hero.x - e.x
@@ -3348,24 +3688,11 @@ class DungeonSimulation(
             val aggroRange = (baseAggro * tuning.enemyAggroFactor)
                 .coerceAtMost(LEVEL1_CONFIG.enemyMaxAggroRadiusCells * floor.cellSizeMeters)
 
-            // Sleep distant idle non-boss enemies: skip timers, animations, AI, and physics
-            if (distSq > sleepDistSq &&
-                distSq > aggroRange * aggroRange &&
-                e.state == EnemyAiState.IDLE &&
-                !e.aggroed &&
-                !e.kind.isBoss &&
-                e.bleedTimer <= 0f &&
-                e.hitFlash <= 0f &&
-                e.swingAnim <= 0f &&
-                e.attackCooldown <= 0f &&
-                e.vx == 0f && e.vz == 0f
-            ) {
-                continue
-            }
-
             if (e.hitFlash > 0f) e.hitFlash = (e.hitFlash - dt * 5.5f).coerceAtLeast(0f)
             if (e.swingAnim > 0f) e.swingAnim = (e.swingAnim - dt * 4.5f).coerceAtLeast(0f)
             if (e.attackCooldown > 0f) e.attackCooldown = (e.attackCooldown - dt).coerceAtLeast(0f)
+            if (e.wolfPathCooldown > 0f) e.wolfPathCooldown = (e.wolfPathCooldown - dt).coerceAtLeast(0f)
+            if (e.wolfGrowlCooldown > 0f) e.wolfGrowlCooldown = (e.wolfGrowlCooldown - dt).coerceAtLeast(0f)
 
             // Bleed DoT (Dummy is immune to lethal bleed)
             if (e.bleedTimer > 0f) {
@@ -3389,7 +3716,38 @@ class DungeonSimulation(
                 summons.add(DungeonGenerator.spawnEnemy(nextId++, EnemyKind.LOOTER, e.x - 2.0f, e.z + 1.0f, floor.floorNumber, rng, tuning).also { it.aggroed = true })
             }
 
-            val runAiThisStep = !useStagger || !e.aiHasDecision || ((tick + i) % aiInterval == 0)
+            val inFullRadius = distSq <= fullAiRSq || e.aggroed || e.kind.isBoss || e.wolfReturningHome
+            e.aiDecisionTimer -= dt
+            val runAiThisStep = !e.aiHasDecision || e.aiDecisionTimer <= 0f
+            if (runAiThisStep) {
+                e.aiDecisionTimer = if (inFullRadius) fullAiInterval else idleInterval
+            }
+
+            // Far idle band (18m..activation radius without aggro): idle checks at 4 Hz, no pathfinding
+            if (!inFullRadius && e.state == EnemyAiState.IDLE) {
+                if (e.vx != 0f || e.vz != 0f) {
+                    e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
+                    e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
+                    if (abs(e.vx) < 0.002f) e.vx = 0f
+                    if (abs(e.vz) < 0.002f) e.vz = 0f
+                }
+                if (runAiThisStep) {
+                    lastStepAiUpdates++
+                    e.aiHasDecision = true
+                    if (distSq <= aggroRange * aggroRange) {
+                        e.aggroed = true
+                        e.state = EnemyAiState.CHASE
+                        if (e.kind == EnemyKind.HOUND && e.packId > 0) {
+                            packBrains[e.packId]?.triggerAlert(hero.x, hero.z, packCfg) {
+                                audioQueue.add(AudioEvent.HOUND_BARK)
+                            }
+                        } else if (e.kind == EnemyKind.HOUND) {
+                            audioQueue.add(AudioEvent.HOUND_BARK)
+                        }
+                    }
+                }
+                continue
+            }
 
             when (e.state) {
                 EnemyAiState.STUNNED -> {
@@ -3403,8 +3761,8 @@ class DungeonSimulation(
                     if (e.vx != 0f || e.vz != 0f) {
                         e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
                         e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
-                        if (kotlin.math.abs(e.vx) < 0.002f) e.vx = 0f
-                        if (kotlin.math.abs(e.vz) < 0.002f) e.vz = 0f
+                        if (abs(e.vx) < 0.002f) e.vx = 0f
+                        if (abs(e.vz) < 0.002f) e.vz = 0f
                     }
                     if (runAiThisStep) {
                         lastStepAiUpdates++
@@ -3412,31 +3770,68 @@ class DungeonSimulation(
                         if (e.aggroed || distSq <= aggroRange * aggroRange) {
                             val newlyAggroed = !e.aggroed
                             e.aggroed = true
+                            e.wolfReturningHome = false
                             e.state = EnemyAiState.CHASE
                             if (newlyAggroed && e.kind == EnemyKind.HOUND) {
-                                audioQueue.add(AudioEvent.HOUND_BARK)
                                 if (e.packId > 0) {
-                                    for (pi in floor.enemies.indices) {
-                                        val mate = floor.enemies[pi]
-                                        if (mate.packId == e.packId && !mate.aggroed) {
-                                            mate.aggroed = true
-                                            if (mate.state == EnemyAiState.IDLE) {
-                                                mate.state = EnemyAiState.CHASE
-                                            }
-                                        }
+                                    packBrains[e.packId]?.triggerAlert(hero.x, hero.z, packCfg) {
+                                        audioQueue.add(AudioEvent.HOUND_BARK)
                                     }
+                                } else {
+                                    audioQueue.add(AudioEvent.HOUND_BARK)
                                 }
                             }
                         }
                     }
                 }
                 EnemyAiState.CHASE -> {
-                    val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.001f)
                     e.telegraphActive = false
-                    val desiredRange = e.kind.attackRange
-                    val dirX = dx / dist
-                    val dirZ = dz / dist
+                    val isPackWolf = e.kind == EnemyKind.HOUND && e.packId > 0
+                    val pack = if (isPackWolf) packBrains[e.packId] else null
+
+                    // Choose single goal per role (no blending)
+                    val goalX: Float
+                    val goalZ: Float
+                    if (e.wolfReturningHome || pack?.state == PackState.RETURN) {
+                        goalX = e.homeX
+                        goalZ = e.homeZ
+                    } else if (isPackWolf && e.wolfRole == WolfRole.RING) {
+                        val rcx = pack?.ringCenterX ?: hero.x
+                        val rcz = pack?.ringCenterZ ?: hero.z
+                        val curAng = atan2(e.x - rcx, e.z - rcz)
+                        val slotAng = atan2(e.wolfSlotX - rcx, e.wolfSlotZ - rcz)
+                        val angErr = PackBrain.angleDiff(slotAng, curAng)
+                        if (abs(angErr) > arcThresholdRad) {
+                            val arcSign = if (angErr >= 0f) 1f else -1f
+                            val stepAng = curAng + arcSign * 0.48f
+                            goalX = rcx + sin(stepAng) * packRingRadiusM
+                            goalZ = rcz + cos(stepAng) * packRingRadiusM
+                        } else {
+                            goalX = e.wolfSlotX
+                            goalZ = e.wolfSlotZ
+                        }
+                    } else {
+                        goalX = hero.x
+                        goalZ = hero.z
+                    }
+
+                    val gdx = goalX - e.x
+                    val gdz = goalZ - e.z
+                    val gDist = hypot(gdx, gdz).coerceAtLeast(0.001f)
+                    val dirX = gdx / gDist
+                    val dirZ = gdz / gDist
+
                     if (e.stationary || e.isDummy) {
+                        e.aiHasClearLine = true
+                        e.aiSteerX = 0f
+                        e.aiSteerZ = 0f
+                        e.pathNeedsRecompute = false
+                    } else if (isPackWolf && pack?.state == PackState.ALERT) {
+                        e.aiHasClearLine = true
+                        e.aiSteerX = 0f
+                        e.aiSteerZ = 0f
+                        e.pathNeedsRecompute = false
+                    } else if (isPackWolf && e.wolfRole == WolfRole.RING && e.wolfAtSlot) {
                         e.aiHasClearLine = true
                         e.aiSteerX = 0f
                         e.aiSteerZ = 0f
@@ -3446,28 +3841,32 @@ class DungeonSimulation(
                         if (runAiThisStep) {
                             lastStepAiUpdates++
                             e.aiHasDecision = true
-                            val clearLine = dist <= 1.15f || hasLineClear(e.x, e.z, hero.x, hero.z, e.kind.radius)
+                            val clearLine = gDist <= 1.15f || hasLineClear(e.x, e.z, goalX, goalZ, e.kind.radius)
                             e.aiHasClearLine = clearLine
                             if (!clearLine && useAllocFree) {
+                                val canRecomputeWolf = !isPackWolf || e.wolfPathCooldown <= 0f
                                 val step = if (floor.level1 != null) floor.cellSizeMeters / LEVEL1_CONFIG.navGridSubdivisions.coerceAtLeast(1) else floor.cellSizeMeters
                                 val stx = kotlin.math.floor(e.x / step).toInt()
                                 val stz = kotlin.math.floor(e.z / step).toInt()
-                                val gtx = kotlin.math.floor(hero.x / step).toInt()
-                                val gtz = kotlin.math.floor(hero.z / step).toInt()
+                                val gtx = kotlin.math.floor(goalX / step).toInt()
+                                val gtz = kotlin.math.floor(goalZ / step).toInt()
                                 val startGoalChanged = e.pathStartTx != stx || e.pathStartTz != stz || e.pathGoalTx != gtx || e.pathGoalTz != gtz
                                 val exhausted = e.pathLength == 0 || e.pathIndex >= e.pathLength
-                                if (startGoalChanged && (e.pathTimer <= 0f || e.pathGoalTx != gtx || e.pathGoalTz != gtz || e.pathStepMeters != step || exhausted)) {
-                                    e.pathNeedsRecompute = true
-                                } else if (exhausted && e.pathTimer <= 0f) {
+                                if (canRecomputeWolf && (exhausted || (startGoalChanged && (e.pathTimer <= 0f || e.pathGoalTx != gtx || e.pathGoalTz != gtz || e.pathStepMeters != step)))) {
                                     e.pathNeedsRecompute = true
                                 }
                                 if (e.pathNeedsRecompute) {
                                     pathReqEnemyIdx[pathReqCount] = i
                                     pathReqDistSq[pathReqCount] = distSq
+                                    pathReqGoalX[pathReqCount] = goalX
+                                    pathReqGoalZ[pathReqCount] = goalZ
                                     pathReqCount++
                                 }
                             } else if (!clearLine && !useAllocFree) {
-                                computeEnemySteeringDir(e, hero.x, hero.z, dirX, dirZ, dist, dt, allowPathCalc = true, useAllocFree = false)
+                                if (!isPackWolf || e.wolfPathCooldown <= 0f) {
+                                    computeEnemySteeringDir(e, goalX, goalZ, dirX, dirZ, gDist, dt, allowPathCalc = true, useAllocFree = false)
+                                    if (isPackWolf) e.wolfPathCooldown = packPathCooldownSec
+                                }
                             } else {
                                 e.pathNeedsRecompute = false
                                 e.pathLength = 0
@@ -3477,7 +3876,6 @@ class DungeonSimulation(
                             }
                         }
 
-                        // Follow cached path / clear line & local whisker avoidance every step
                         if (e.aiHasClearLine || !useAllocFree) {
                             if (e.aiHasClearLine) {
                                 e.aiSteerX = dirX
@@ -3502,6 +3900,9 @@ class DungeonSimulation(
                             e.stateTimer = 0.32f
                         }
                         e.attackCooldown = e.kind.cooldownSec * tuning.enemyCooldownFactor * (0.85f + rng.nextFloat() * 0.3f)
+                        if (e.kind == EnemyKind.HOUND && e.packId > 0 && e.hasAttackToken) {
+                            packBrains[e.packId]?.releaseToken(e, packAttackPauseMinSec, packAttackPauseMaxSec, rng)
+                        }
                     }
                 }
                 EnemyAiState.RECOVER -> {
@@ -3514,147 +3915,192 @@ class DungeonSimulation(
             }
         }
 
-        // Budgeted pathfinding pass: sort requests by distance to hero (insertion sort, zero alloc)
+        // 5. Budgeted A* pathfinding pass (nearest requests first, max 2/step, zero alloc)
         if (useAllocFree && pathReqCount > 0) {
             for (a in 1 until pathReqCount) {
                 val keyIdx = pathReqEnemyIdx[a]
                 val keyDist = pathReqDistSq[a]
+                val keyGx = pathReqGoalX[a]
+                val keyGz = pathReqGoalZ[a]
                 var b = a - 1
                 while (b >= 0 && pathReqDistSq[b] > keyDist) {
                     pathReqEnemyIdx[b + 1] = pathReqEnemyIdx[b]
                     pathReqDistSq[b + 1] = pathReqDistSq[b]
+                    pathReqGoalX[b + 1] = pathReqGoalX[b]
+                    pathReqGoalZ[b + 1] = pathReqGoalZ[b]
                     b--
                 }
                 pathReqEnemyIdx[b + 1] = keyIdx
                 pathReqDistSq[b + 1] = keyDist
+                pathReqGoalX[b + 1] = keyGx
+                pathReqGoalZ[b + 1] = keyGz
             }
             val budget = minOf(pathReqCount, Level1Config.MAX_PATH_CALCS_PER_STEP)
             val useFine = floor.level1 != null
             val step = if (useFine) floor.cellSizeMeters / LEVEL1_CONFIG.navGridSubdivisions.coerceAtLeast(1) else floor.cellSizeMeters
             for (k in 0 until budget) {
                 val e = floor.enemies[pathReqEnemyIdx[k]]
-                computeEnemyPathInto(e, e.x, e.z, hero.x, hero.z, e.kind.radius, step)
+                computeEnemyPathInto(e, e.x, e.z, pathReqGoalX[k], pathReqGoalZ[k], e.kind.radius, step)
                 e.pathNeedsRecompute = false
-                e.pathTimer = 0.35f
+                if (e.kind == EnemyKind.HOUND && e.packId > 0) {
+                    e.wolfPathCooldown = packPathCooldownSec
+                    e.pathTimer = packPathCooldownSec
+                } else {
+                    e.pathTimer = 0.35f
+                }
                 lastStepPathCalcs++
             }
         }
 
-        // Second pass: movement, physics, separation, collision (sleeping distant idle enemies skipped)
+        // 6. Second pass: single-goal movement, braking, spatial-grid separation & collision
+        val sepQueryRad = maxOf(wolfMinSep, 1.35f)
         for (i in 0 until enemyCount) {
             val e = floor.enemies[i]
             val dx = hero.x - e.x
             val dz = hero.z - e.z
             val distSq = dx * dx + dz * dz
-            if (distSq > sleepDistSq &&
-                e.state == EnemyAiState.IDLE &&
-                !e.aggroed &&
-                !e.kind.isBoss &&
-                e.vx == 0f && e.vz == 0f
-            ) {
+
+            if (e.state == EnemyAiState.IDLE && !e.aggroed && !e.wolfReturningHome && e.vx == 0f && e.vz == 0f) {
                 continue
             }
+
             if (e.state == EnemyAiState.CHASE) {
                 val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.001f)
-                val dirX = dx / dist
-                val dirZ = dz / dist
+                val toHeroX = dx / dist
+                val toHeroZ = dz / dist
                 val desiredRange = e.kind.attackRange
+                val isPackWolf = e.kind == EnemyKind.HOUND && e.packId > 0
+                val pack = if (isPackWolf) packBrains[e.packId] else null
 
                 if (e.stationary || e.isDummy) {
                     e.vx = 0f
                     e.vz = 0f
-                    e.yaw = lerpAngle(e.yaw, atan2(dirX, dirZ), (7f * dt).coerceAtMost(1f))
+                    e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (7f * dt).coerceAtMost(1f))
                     val canDummySwing = !e.isDummy || !sandboxMode || dummyAttacksEnabled
                     if (canDummySwing && dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
-                        beginEnemyWindup(e, dirX, dirZ)
+                        beginEnemyWindup(e, toHeroX, toHeroZ)
                     }
-                } else {
-                    var moveX: Float
-                    var moveZ: Float
-                    if (useAllocFree) {
-                        computeEnemySteeringInto(e, dirX, dirZ)
-                        moveX = e.aiSteerX
-                        moveZ = e.aiSteerZ
+                } else if (e.wolfReturningHome || pack?.state == PackState.RETURN) {
+                    val hx = e.homeX - e.x
+                    val hz = e.homeZ - e.z
+                    val hDist = hypot(hx, hz)
+                    if (hDist <= 1.2f) {
+                        e.wolfReturningHome = false
+                        e.state = EnemyAiState.IDLE
+                        e.vx = 0f
+                        e.vz = 0f
                     } else {
-                        moveX = e.aiSteerX
-                        moveZ = e.aiSteerZ
-                    }
-
-                    var blockWindupByPack = false
-                    var holdFlankOrbit = false
-                    if (e.kind == EnemyKind.HOUND) {
-                        var packCount = 0
-                        var slotIdx = 0
-                        var packWindups = 0
-                        for (pi in 0 until enemyCount) {
-                            val mate = floor.enemies[pi]
-                            if (mate.kind != EnemyKind.HOUND) continue
-                            val samePack = if (e.packId > 0) {
-                                mate.packId == e.packId
-                            } else {
-                                val mdx = hero.x - mate.x
-                                val mdz = hero.z - mate.z
-                                mdx * mdx + mdz * mdz <= 100f
-                            }
-                            if (!samePack) continue
-                            packCount++
-                            if (mate.id < e.id) slotIdx++
-                            if (mate.id != e.id && mate.state == EnemyAiState.WINDUP) packWindups++
-                        }
-                        if (packCount >= 2) {
-                            val anchorAng = e.packId * 1.13f
-                            val targetAng = anchorAng + (2f * PI.toFloat() * slotIdx) / packCount
-                            val flankRad = (desiredRange * 1.22f).coerceAtLeast(1.45f)
-                            val fx = hero.x + sin(targetAng) * flankRad
-                            val fz = hero.z + cos(targetAng) * flankRad
-                            val toFx = fx - e.x
-                            val toFz = fz - e.z
-                            val fDist = hypot(toFx, toFz).coerceAtLeast(0.001f)
-
-                            if (dist < 7.5f) {
-                                val curAng = atan2(e.x - hero.x, e.z - hero.z)
-                                val angErr = normalizeAngle(targetAng - curAng)
-                                val orbitSign = if (angErr >= 0f) 1f else -1f
-                                // Radial vector from hero to wolf is (-dirX, -dirZ); tangent is (cos, -sin)
-                                val tanX = -dirZ * orbitSign
-                                val tanZ = dirX * orbitSign
-                                val steerFx = toFx / fDist
-                                val steerFz = toFz / fDist
-                                val flankWeight = ((7.5f - dist) / 5.0f).coerceIn(0f, 1f)
-                                val orbitBlend = if (abs(angErr) > 0.45f && dist < flankRad * 2.4f) 0.58f else 0.16f
-                                val rawX = steerFx * (1f - orbitBlend) + tanX * orbitBlend
-                                val rawZ = steerFz * (1f - orbitBlend) + tanZ * orbitBlend
-                                val rLen = hypot(rawX, rawZ).coerceAtLeast(0.001f)
-                                val bx = moveX * (1f - flankWeight) + (rawX / rLen) * flankWeight
-                                val bz = moveZ * (1f - flankWeight) + (rawZ / rLen) * flankWeight
-                                val bLen = hypot(bx, bz).coerceAtLeast(0.001f)
-                                moveX = bx / bLen
-                                moveZ = bz / bLen
-                                if (abs(angErr) > 0.55f && dist < flankRad * 1.9f && fDist > 0.65f) {
-                                    holdFlankOrbit = true
-                                }
-                            }
-                            if (packWindups >= 2 && dist > desiredRange * 0.72f) {
-                                blockWindupByPack = true
-                            }
-                        }
-                    }
-
-                    e.yaw = lerpAngle(
-                        e.yaw,
-                        if (dist <= desiredRange * 1.15f) atan2(dirX, dirZ) else atan2(moveX, moveZ),
-                        (9f * dt).coerceAtMost(1f)
-                    )
-
-                    if (!blockWindupByPack && dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
-                        beginEnemyWindup(e, dirX, dirZ)
-                    } else if (e.kind.isRanged && dist < 3.4f) {
+                        val hDirX = hx / hDist
+                        val hDirZ = hz / hDist
+                        if (useAllocFree) computeEnemySteeringInto(e, hDirX, hDirZ)
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
-                        val tx = -dirX * spd * 0.7f
-                        val tz = -dirZ * spd * 0.7f
+                        val tx = e.aiSteerX * spd
+                        val tz = e.aiSteerZ * spd
                         e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
                         e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
-                    } else if (holdFlankOrbit || dist > desiredRange * 0.82f) {
+                        e.yaw = lerpAngle(e.yaw, atan2(e.aiSteerX, e.aiSteerZ), (9f * dt).coerceAtMost(1f))
+                    }
+                } else if (isPackWolf && pack?.state == PackState.ALERT) {
+                    // Alert pause: stand still, bark already triggered, face hero
+                    e.vx *= (1f - 10f * dt).coerceAtLeast(0f)
+                    e.vz *= (1f - 10f * dt).coerceAtLeast(0f)
+                    e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (10f * dt).coerceAtMost(1f))
+                } else if (isPackWolf && e.wolfRole == WolfRole.ATTACKER) {
+                    // Single goal: run straight to hero and strike at attackRange
+                    if (useAllocFree) computeEnemySteeringInto(e, toHeroX, toHeroZ)
+                    val moveX = e.aiSteerX
+                    val moveZ = e.aiSteerZ
+                    e.yaw = lerpAngle(
+                        e.yaw,
+                        if (dist <= desiredRange * 1.15f) atan2(toHeroX, toHeroZ) else atan2(moveX, moveZ),
+                        (10f * dt).coerceAtMost(1f)
+                    )
+                    if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                        beginEnemyWindup(e, toHeroX, toHeroZ)
+                    } else {
+                        val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                        val tx = moveX * spd
+                        val tz = moveZ * spd
+                        e.vx += (tx - e.vx) * (10f * dt).coerceAtMost(1f)
+                        e.vz += (tz - e.vz) * (10f * dt).coerceAtMost(1f)
+                    }
+                } else if (isPackWolf && e.wolfRole == WolfRole.RING) {
+                    // Single goal: assigned slot on pack ring, arc around hero when angle diff > 45 deg, brake into slot
+                    val sdx = e.wolfSlotX - e.x
+                    val sdz = e.wolfSlotZ - e.z
+                    val distToSlot = hypot(sdx, sdz)
+                    if (e.wolfAtSlot && distToSlot <= packSlotResumeDistM) {
+                        e.vx = 0f
+                        e.vz = 0f
+                        e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (10f * dt).coerceAtMost(1f))
+                        if (e.wolfGrowlCooldown <= 0f) {
+                            audioQueue.add(AudioEvent.HOUND_BARK)
+                            e.wolfGrowlCooldown = 4.5f + rng.nextFloat() * 3.5f
+                        }
+                    } else if (distToSlot <= packSlotStopDistM) {
+                        e.wolfAtSlot = true
+                        e.vx = 0f
+                        e.vz = 0f
+                        e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (10f * dt).coerceAtMost(1f))
+                        if (e.wolfGrowlCooldown <= 0f) {
+                            e.wolfGrowlCooldown = 1.6f + rng.nextFloat() * 2.4f
+                        }
+                    } else {
+                        e.wolfAtSlot = false
+                        val rcx = pack?.ringCenterX ?: hero.x
+                        val rcz = pack?.ringCenterZ ?: hero.z
+                        val curAng = atan2(e.x - rcx, e.z - rcz)
+                        val slotAng = atan2(e.wolfSlotX - rcx, e.wolfSlotZ - rcz)
+                        val angErr = PackBrain.angleDiff(slotAng, curAng)
+                        val directX: Float
+                        val directZ: Float
+                        if (abs(angErr) > arcThresholdRad) {
+                            val arcSign = if (angErr >= 0f) 1f else -1f
+                            val stepAng = curAng + arcSign * 0.48f
+                            val ax = rcx + sin(stepAng) * packRingRadiusM - e.x
+                            val az = rcz + cos(stepAng) * packRingRadiusM - e.z
+                            val alen = hypot(ax, az).coerceAtLeast(0.001f)
+                            directX = ax / alen
+                            directZ = az / alen
+                        } else {
+                            val slen = distToSlot.coerceAtLeast(0.001f)
+                            directX = sdx / slen
+                            directZ = sdz / slen
+                        }
+                        if (useAllocFree) computeEnemySteeringInto(e, directX, directZ)
+                        val moveX = e.aiSteerX
+                        val moveZ = e.aiSteerZ
+                        val baseSpd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                        val spd = minOf(baseSpd, distToSlot * packBrakeGain)
+                        val tx = moveX * spd
+                        val tz = moveZ * spd
+                        e.vx += (tx - e.vx) * (10f * dt).coerceAtMost(1f)
+                        e.vz += (tz - e.vz) * (10f * dt).coerceAtMost(1f)
+                        e.yaw = lerpAngle(
+                            e.yaw,
+                            if (distToSlot < 0.8f) atan2(toHeroX, toHeroZ) else atan2(moveX, moveZ),
+                            (9f * dt).coerceAtMost(1f)
+                        )
+                    }
+                } else {
+                    // Non-pack NPCs (gravediggers, knights, dungeon enemies, bosses)
+                    if (useAllocFree) computeEnemySteeringInto(e, toHeroX, toHeroZ)
+                    val moveX = e.aiSteerX
+                    val moveZ = e.aiSteerZ
+                    e.yaw = lerpAngle(
+                        e.yaw,
+                        if (dist <= desiredRange * 1.15f) atan2(toHeroX, toHeroZ) else atan2(moveX, moveZ),
+                        (9f * dt).coerceAtMost(1f)
+                    )
+                    if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                        beginEnemyWindup(e, toHeroX, toHeroZ)
+                    } else if (e.kind.isRanged && dist < 3.4f) {
+                        val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                        val tx = -toHeroX * spd * 0.7f
+                        val tz = -toHeroZ * spd * 0.7f
+                        e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
+                        e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
+                    } else if (dist > desiredRange * 0.82f) {
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
                         val tx = moveX * spd
                         val tz = moveZ * spd
@@ -3671,20 +4117,26 @@ class DungeonSimulation(
                 e.vx = 0f
                 e.vz = 0f
             } else {
-                // Soft separation from other enemies (squared-distance fast reject, sqrt only on overlap)
+                // Soft separation via 8 m spatial hash grid (O(k) neighbors instead of O(n^2))
                 val er = e.kind.radius
-                for (j in 0 until enemyCount) {
-                    if (i == j) continue
-                    val other = floor.enemies[j]
-                    val sx = e.x - other.x
-                    val sz = e.z - other.z
-                    val minD = er + other.kind.radius + 0.08f
-                    val sdSq = sx * sx + sz * sz
-                    if (sdSq < minD * minD && sdSq > 0.000001f) {
-                        val sd = kotlin.math.sqrt(sdSq)
-                        val push = (minD - sd) * 5.5f * dt
-                        e.vx += (sx / sd) * push * 6f
-                        e.vz += (sz / sd) * push * 6f
+                enemySpatialGrid.forEachNearby(e.x, e.z, sepQueryRad) { j ->
+                    if (i != j && j < enemyCount) {
+                        val other = floor.enemies[j]
+                        val sx = e.x - other.x
+                        val sz = e.z - other.z
+                        val baseMin = er + other.kind.radius + 0.08f
+                        val minD = if (e.kind == EnemyKind.HOUND && other.kind == EnemyKind.HOUND && e.packId > 0 && e.packId == other.packId) {
+                            maxOf(baseMin, wolfMinSep)
+                        } else {
+                            baseMin
+                        }
+                        val sdSq = sx * sx + sz * sz
+                        if (sdSq < minD * minD && sdSq > 0.000001f) {
+                            val sd = kotlin.math.sqrt(sdSq)
+                            val push = (minD - sd) * 5.5f * dt
+                            e.vx += (sx / sd) * push * 6f
+                            e.vz += (sz / sd) * push * 6f
+                        }
                     }
                 }
 
@@ -3699,6 +4151,7 @@ class DungeonSimulation(
         }
 
         if (summons.isNotEmpty()) floor.enemies.addAll(summons)
+        lastUpdateEnemiesMs = (System.nanoTime() - startNs) / 1_000_000f
         return lastKiller
     }
 
@@ -6407,25 +6860,22 @@ class DungeonSimulation(
             if (l1 != null) {
                 val horizCount = l1.graveBlocks.count { it.orientation == GraveOrientation.HORIZONTAL }
                 val vertCount = l1.graveBlocks.size - horizCount
-                val houndsTotal = floor.enemies.count { it.kind == EnemyKind.HOUND }
-                val diggersTotal = floor.enemies.count { it.kind == EnemyKind.GRAVEDIGGER }
-                val totalEnemies = floor.enemies.size
+                var houndsTotal = floor.enemies.count { it.kind == EnemyKind.HOUND }
+                var diggersTotal = floor.enemies.count { it.kind == EnemyKind.GRAVEDIGGER }
+                var totalEnemies = floor.enemies.size
+                var houndPacks = 0
+                for (gi in floor.groupSpawns.indices) {
+                    val g = floor.groupSpawns[gi]
+                    val alive = g.aliveCount()
+                    if (g.kind == EnemyKind.HOUND && alive > 0) houndPacks++
+                    if (!g.active && alive > 0) {
+                        totalEnemies += alive
+                        if (g.kind == EnemyKind.HOUND) houndsTotal += alive
+                        else if (g.kind == EnemyKind.GRAVEDIGGER) diggersTotal += alive
+                    }
+                }
                 val area = l1.mapMetersW * l1.mapMetersH
                 val density = if (area > 0f) (totalEnemies / (area / 1000f)) else 0f
-                var houndPacks = 0
-                for (hi in floor.enemies.indices) {
-                    val he = floor.enemies[hi]
-                    if (he.kind != EnemyKind.HOUND || he.packId <= 0) continue
-                    var seen = false
-                    for (hj in 0 until hi) {
-                        val prev = floor.enemies[hj]
-                        if (prev.kind == EnemyKind.HOUND && prev.packId == he.packId) {
-                            seen = true
-                            break
-                        }
-                    }
-                    if (!seen) houndPacks++
-                }
                 com.example.model.Level1DebugSnapshot(
                     seed = l1.seed,
                     gridWidth = l1.gridWidth,
@@ -6469,7 +6919,10 @@ class DungeonSimulation(
                     mmClipLabel = hero.mmClipKind.label,
                     mmMatchCost = hero.mmMatchCost,
                     mmTrajCurvatureDeg = hero.mmTrajCurvatureDeg,
-                    mmTrajPointsXZ = trajPointsCopy
+                    mmTrajPointsXZ = trajPointsCopy,
+                    activeGroupsCount = activeGroupCount,
+                    collapsedGroupsCount = collapsedGroupCount,
+                    updateEnemiesMs = lastUpdateEnemiesMs
                 )
             } else {
                 com.example.model.Level1DebugSnapshot(
@@ -6495,10 +6948,19 @@ class DungeonSimulation(
                     mmClipLabel = hero.mmClipKind.label,
                     mmMatchCost = hero.mmMatchCost,
                     mmTrajCurvatureDeg = hero.mmTrajCurvatureDeg,
-                    mmTrajPointsXZ = trajPointsCopy
+                    mmTrajPointsXZ = trajPointsCopy,
+                    activeGroupsCount = activeGroupCount,
+                    collapsedGroupsCount = collapsedGroupCount,
+                    updateEnemiesMs = lastUpdateEnemiesMs
                 )
             }
         } else null
+
+        var totalEnemiesRemaining = floor.enemies.size
+        for (gi in floor.groupSpawns.indices) {
+            val g = floor.groupSpawns[gi]
+            if (!g.active) totalEnemiesRemaining += g.aliveCount()
+        }
 
         HudSnapshot(
             floor = floor.floorNumber,
@@ -6516,7 +6978,7 @@ class DungeonSimulation(
             runGold = runGold,
             runIron = runIron,
             kills = kills,
-            enemiesRemaining = floor.enemies.size,
+            enemiesRemaining = totalEnemiesRemaining,
             bagCount = bag.size,
             bagCapacity = BAG_CAPACITY,
             dashCooldownFrac = (hero.dashCooldown / dashCdMax).coerceIn(0f, 1f),

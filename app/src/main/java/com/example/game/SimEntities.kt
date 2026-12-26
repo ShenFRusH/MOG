@@ -632,7 +632,22 @@ class EnemySim(
     var y: Float = 0f,
     val isDummy: Boolean = false,
     val stationary: Boolean = false,
-    var carriesCryptKey: Boolean = false
+    var carriesCryptKey: Boolean = false,
+    val groupId: Int = -1,
+    val memberSlotIndex: Int = -1,
+    val homeX: Float = x,
+    val homeZ: Float = z,
+    var wolfRole: WolfRole = WolfRole.NONE,
+    var wolfSlotX: Float = x,
+    var wolfSlotZ: Float = z,
+    var wolfSlotAngle: Float = 0f,
+    var wolfAtSlot: Boolean = false,
+    var wolfPathCooldown: Float = 0f,
+    var wolfReturningHome: Boolean = false,
+    var aiDecisionTimer: Float = 0f,
+    var hasAttackToken: Boolean = false,
+    var singleWolfRetreating: Boolean = false,
+    var wolfGrowlCooldown: Float = 0f
 ) {
     var prevX: Float = x
     var prevY: Float = y
@@ -1107,7 +1122,8 @@ class DungeonFloor(
     val platforms: List<PlatformSurface> = emptyList(),
     val stairs: List<StairSurface> = emptyList(),
     val ramps: List<RampSurface> = emptyList(),
-    val heightField: PolygonHeightField? = null
+    val heightField: PolygonHeightField? = null,
+    val groupSpawns: MutableList<GroupSpawn> = mutableListOf()
 ) {
     val cellSizeMeters: Float get() = level1?.cellSize ?: 1.0f
 

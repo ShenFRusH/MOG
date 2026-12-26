@@ -223,7 +223,11 @@ object DungeonGenerator {
         rng: Random,
         tuning: DevTuningConfig = DevTuningConfig.DEFAULT,
         aggroRadius: Float = 22f,
-        packId: Int = -1
+        packId: Int = -1,
+        groupId: Int = -1,
+        memberSlotIndex: Int = -1,
+        homeX: Float = x,
+        homeZ: Float = z
     ): EnemySim {
         val floorDelta = (floor - 1).coerceAtLeast(0)
         val hpScale = if (kind.isBoss) 1f + floorDelta * 0.18f else 1f + floorDelta * 0.24f
@@ -245,7 +249,11 @@ object DungeonGenerator {
             armor = armor,
             attackCooldown = 0.4f + rng.nextFloat() * 0.5f,
             aggroRadius = aggroRadius,
-            packId = packId
+            packId = packId,
+            groupId = groupId,
+            memberSlotIndex = memberSlotIndex,
+            homeX = homeX,
+            homeZ = homeZ
         )
     }
 }

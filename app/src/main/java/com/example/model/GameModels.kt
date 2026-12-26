@@ -679,7 +679,10 @@ data class Level1DebugSnapshot(
     val mmClipLabel: String = "IDLE",
     val mmMatchCost: Float = 0f,
     val mmTrajCurvatureDeg: Float = 0f,
-    val mmTrajPointsXZ: List<Float> = emptyList()
+    val mmTrajPointsXZ: List<Float> = emptyList(),
+    val activeGroupsCount: Int = 0,
+    val collapsedGroupsCount: Int = 0,
+    val updateEnemiesMs: Float = 0f
 )
 
 data class StatBreakdown(

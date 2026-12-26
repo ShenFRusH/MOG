@@ -1452,7 +1452,8 @@ class DungeonAndRpgTest {
                     }
                 }
             }
-            assertTrue("Seed $seed enemies must stay outside damper zone", floor.enemies.all { it.z < damperStartY * cs })
+            assertTrue("Seed $seed generator must emit only lightweight GroupSpawns initially", floor.enemies.isEmpty())
+            assertTrue("Seed $seed group spawns must stay outside damper zone", floor.groupSpawns.all { g -> g.members.all { it.z < damperStartY * cs } })
             assertTrue("Seed $seed props must stay outside damper zone", floor.props.all { it.z < damperStartY * cs })
             assertTrue("Seed $seed chests must stay outside damper zone", floor.chests.all { it.z < damperStartY * cs })
 
@@ -1630,23 +1631,25 @@ class DungeonAndRpgTest {
                     assertTrue("Seed $seed yard chest must be reachable", visited[gy * l1.gridWidth + gx])
                 }
             }
-            val guards = floor.enemies.filter { it.kind == EnemyKind.ARMORED_GUARD }
-            assertEquals("Seed $seed must have ${cfg.armoredGuardCount} armored guards", cfg.armoredGuardCount, guards.size)
-            assertEquals("Seed $seed exactly one guard must carry crypt key", 1, guards.count { it.carriesCryptKey })
-            for (guard in guards) {
+            val guardGroups = floor.groupSpawns.filter { it.kind == EnemyKind.ARMORED_GUARD }
+            val guardMembers = guardGroups.flatMap { it.members }
+            assertEquals("Seed $seed must have ${cfg.armoredGuardCount} armored guards", cfg.armoredGuardCount, guardMembers.size)
+            assertEquals("Seed $seed exactly one guard must carry crypt key", 1, guardMembers.count { it.carriesCryptKey })
+            for (guard in guardMembers) {
                 assertTrue("Seed $seed guard must be in row gap 4..5 (y in 16..18), got ${guard.z}", guard.z >= 16f && guard.z < 18f)
                 assertTrue("Seed $seed guard must be >= 4 cells from fence, got ${guard.x}", guard.x >= 4f && guard.x <= 94f)
                 val gx = (guard.x / cs).toInt().coerceIn(0, l1.gridWidth - 1)
                 val gy = (guard.z / cs).toInt().coerceIn(0, l1.gridHeight - 1)
                 assertTrue("Seed $seed guard must be reachable", visited[gy * l1.gridWidth + gx])
             }
-            val gravediggers = floor.enemies.filter { it.kind == EnemyKind.GRAVEDIGGER }
+            val diggerGroups = floor.groupSpawns.filter { it.kind == EnemyKind.GRAVEDIGGER }
+            val diggerMembers = diggerGroups.flatMap { it.members }
             assertEquals(
                 "Seed $seed must have ${cfg.gravediggersPerGraveBlock} gravediggers per cemetery",
                 l1.graveBlocks.size * cfg.gravediggersPerGraveBlock,
-                gravediggers.size
+                diggerMembers.size
             )
-            for (digger in gravediggers) {
+            for (digger in diggerMembers) {
                 val dx = (digger.x / cs).toInt()
                 val dy = (digger.z / cs).toInt()
                 val inAnyGrave = l1.graveBlocks.any { gb ->
@@ -1654,23 +1657,23 @@ class DungeonAndRpgTest {
                 }
                 assertTrue("Seed $seed gravedigger must be inside a grave block ($dx,$dy)", inAnyGrave)
             }
-            val hounds = floor.enemies.filter { it.kind == EnemyKind.HOUND }
+            val houndGroups = floor.groupSpawns.filter { it.kind == EnemyKind.HOUND }
+            val houndMembers = houndGroups.flatMap { it.members }
             assertEquals(
                 "Seed $seed must have ${cfg.wolvesPerTreeBlock} wolves per tree block",
                 l1.treeBlocks.size * cfg.wolvesPerTreeBlock,
-                hounds.size
+                houndMembers.size
             )
-            val packs = hounds.groupBy { it.packId }
-            assertEquals("Seed $seed hound pack count must match treeBlocks", l1.treeBlocks.size, packs.size)
-            for ((pid, members) in packs) {
-                assertTrue("Seed $seed hound packId must be positive, got $pid", pid > 0)
-                assertEquals("Seed $seed pack $pid must have ${cfg.wolvesPerTreeBlock} wolves", cfg.wolvesPerTreeBlock, members.size)
-                val tb = l1.treeBlocks[pid - 1]
-                for (w in members) {
+            assertEquals("Seed $seed hound pack count must match treeBlocks", l1.treeBlocks.size, houndGroups.size)
+            for (hg in houndGroups) {
+                assertTrue("Seed $seed hound packId must be positive, got ${hg.packId}", hg.packId > 0)
+                assertEquals("Seed $seed pack ${hg.packId} must have ${cfg.wolvesPerTreeBlock} wolves", cfg.wolvesPerTreeBlock, hg.members.size)
+                val tb = l1.treeBlocks[hg.packId - 1]
+                for (w in hg.members) {
                     val wx = (w.x / cs).toInt()
                     val wy = (w.z / cs).toInt()
                     assertTrue(
-                        "Seed $seed wolf must be inside tree block $pid ($wx,$wy)",
+                        "Seed $seed wolf must be inside tree block ${hg.packId} ($wx,$wy)",
                         wx in tb.cellX until (tb.cellX + tb.widthCells) && wy in tb.cellY until (tb.cellY + tb.heightCells)
                     )
                 }
@@ -1693,7 +1696,8 @@ class DungeonAndRpgTest {
         assertEquals(la.graves.size, lb.graves.size)
         assertEquals(la.trees.size, lb.trees.size)
         assertTrue(la.heightGrid.contentEquals(lb.heightGrid))
-        assertEquals(a.enemies.size, b.enemies.size)
+        assertEquals(a.groupSpawns.size, b.groupSpawns.size)
+        assertEquals(a.groupSpawns.sumOf { it.totalCount }, b.groupSpawns.sumOf { it.totalCount })
         assertEquals(a.chests.size, b.chests.size)
     }
 
@@ -3780,6 +3784,11 @@ class DungeonAndRpgTest {
         sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
         sim.dismissLevel1Note()
 
+        val keyGroup = sim.floor.groupSpawns.first { it.kind == EnemyKind.ARMORED_GUARD && it.hasCryptKey() }
+        sim.hero.x = keyGroup.homeX
+        sim.hero.z = keyGroup.homeZ + 2.0f
+        sim.step(0.02f)
+
         val keyKnight = sim.floor.enemies.first { it.kind == EnemyKind.ARMORED_GUARD && it.carriesCryptKey }
         sim.hero.x = keyKnight.x
         sim.hero.z = keyKnight.z + 1.0f
@@ -3807,6 +3816,51 @@ class DungeonAndRpgTest {
     }
 
     @Test
+    fun groupSpawnActivationAndCollapsePreserveStateAndKey() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+
+        val knightGroup = sim.floor.groupSpawns.first { it.kind == EnemyKind.ARMORED_GUARD }
+        assertTrue("Far knight group must start collapsed", !knightGroup.active)
+
+        // Move hero within ACTIVATE_RADIUS (30 m)
+        sim.hero.x = knightGroup.homeX
+        sim.hero.z = knightGroup.homeZ + 12f
+        sim.step(0.02f)
+        assertTrue("Knight group must activate inside 30 m", knightGroup.active)
+        val spawned = sim.floor.enemies.filter { it.groupId == knightGroup.groupId }
+        assertEquals(2, spawned.size)
+
+        // Kill non-key knight, damage key knight, clear combat to allow collapse
+        val nonKey = spawned.first { !it.carriesCryptKey }
+        val keyHolder = spawned.first { it.carriesCryptKey }
+        nonKey.hp = 0f
+        keyHolder.hp = (keyHolder.maxHp * 0.45f).coerceAtLeast(1f)
+        val savedHp = keyHolder.hp
+        sim.step(0.02f)
+        assertEquals(1, knightGroup.aliveCount())
+
+        keyHolder.aggroed = false
+        keyHolder.state = com.example.game.EnemyAiState.IDLE
+        sim.hero.x = knightGroup.homeX
+        sim.hero.z = knightGroup.homeZ + 46f
+        sim.step(0.02f)
+        assertTrue("Out-of-combat group must collapse beyond 40 m", !knightGroup.active)
+        assertTrue(knightGroup.hasCryptKey())
+
+        // Reactivate: dead knight stays dead, survivor keeps HP & crypt key
+        sim.hero.x = knightGroup.homeX
+        sim.hero.z = knightGroup.homeZ + 12f
+        sim.step(0.02f)
+        val reactivated = sim.floor.enemies.filter { it.groupId == knightGroup.groupId }
+        assertEquals("Killed knight must never respawn", 1, reactivated.size)
+        assertTrue("Survivor must preserve crypt key", reactivated[0].carriesCryptKey)
+        assertEquals(savedHp, reactivated[0].hp, 0.01f)
+    }
+
+    @Test
     fun wolfPackFlanksHeroFromDistinctAngles() {
         val input = InputState(clockMs = { 1_000L })
         val sim = DungeonSimulation(input)
@@ -3814,11 +3868,12 @@ class DungeonAndRpgTest {
         sim.dismissLevel1Note()
         val l1 = sim.floor.level1!!
         sim.floor.enemies.clear()
+        sim.packBrains.clear()
         val hx = l1.spawnX
         val hz = l1.spawnY
         sim.hero.x = hx
         sim.hero.z = hz
-        // Spawn a tight pack of 5 hounds all on the same side (+Z) so flanking must spread them around hero
+        // Spawn a tight pack of 5 hounds all on the same side (+Z) so PackBrain spreads them around the ring
         for (i in 0 until 5) {
             sim.floor.enemies.add(
                 DungeonGenerator.spawnEnemy(900 + i, EnemyKind.HOUND, hx + (i - 2) * 0.15f, hz + 3.2f, 1, Random(i), packId = 77).apply {
@@ -3827,14 +3882,16 @@ class DungeonAndRpgTest {
                 }
             )
         }
-        repeat(60) {
+        repeat(120) {
             sim.hero.hp = sim.stats.maxHp.toFloat()
             sim.step(0.02f)
+            val attackers = sim.floor.enemies.count { it.hasAttackToken }
+            assertTrue("Pack of 5 must issue at most 2 attack tokens, got $attackers", attackers <= 2)
         }
         val angles = sim.floor.enemies.map { kotlin.math.atan2(it.x - hx, it.z - hz) }
         val minAng = angles.minOrNull()!!
         val maxAng = angles.maxOrNull()!!
-        assertTrue("Wolf pack should spread tangentially around hero (span=${maxAng - minAng})", (maxAng - minAng) > 0.6f)
+        assertTrue("Wolf pack should spread around hero ring (span=${maxAng - minAng})", (maxAng - minAng) > 1.2f)
     }
 
     @Test

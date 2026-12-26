@@ -103,6 +103,34 @@ data class Level1Config(
     val enemyMaxAggroRadiusCells: Float = 12f,
     val enemyDefaultAggroRadiusCells: Float = 8.5f,
 
+    // Distance-based NPC group activation, leash & spatial grid
+    val groupActivateRadiusM: Float = 30.0f,
+    val groupDeactivateRadiusM: Float = 40.0f,
+    val npcFullAiRadiusM: Float = 18.0f,
+    val npcFullAiHz: Float = 10.0f,
+    val npcIdleHz: Float = 4.0f,
+    val groupLeashRadiusM: Float = 25.0f,
+    val groupLeashTimeoutSec: Float = 6.0f,
+    val spatialGridCellM: Float = 8.0f,
+
+    // Wolf PackBrain (ring surround, attack tokens, braking & separation)
+    val packDecisionHz: Float = 5.0f,
+    val packAlertSec: Float = 0.50f,
+    val packRingRadiusM: Float = 2.60f,
+    val packSlotMinRadiusM: Float = 1.80f,
+    val packSlotObstacleAngleDeg: Float = 20.0f,
+    val packSlotReassignSec: Float = 1.50f,
+    val packAttackPauseMinSec: Float = 0.80f,
+    val packAttackPauseMaxSec: Float = 1.40f,
+    val packArcThresholdDeg: Float = 45.0f,
+    val packBrakeGain: Float = 4.0f,
+    val packSlotStopDistM: Float = 0.25f,
+    val packSlotResumeDistM: Float = 0.60f,
+    val packWolfMinSepM: Float = 0.80f,
+    val packPathCooldownSec: Float = 0.50f,
+    val packRingCenterSmoothRate: Float = 6.0f,
+    val showPackDebug: Boolean = false,
+
     // Offhand Torch mechanic (light from any map torch)
     val torchPickupRadiusCells: Float = 1.5f,
     val torchSwapDurationSec: Float = 0.35f,
@@ -499,7 +527,35 @@ data class Level1RuntimeDebugState(
     val jumpPrepSec: Float = LEVEL1_CONFIG.jumpPrepSec,
     val jumpAirDistM: Float = LEVEL1_CONFIG.jumpAirDistM,
     val jumpRecoveryDistM: Float = LEVEL1_CONFIG.jumpRecoveryDistM,
-    val jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec
+    val jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec,
+
+    // Distance-based NPC activation, leash & spatial grid
+    val groupActivateRadiusM: Float = LEVEL1_CONFIG.groupActivateRadiusM,
+    val groupDeactivateRadiusM: Float = LEVEL1_CONFIG.groupDeactivateRadiusM,
+    val npcFullAiRadiusM: Float = LEVEL1_CONFIG.npcFullAiRadiusM,
+    val npcFullAiHz: Float = LEVEL1_CONFIG.npcFullAiHz,
+    val npcIdleHz: Float = LEVEL1_CONFIG.npcIdleHz,
+    val groupLeashRadiusM: Float = LEVEL1_CONFIG.groupLeashRadiusM,
+    val groupLeashTimeoutSec: Float = LEVEL1_CONFIG.groupLeashTimeoutSec,
+    val spatialGridCellM: Float = LEVEL1_CONFIG.spatialGridCellM,
+
+    // Wolf PackBrain
+    val packDecisionHz: Float = LEVEL1_CONFIG.packDecisionHz,
+    val packAlertSec: Float = LEVEL1_CONFIG.packAlertSec,
+    val packRingRadiusM: Float = LEVEL1_CONFIG.packRingRadiusM,
+    val packSlotMinRadiusM: Float = LEVEL1_CONFIG.packSlotMinRadiusM,
+    val packSlotObstacleAngleDeg: Float = LEVEL1_CONFIG.packSlotObstacleAngleDeg,
+    val packSlotReassignSec: Float = LEVEL1_CONFIG.packSlotReassignSec,
+    val packAttackPauseMinSec: Float = LEVEL1_CONFIG.packAttackPauseMinSec,
+    val packAttackPauseMaxSec: Float = LEVEL1_CONFIG.packAttackPauseMaxSec,
+    val packArcThresholdDeg: Float = LEVEL1_CONFIG.packArcThresholdDeg,
+    val packBrakeGain: Float = LEVEL1_CONFIG.packBrakeGain,
+    val packSlotStopDistM: Float = LEVEL1_CONFIG.packSlotStopDistM,
+    val packSlotResumeDistM: Float = LEVEL1_CONFIG.packSlotResumeDistM,
+    val packWolfMinSepM: Float = LEVEL1_CONFIG.packWolfMinSepM,
+    val packPathCooldownSec: Float = LEVEL1_CONFIG.packPathCooldownSec,
+    val packRingCenterSmoothRate: Float = LEVEL1_CONFIG.packRingCenterSmoothRate,
+    val showPackDebug: Boolean = LEVEL1_CONFIG.showPackDebug
 ) {
     val computedDashPrepDistM: Float get() = LocomotionProfile.dashPrepDistM(stepLengthM)
     val computedDashPrepSec: Float get() = LocomotionProfile.dashPrepSec(stepLengthM, dashBurstDistM, dashBurstSec)
@@ -558,6 +614,30 @@ data class Level1RuntimeDebugState(
         appendLine("armCollisionEnabled = $armCollisionEnabled,")
         appendLine("armCollisionMarginM = ${"%.2f".format(armCollisionMarginM)}f,")
         appendLine("armMaxElbowBendDeg = ${"%.0f".format(armMaxElbowBendDeg)}f,")
+        appendLine("groupActivateRadiusM = ${"%.1f".format(groupActivateRadiusM)}f,")
+        appendLine("groupDeactivateRadiusM = ${"%.1f".format(groupDeactivateRadiusM)}f,")
+        appendLine("npcFullAiRadiusM = ${"%.1f".format(npcFullAiRadiusM)}f,")
+        appendLine("npcFullAiHz = ${"%.1f".format(npcFullAiHz)}f,")
+        appendLine("npcIdleHz = ${"%.1f".format(npcIdleHz)}f,")
+        appendLine("groupLeashRadiusM = ${"%.1f".format(groupLeashRadiusM)}f,")
+        appendLine("groupLeashTimeoutSec = ${"%.1f".format(groupLeashTimeoutSec)}f,")
+        appendLine("spatialGridCellM = ${"%.1f".format(spatialGridCellM)}f,")
+        appendLine("packDecisionHz = ${"%.1f".format(packDecisionHz)}f,")
+        appendLine("packAlertSec = ${"%.2f".format(packAlertSec)}f,")
+        appendLine("packRingRadiusM = ${"%.2f".format(packRingRadiusM)}f,")
+        appendLine("packSlotMinRadiusM = ${"%.2f".format(packSlotMinRadiusM)}f,")
+        appendLine("packSlotObstacleAngleDeg = ${"%.0f".format(packSlotObstacleAngleDeg)}f,")
+        appendLine("packSlotReassignSec = ${"%.2f".format(packSlotReassignSec)}f,")
+        appendLine("packAttackPauseMinSec = ${"%.2f".format(packAttackPauseMinSec)}f,")
+        appendLine("packAttackPauseMaxSec = ${"%.2f".format(packAttackPauseMaxSec)}f,")
+        appendLine("packArcThresholdDeg = ${"%.0f".format(packArcThresholdDeg)}f,")
+        appendLine("packBrakeGain = ${"%.1f".format(packBrakeGain)}f,")
+        appendLine("packSlotStopDistM = ${"%.2f".format(packSlotStopDistM)}f,")
+        appendLine("packSlotResumeDistM = ${"%.2f".format(packSlotResumeDistM)}f,")
+        appendLine("packWolfMinSepM = ${"%.2f".format(packWolfMinSepM)}f,")
+        appendLine("packPathCooldownSec = ${"%.2f".format(packPathCooldownSec)}f,")
+        appendLine("packRingCenterSmoothRate = ${"%.1f".format(packRingCenterSmoothRate)}f,")
+        appendLine("showPackDebug = $showPackDebug,")
         append("maxDynamicLights = $maxDynamicLights")
     }
 }

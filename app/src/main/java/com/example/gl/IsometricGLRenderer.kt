@@ -37,6 +37,7 @@ import com.example.game.NaturePropData
 import com.example.game.NaturePropKind
 import com.example.game.ObstacleKind
 import com.example.game.ObstacleSim
+import com.example.game.PackState
 import com.example.game.ParticleKind
 import com.example.game.ParticleSim
 import com.example.game.PropKind
@@ -46,6 +47,7 @@ import com.example.game.SectorKind
 import com.example.game.ThermalQualityController
 import com.example.game.TreeData
 import com.example.game.TreeSpecies
+import com.example.game.WolfRole
 import com.example.model.EnemyKind
 import com.example.model.HudSnapshot
 import com.example.model.ItemRarity
@@ -1845,6 +1847,7 @@ class IsometricGLRenderer(
                 drawRing(renderHeroX, hero.supportGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
             }
             drawTrajectoryDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
+            drawPackAndGroupDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
 
             // Soft camera-facing billboards for dust, smoke, and bandage mist
             val camBillboardYaw = (PI / 4.0).toFloat()
@@ -2613,8 +2616,10 @@ class IsometricGLRenderer(
         // Articulated hero model inside greybox polygon
         drawHero(heroPose, dt, heroY, heroX, heroZ, heroYaw)
 
-        // Stationary Training Dummy & any polygon enemies
+        // Stationary Training Dummy & any polygon enemies (skip beyond camera cull radius)
         val enemies = floor.enemies
+        val greyboxCullRad = LEVEL1_CONFIG.enemyCullRadiusMeters
+        val greyboxCullSq = greyboxCullRad * greyboxCullRad
         for (ei in enemies.indices) {
             val e = enemies[ei]
             val edx = e.x - e.prevX
@@ -2622,8 +2627,11 @@ class IsometricGLRenderer(
             val edy = e.y - e.prevY
             val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
             val ex = e.prevX + edx * eAlpha
-            val ey = e.prevY + edy * eAlpha
             val ez = e.prevZ + edz * eAlpha
+            val dxCam = ex - heroX
+            val dzCam = ez - heroZ
+            if (dxCam * dxCam + dzCam * dzCam > greyboxCullSq) continue
+            val ey = e.prevY + edy * eAlpha
             val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
             val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
             enemyRenderer.draw(lit, vpMatrix, textures, e, renderTime, groundY = ey, renderX = ex, renderZ = ez, renderYaw = eYaw, renderWalkCycle = eWalk)
@@ -2700,6 +2708,7 @@ class IsometricGLRenderer(
             drawRing(heroX, hero.supportGroundY + 0.024f, heroZ, hero.radius * 0.85f, 0.35f, 0.82f, 0.96f, 0.72f)
         }
         drawTrajectoryDebug(floor, heroX, heroY, heroZ)
+        drawPackAndGroupDebug(floor, heroX, heroY, heroZ)
 
         drawSoftParticles((PI / 4.0).toFloat(), isLevel1 = false)
         weaponTrailRenderer.draw(unlit, vpMatrix, textures)
@@ -3900,6 +3909,82 @@ class IsometricGLRenderer(
         }
         // Keep compiler happy when floor/hero anchor params remain available for debug overlay
         if (floor.width < 0 && heroY < -999f && heroX < -999f && heroZ < -999f) return
+    }
+
+    private fun drawPackAndGroupDebug(floor: DungeonFloor, heroX: Float, heroY: Float, heroZ: Float) {
+        if (!level1DebugState.showPackDebug) return
+        val actR = simulation.groupActivateRadiusM
+        val deactR = simulation.groupDeactivateRadiusM
+        val leashR = simulation.groupLeashRadiusM
+        val ringR = simulation.packRingRadiusM
+
+        // Hero activation / deactivation radii
+        drawRing(heroX, heroY + 0.04f, heroZ, actR, 0.25f, 0.85f, 0.95f, 0.35f)
+        drawRing(heroX, heroY + 0.03f, heroZ, deactR, 0.45f, 0.58f, 0.82f, 0.20f)
+
+        // Group home markers & leash radii
+        val groups = floor.groupSpawns
+        for (gi in groups.indices) {
+            val g = groups[gi]
+            val dx = g.homeX - heroX
+            val dz = g.homeZ - heroZ
+            if (dx * dx + dz * dz > 58f * 58f && !g.active) continue
+            val gy = floor.terrainHeightAtSim(g.homeX, g.homeZ) + 0.05f
+            if (g.active) {
+                val lr = if (g.leashOutTimer > 0f) 0.98f else 0.42f
+                val lg = if (g.leashOutTimer > 0f) 0.58f else 0.72f
+                val lb = if (g.leashOutTimer > 0f) 0.18f else 0.95f
+                drawRing(g.homeX, gy, g.homeZ, leashR, lr, lg, lb, 0.28f)
+                drawRing(g.homeX, gy + 0.01f, g.homeZ, 0.55f, 0.32f, 0.92f, 0.48f, 0.75f)
+            } else if (g.aliveCount() > 0) {
+                drawRing(g.homeX, gy, g.homeZ, 0.55f, 0.58f, 0.62f, 0.68f, 0.45f)
+            }
+        }
+
+        // Wolf packs: ring, slots, role colors & attack tokens
+        for (brain in simulation.packBrains.values) {
+            val rcx = brain.ringCenterX
+            val rcz = brain.ringCenterZ
+            val rcy = floor.terrainHeightAtSim(rcx, rcz) + 0.055f
+            val (rr, rg, rb) = when (brain.state) {
+                PackState.REST -> Triple(0.55f, 0.58f, 0.62f)
+                PackState.ALERT -> Triple(0.98f, 0.72f, 0.20f)
+                PackState.SURROUND -> Triple(0.30f, 0.85f, 0.90f)
+                PackState.ATTACK -> Triple(0.95f, 0.28f, 0.22f)
+                PackState.RETURN -> Triple(0.48f, 0.62f, 0.92f)
+            }
+            if (brain.state != PackState.REST) {
+                drawRing(rcx, rcy, rcz, ringR, rr, rg, rb, 0.62f)
+            }
+            // Assigned slots on the ring
+            for (si in 0 until brain.slotCount) {
+                val sx = brain.slotXAt(si)
+                val sz = brain.slotZAt(si)
+                val sy = floor.terrainHeightAtSim(sx, sz) + 0.06f
+                drawRing(sx, sy, sz, 0.24f, rr, rg, rb, 0.72f)
+                drawGroundSprite(sx, sy - 0.005f, sz, 0.38f, 0.38f, 0f, textures.radialGlow, rr, rg, rb, 0.28f)
+            }
+            // Individual wolf role rings + double ring for active attack tokens
+            for (mi in brain.members.indices) {
+                val m = brain.members[mi]
+                if (m.hp <= 0f) continue
+                val my = floor.terrainHeightAtSim(m.x, m.z) + 0.065f
+                val (wr, wg, wb) = when (m.wolfRole) {
+                    WolfRole.ATTACKER -> Triple(1.00f, 0.22f, 0.18f)
+                    WolfRole.RING -> if (m.wolfAtSlot) Triple(0.28f, 0.95f, 0.45f) else Triple(0.26f, 0.80f, 0.88f)
+                    WolfRole.NONE -> when {
+                        brain.state == PackState.ALERT -> Triple(0.98f, 0.72f, 0.20f)
+                        m.wolfReturningHome -> Triple(0.48f, 0.62f, 0.92f)
+                        else -> Triple(0.62f, 0.65f, 0.70f)
+                    }
+                }
+                drawRing(m.x, my, m.z, 0.48f, wr, wg, wb, 0.90f)
+                if (m.hasAttackToken) {
+                    drawRing(m.x, my + 0.02f, m.z, 0.68f, 1.00f, 0.88f, 0.22f, 0.95f)
+                    drawGroundSprite(m.x, my - 0.01f, m.z, 1.05f, 1.05f, 0f, textures.radialGlow, 1.0f, 0.28f, 0.20f, 0.35f)
+                }
+            }
+        }
     }
 
     private fun drawSector(

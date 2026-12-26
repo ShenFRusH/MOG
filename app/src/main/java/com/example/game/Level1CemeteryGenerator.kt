@@ -1186,15 +1186,107 @@ object Level1CemeteryGenerator {
             if (torchReachable) break
         }
 
-        // 14. Enemies (Level 1 exact rules):
-        // a) 2 Armored Guards on road gap between farthest two sector rows (r = 5 / sy = 0 and r = 4 / sy = 1 -> gy in 16..17),
-        //    random X >= 4 cells from outer fence; exactly ONE drops the crypt key.
+        // 14. Lightweight GroupSpawn records (EnemySim objects are materialized lazily near the hero):
+        val groupSpawns = mutableListOf<GroupSpawn>()
+        var nextGroupId = 1
+        val aggroRadiusM = cfg.enemyDefaultAggroRadiusCells * cellSize
+
+        // Spatial lookup buckets (1 cell = 1m) so placement checks never scan all props/chests/members
+        val placedPropBuckets = Array(gridW * gridH) { ArrayList<PropSim>(1) }
+        for (i in props.indices) {
+            val pr = props[i]
+            val bx = floor(pr.x / cellSize).toInt().coerceIn(0, gridW - 1)
+            val by = floor(pr.z / cellSize).toInt().coerceIn(0, gridH - 1)
+            placedPropBuckets[by * gridW + bx].add(pr)
+        }
+        val placedChestBuckets = Array(gridW * gridH) { ArrayList<ChestSim>(1) }
+        for (i in chests.indices) {
+            val ch = chests[i]
+            val bx = floor(ch.x / cellSize).toInt().coerceIn(0, gridW - 1)
+            val by = floor(ch.z / cellSize).toInt().coerceIn(0, gridH - 1)
+            placedChestBuckets[by * gridW + bx].add(ch)
+        }
+        val placedSpawnBuckets = Array(gridW * gridH) { ArrayList<GroupMemberSpawn>(1) }
+
+        fun nearProp(wx: Float, wy: Float, pad: Float): Boolean {
+            val x0 = floor((wx - pad) / cellSize).toInt().coerceIn(0, gridW - 1)
+            val x1 = floor((wx + pad) / cellSize).toInt().coerceIn(0, gridW - 1)
+            val y0 = floor((wy - pad) / cellSize).toInt().coerceIn(0, gridH - 1)
+            val y1 = floor((wy + pad) / cellSize).toInt().coerceIn(0, gridH - 1)
+            val padSq = pad * pad
+            for (by in y0..y1) {
+                val off = by * gridW
+                for (bx in x0..x1) {
+                    val b = placedPropBuckets[off + bx]
+                    for (i in b.indices) {
+                        val dx = b[i].x - wx
+                        val dy = b[i].z - wy
+                        if (dx * dx + dy * dy < padSq) return true
+                    }
+                }
+            }
+            return false
+        }
+
+        fun nearChest(wx: Float, wy: Float, pad: Float): Boolean {
+            val x0 = floor((wx - pad) / cellSize).toInt().coerceIn(0, gridW - 1)
+            val x1 = floor((wx + pad) / cellSize).toInt().coerceIn(0, gridW - 1)
+            val y0 = floor((wy - pad) / cellSize).toInt().coerceIn(0, gridH - 1)
+            val y1 = floor((wy + pad) / cellSize).toInt().coerceIn(0, gridH - 1)
+            val padSq = pad * pad
+            for (by in y0..y1) {
+                val off = by * gridW
+                for (bx in x0..x1) {
+                    val b = placedChestBuckets[off + bx]
+                    for (i in b.indices) {
+                        val dx = b[i].x - wx
+                        val dy = b[i].z - wy
+                        if (dx * dx + dy * dy < padSq) return true
+                    }
+                }
+            }
+            return false
+        }
+
+        fun nearMember(wx: Float, wy: Float, pad: Float): Boolean {
+            val x0 = floor((wx - pad) / cellSize).toInt().coerceIn(0, gridW - 1)
+            val x1 = floor((wx + pad) / cellSize).toInt().coerceIn(0, gridW - 1)
+            val y0 = floor((wy - pad) / cellSize).toInt().coerceIn(0, gridH - 1)
+            val y1 = floor((wy + pad) / cellSize).toInt().coerceIn(0, gridH - 1)
+            val padSq = pad * pad
+            for (by in y0..y1) {
+                val off = by * gridW
+                for (bx in x0..x1) {
+                    val b = placedSpawnBuckets[off + bx]
+                    for (i in b.indices) {
+                        val dx = b[i].x - wx
+                        val dy = b[i].z - wy
+                        if (dx * dx + dy * dy < padSq) return true
+                    }
+                }
+            }
+            return false
+        }
+
+        fun recordSpawn(m: GroupMemberSpawn) {
+            val bx = floor(m.x / cellSize).toInt().coerceIn(0, gridW - 1)
+            val by = floor(m.z / cellSize).toInt().coerceIn(0, gridH - 1)
+            placedSpawnBuckets[by * gridW + bx].add(m)
+        }
+
+        fun baseHpFor(kind: EnemyKind): Float =
+            (kind.baseHp * tuning.enemyHpFactor).toInt().coerceAtLeast(1).toFloat()
+
+        // a) 2 Armored Guards on road gap between farthest two sector rows (gy in 16..17);
+        //    random X >= 4 cells from outer fence; exactly ONE carries the crypt key.
         val guardMinX = 4.5f * cellSize
         val guardMaxX = mapW - 4.5f * cellSize
         val guardGapMinY = sectorStartY(0) + secSize // 16
         val guardGapMaxY = sectorStartY(1) - 1 // 17
         val guardTargetCount = cfg.armoredGuardCount.coerceAtLeast(1)
-        val placedGuards = mutableListOf<Pair<Float, Float>>()
+        val guardMembers = mutableListOf<GroupMemberSpawn>()
+        val guardGroupId = nextGroupId++
+        val guardHp = baseHpFor(EnemyKind.ARMORED_GUARD)
 
         fun isGuardSpotValid(wx: Float, wy: Float, minPairDist: Float): Boolean {
             val gx = floor(wx / cellSize).toInt()
@@ -1204,13 +1296,15 @@ object Level1CemeteryGenerator {
             if (!roadMask[gy * gridW + gx]) return false
             if (isInsideAnyGraveBlock(gx, gy)) return false
             if (overlapsStaticObstacles(wx, wy, 0.70f)) return false
-            if (props.any { hypot(it.x - wx, it.z - wy) < 1.0f }) return false
-            if (chests.any { hypot(it.x - wx, it.z - wy) < 1.0f }) return false
-            if (placedGuards.any { hypot(it.first - wx, it.second - wy) < minPairDist }) return false
+            if (nearProp(wx, wy, 1.0f)) return false
+            if (nearChest(wx, wy, 1.0f)) return false
+            if (guardMembers.any { hypot(it.x - wx, it.z - wy) < minPairDist }) return false
             return true
         }
 
         val keyGuardIdx = rng.nextInt(guardTargetCount)
+        var guardSumX = 0f
+        var guardSumY = 0f
         for (gi in 0 until guardTargetCount) {
             var guardX = -1f
             var guardY = -1f
@@ -1226,7 +1320,6 @@ object Level1CemeteryGenerator {
                     }
                 }
                 if (guardX >= 0f) break
-                // Deterministic fallback scan across the gap
                 for (gx in 5 until gridW - 5) {
                     for (gy in guardGapMinY..guardGapMaxY) {
                         val cx = cellCenterX(gx)
@@ -1246,30 +1339,50 @@ object Level1CemeteryGenerator {
                 guardX = guardMinX + frac * (guardMaxX - guardMinX)
                 guardY = (guardGapMinY + 1.0f) * cellSize
             }
-            placedGuards.add(guardX to guardY)
-            enemies.add(
-                DungeonGenerator.spawnEnemy(
-                    id = nextObjId++,
-                    kind = EnemyKind.ARMORED_GUARD,
-                    x = guardX,
-                    z = guardY,
-                    floor = 1,
-                    rng = rng,
-                    tuning = tuning,
-                    aggroRadius = cfg.enemyDefaultAggroRadiusCells * cellSize
-                ).also {
-                    it.carriesCryptKey = (gi == keyGuardIdx)
-                }
+            val member = GroupMemberSpawn(
+                slotIndex = gi,
+                enemyId = nextObjId++,
+                homeX = guardX,
+                homeZ = guardY,
+                x = guardX,
+                z = guardY,
+                yaw = rng.nextFloat() * 6.283f,
+                hp = guardHp,
+                maxHp = guardHp,
+                alive = true,
+                carriesCryptKey = (gi == keyGuardIdx),
+                aggroRadius = aggroRadiusM,
+                packId = -1,
+                rngSeed = rng.nextLong()
             )
+            guardMembers.add(member)
+            recordSpawn(member)
+            guardSumX += guardX
+            guardSumY += guardY
         }
+        groupSpawns.add(
+            GroupSpawn(
+                groupId = guardGroupId,
+                kind = EnemyKind.ARMORED_GUARD,
+                homeX = guardSumX / guardMembers.size.coerceAtLeast(1),
+                homeZ = guardSumY / guardMembers.size.coerceAtLeast(1),
+                packId = -1,
+                members = guardMembers
+            )
+        )
 
         // b) Wolves: group of 5 in EVERY tree block (sharing packId = tbIdx + 1)
         val minEnemyDistM = cfg.enemyMinDistFromSpawnCells * cellSize
         val wolvesPerBlock = cfg.wolvesPerTreeBlock.coerceAtLeast(1)
+        val wolfHp = baseHpFor(EnemyKind.HOUND)
         for (tbIdx in treeBlocks.indices) {
             val tb = treeBlocks[tbIdx]
             val packId = tbIdx + 1
+            val wolfGroupId = nextGroupId++
+            val wolfMembers = mutableListOf<GroupMemberSpawn>()
             var placedWolves = 0
+            var sumX = 0f
+            var sumY = 0f
             val blockMinX = tb.cellX.coerceIn(marginCells, gridW - marginCells - 1)
             val blockMaxX = (tb.cellX + tb.widthCells - 1).coerceIn(blockMinX, gridW - marginCells - 1)
             val blockMinY = tb.cellY.coerceIn(marginCells, damperStartY - 1)
@@ -1282,13 +1395,36 @@ object Level1CemeteryGenerator {
                 if (ek != CELL_EMPTY && ek != CELL_PATH) return false
                 if (minDist > 0f && hypot(wx - spawnX, wy - spawnY) < minDist) return false
                 if (overlapsStaticObstacles(wx, wy, EnemyKind.HOUND.radius + obsPad)) return false
-                if (props.any { hypot(it.x - wx, it.z - wy) < propPad }) return false
-                if (chests.any { hypot(it.x - wx, it.z - wy) < chestPad }) return false
-                if (enemies.any { hypot(it.x - wx, it.z - wy) < enemyPad }) return false
+                if (nearProp(wx, wy, propPad)) return false
+                if (nearChest(wx, wy, chestPad)) return false
+                if (nearMember(wx, wy, enemyPad)) return false
                 return true
             }
 
-            // Progressive passes so every tree block deterministically gets all 5 wolves
+            fun addWolfMember(wx: Float, wy: Float) {
+                val member = GroupMemberSpawn(
+                    slotIndex = placedWolves,
+                    enemyId = nextObjId++,
+                    homeX = wx,
+                    homeZ = wy,
+                    x = wx,
+                    z = wy,
+                    yaw = rng.nextFloat() * 6.283f,
+                    hp = wolfHp,
+                    maxHp = wolfHp,
+                    alive = true,
+                    carriesCryptKey = false,
+                    aggroRadius = aggroRadiusM,
+                    packId = packId,
+                    rngSeed = rng.nextLong()
+                )
+                wolfMembers.add(member)
+                recordSpawn(member)
+                sumX += wx
+                sumY += wy
+                placedWolves++
+            }
+
             for (pass in 0..2) {
                 if (placedWolves >= wolvesPerBlock) break
                 val reqVisited = pass < 2
@@ -1305,20 +1441,7 @@ object Level1CemeteryGenerator {
                     val wx = cellCenterX(ex) + (rng.nextFloat() - 0.5f) * 0.28f
                     val wy = cellCenterY(ey) + (rng.nextFloat() - 0.5f) * 0.28f
                     if (!canPlaceWolf(ex, ey, wx, wy, reqVisited, minDist, obsPad, propPad, chestPad, enemyPad)) continue
-                    enemies.add(
-                        DungeonGenerator.spawnEnemy(
-                            id = nextObjId++,
-                            kind = EnemyKind.HOUND,
-                            x = wx,
-                            z = wy,
-                            floor = 1,
-                            rng = rng,
-                            tuning = tuning,
-                            aggroRadius = cfg.enemyDefaultAggroRadiusCells * cellSize,
-                            packId = packId
-                        )
-                    )
-                    placedWolves++
+                    addWolfMember(wx, wy)
                 }
                 if (placedWolves < wolvesPerBlock) {
                     for (ey in blockMinY..blockMaxY) {
@@ -1327,31 +1450,35 @@ object Level1CemeteryGenerator {
                             val wx = cellCenterX(ex)
                             val wy = cellCenterY(ey)
                             if (!canPlaceWolf(ex, ey, wx, wy, reqVisited, minDist, obsPad, propPad, chestPad, enemyPad)) continue
-                            enemies.add(
-                                DungeonGenerator.spawnEnemy(
-                                    id = nextObjId++,
-                                    kind = EnemyKind.HOUND,
-                                    x = wx,
-                                    z = wy,
-                                    floor = 1,
-                                    rng = rng,
-                                    tuning = tuning,
-                                    aggroRadius = cfg.enemyDefaultAggroRadiusCells * cellSize,
-                                    packId = packId
-                                )
-                            )
-                            placedWolves++
+                            addWolfMember(wx, wy)
                         }
                         if (placedWolves >= wolvesPerBlock) break
                     }
                 }
             }
+            if (wolfMembers.isNotEmpty()) {
+                groupSpawns.add(
+                    GroupSpawn(
+                        groupId = wolfGroupId,
+                        kind = EnemyKind.HOUND,
+                        homeX = sumX / wolfMembers.size,
+                        homeZ = sumY / wolfMembers.size,
+                        packId = packId,
+                        members = wolfMembers
+                    )
+                )
+            }
         }
 
         // c) Gravediggers: 2 on EVERY cemetery block (including closed WOOD grave blocks)
         val diggersPerGrave = cfg.gravediggersPerGraveBlock.coerceAtLeast(1)
+        val diggerHp = baseHpFor(EnemyKind.GRAVEDIGGER)
         for (gb in graveBlocks) {
+            val diggerGroupId = nextGroupId++
+            val diggerMembers = mutableListOf<GroupMemberSpawn>()
             var placedInBlock = 0
+            var sumX = 0f
+            var sumY = 0f
             val minGx = (gb.cellX + 1).coerceIn(marginCells, gridW - marginCells - 1)
             val maxGx = (gb.cellX + gb.widthCells - 2).coerceIn(minGx, gridW - marginCells - 1)
             val minGy = (gb.cellY + 1).coerceIn(marginCells, damperStartY - 1)
@@ -1362,10 +1489,34 @@ object Level1CemeteryGenerator {
                 val k = cellAt(gx, gy)
                 if (k != CELL_EMPTY && k != CELL_PATH) return false
                 if (overlapsStaticObstacles(wx, wy, EnemyKind.GRAVEDIGGER.radius + obsPad)) return false
-                if (props.any { hypot(it.x - wx, it.z - wy) < propPad }) return false
-                if (chests.any { hypot(it.x - wx, it.z - wy) < chestPad }) return false
-                if (enemies.any { hypot(it.x - wx, it.z - wy) < enemyPad }) return false
+                if (nearProp(wx, wy, propPad)) return false
+                if (nearChest(wx, wy, chestPad)) return false
+                if (nearMember(wx, wy, enemyPad)) return false
                 return true
+            }
+
+            fun addDiggerMember(wx: Float, wy: Float) {
+                val member = GroupMemberSpawn(
+                    slotIndex = placedInBlock,
+                    enemyId = nextObjId++,
+                    homeX = wx,
+                    homeZ = wy,
+                    x = wx,
+                    z = wy,
+                    yaw = rng.nextFloat() * 6.283f,
+                    hp = diggerHp,
+                    maxHp = diggerHp,
+                    alive = true,
+                    carriesCryptKey = false,
+                    aggroRadius = aggroRadiusM,
+                    packId = -1,
+                    rngSeed = rng.nextLong()
+                )
+                diggerMembers.add(member)
+                recordSpawn(member)
+                sumX += wx
+                sumY += wy
+                placedInBlock++
             }
 
             for (pass in 0..2) {
@@ -1383,19 +1534,7 @@ object Level1CemeteryGenerator {
                     val wx = cellCenterX(gx)
                     val wy = cellCenterY(gy)
                     if (!canPlaceDigger(gx, gy, wx, wy, reqVisited, obsPad, propPad, chestPad, enemyPad)) continue
-                    enemies.add(
-                        DungeonGenerator.spawnEnemy(
-                            id = nextObjId++,
-                            kind = EnemyKind.GRAVEDIGGER,
-                            x = wx,
-                            z = wy,
-                            floor = 1,
-                            rng = rng,
-                            tuning = tuning,
-                            aggroRadius = cfg.enemyDefaultAggroRadiusCells * cellSize
-                        )
-                    )
-                    placedInBlock++
+                    addDiggerMember(wx, wy)
                 }
                 if (placedInBlock < diggersPerGrave) {
                     for (gy in minGy..maxGy) {
@@ -1404,23 +1543,23 @@ object Level1CemeteryGenerator {
                             val wx = cellCenterX(gx)
                             val wy = cellCenterY(gy)
                             if (!canPlaceDigger(gx, gy, wx, wy, reqVisited, obsPad, propPad, chestPad, enemyPad)) continue
-                            enemies.add(
-                                DungeonGenerator.spawnEnemy(
-                                    id = nextObjId++,
-                                    kind = EnemyKind.GRAVEDIGGER,
-                                    x = wx,
-                                    z = wy,
-                                    floor = 1,
-                                    rng = rng,
-                                    tuning = tuning,
-                                    aggroRadius = cfg.enemyDefaultAggroRadiusCells * cellSize
-                                )
-                            )
-                            placedInBlock++
+                            addDiggerMember(wx, wy)
                         }
                         if (placedInBlock >= diggersPerGrave) break
                     }
                 }
+            }
+            if (diggerMembers.isNotEmpty()) {
+                groupSpawns.add(
+                    GroupSpawn(
+                        groupId = diggerGroupId,
+                        kind = EnemyKind.GRAVEDIGGER,
+                        homeX = sumX / diggerMembers.size,
+                        homeZ = sumY / diggerMembers.size,
+                        packId = -1,
+                        members = diggerMembers
+                    )
+                )
             }
         }
 
@@ -1530,7 +1669,8 @@ object Level1CemeteryGenerator {
             obstacles = obstacles,
             level1 = level1Data,
             chests = chests,
-            torchPickup = null
+            torchPickup = null,
+            groupSpawns = groupSpawns
         )
         return floor to allReachable
     }

@@ -13,8 +13,6 @@ import kotlin.math.sqrt
 class EnemyMeshSet(
     val houndBody: GlMesh,
     val houndHead: GlMesh,
-    val houndSnout: GlMesh,
-    val houndEar: GlMesh,
     val houndLeg: GlMesh,
     val houndTail: GlMesh,
     val houndCollar: GlMesh,
@@ -31,7 +29,7 @@ class EnemyMeshSet(
     val crossbowProd: GlMesh
 ) {
     fun dispose() {
-        houndBody.dispose(); houndHead.dispose(); houndSnout.dispose(); houndEar.dispose()
+        houndBody.dispose(); houndHead.dispose()
         houndLeg.dispose(); houndTail.dispose(); houndCollar.dispose()
         hoodPointed.dispose(); robeSkirt.dispose(); apron.dispose()
         crownGreathelm.dispose(); helmCrest.dispose()
@@ -50,32 +48,7 @@ class EnemyMeshSet(
     companion object {
         fun build(): EnemyMeshSet = EnemyMeshSet(
             houndBody = buildHoundBody(),
-            houndHead = buildLoft(
-                listOf(
-                    Ring(-0.085f, 0.082f, 0.095f),
-                    Ring(0.00f, 0.104f, 0.118f),
-                    Ring(0.082f, 0.092f, 0.098f),
-                    Ring(0.118f, 0.048f, 0.056f)
-                ),
-                segs = 18
-            ),
-            houndSnout = buildLoft(
-                listOf(
-                    Ring(0.00f, 0.068f, 0.066f),
-                    Ring(0.085f, 0.054f, 0.050f),
-                    Ring(0.165f, 0.036f, 0.032f),
-                    Ring(0.190f, 0.018f, 0.018f)
-                ),
-                segs = 14
-            ),
-            houndEar = buildLoft(
-                listOf(
-                    Ring(0.00f, 0.028f, 0.016f),
-                    Ring(0.065f, 0.018f, 0.012f),
-                    Ring(0.125f, 0.004f, 0.004f)
-                ),
-                segs = 10
-            ),
+            houndHead = buildHoundHeadCombined(),
             houndLeg = buildLoft(
                 listOf(
                     Ring(-0.32f, 0.034f, 0.042f, oz = 0.015f),
@@ -83,7 +56,7 @@ class EnemyMeshSet(
                     Ring(-0.10f, 0.044f, 0.056f, oz = 0.004f),
                     Ring(0.02f, 0.056f, 0.068f)
                 ),
-                segs = 14
+                segs = 8
             ),
             houndTail = buildLoft(
                 listOf(
@@ -91,14 +64,14 @@ class EnemyMeshSet(
                     Ring(0.14f, 0.020f, 0.020f, oz = -0.04f),
                     Ring(0.28f, 0.010f, 0.010f, oz = -0.10f)
                 ),
-                segs = 10
+                segs = 6
             ),
             houndCollar = buildLoft(
                 listOf(
                     Ring(-0.028f, 0.118f, 0.126f),
                     Ring(0.028f, 0.118f, 0.126f)
                 ),
-                segs = 18
+                segs = 10
             ),
             hoodPointed = buildLoft(
                 listOf(
@@ -150,6 +123,45 @@ class EnemyMeshSet(
             crossbowProd = buildCrossbowProd()
         )
 
+        private fun buildHoundHeadCombined(): GlMesh {
+            val acc = VertexAcc(1024 * 8)
+            // Cranium
+            appendLoft(
+                acc,
+                listOf(
+                    Ring(-0.085f, 0.082f, 0.095f),
+                    Ring(0.00f, 0.104f, 0.118f),
+                    Ring(0.082f, 0.092f, 0.098f),
+                    Ring(0.118f, 0.048f, 0.056f)
+                ),
+                segs = 12
+            )
+            // Snout (baked translate(0, -0.02, 0.06) + rotX(90 deg))
+            appendLoft(
+                acc,
+                listOf(
+                    Ring(0.00f, 0.068f, 0.066f),
+                    Ring(0.085f, 0.054f, 0.050f),
+                    Ring(0.165f, 0.036f, 0.032f),
+                    Ring(0.190f, 0.018f, 0.018f)
+                ),
+                segs = 10,
+                offsetX = 0f,
+                offsetY = -0.02f,
+                offsetZ = 0.06f,
+                rotX90 = true
+            )
+            // Left & right pointed ears
+            val earRings = listOf(
+                Ring(0.00f, 0.028f, 0.016f),
+                Ring(0.065f, 0.018f, 0.012f),
+                Ring(0.125f, 0.004f, 0.004f)
+            )
+            appendLoft(acc, earRings, segs = 6, offsetX = -0.068f, offsetY = 0.09f, offsetZ = -0.02f)
+            appendLoft(acc, earRings, segs = 6, offsetX = 0.068f, offsetY = 0.09f, offsetZ = -0.02f)
+            return GlMesh(acc.toArray())
+        }
+
         private fun buildHoundBody(): GlMesh {
             // Oriented along +Z (chest forward, haunches back), built as horizontal loft rotated into Z
             val rings = listOf(
@@ -160,7 +172,7 @@ class EnemyMeshSet(
                 Ring(0.30f, 0.142f, 0.165f, oz = 0.02f),
                 Ring(0.40f, 0.088f, 0.098f, oz = 0.04f)
             )
-            val cols = 18
+            val cols = 12
             val rows = rings.size
             val acc = VertexAcc(rows * cols * 6 * 8)
             val px = Array(rows) { FloatArray(cols) }
@@ -197,6 +209,22 @@ class EnemyMeshSet(
         private fun buildLoft(rings: List<Ring>, segs: Int, capBottom: Boolean = true, capTop: Boolean = true): GlMesh {
             val rows = rings.size
             val acc = VertexAcc((rows * segs * 6 + segs * 6) * 8)
+            appendLoft(acc, rings, segs, capBottom, capTop)
+            return GlMesh(acc.toArray())
+        }
+
+        private fun appendLoft(
+            acc: VertexAcc,
+            rings: List<Ring>,
+            segs: Int,
+            capBottom: Boolean = true,
+            capTop: Boolean = true,
+            offsetX: Float = 0f,
+            offsetY: Float = 0f,
+            offsetZ: Float = 0f,
+            rotX90: Boolean = false
+        ) {
+            val rows = rings.size
             val px = Array(rows) { FloatArray(segs) }
             val py = Array(rows) { FloatArray(segs) }
             val pz = Array(rows) { FloatArray(segs) }
@@ -204,9 +232,18 @@ class EnemyMeshSet(
                 val ring = rings[r]
                 for (c in 0 until segs) {
                     val a = (c.toFloat() / segs) * 2f * PI.toFloat()
-                    px[r][c] = ring.ox + cos(a) * ring.rx
-                    py[r][c] = ring.y
-                    pz[r][c] = ring.oz + sin(a) * ring.rz
+                    val lx = ring.ox + cos(a) * ring.rx
+                    val ly = ring.y
+                    val lz = ring.oz + sin(a) * ring.rz
+                    if (rotX90) {
+                        px[r][c] = lx + offsetX
+                        py[r][c] = -lz + offsetY
+                        pz[r][c] = ly + offsetZ
+                    } else {
+                        px[r][c] = lx + offsetX
+                        py[r][c] = ly + offsetY
+                        pz[r][c] = lz + offsetZ
+                    }
                 }
             }
             for (r in 0 until rows - 1) {
@@ -214,13 +251,24 @@ class EnemyMeshSet(
                 for (c in 0 until segs) {
                     val cn = (c + 1) % segs
                     val u0 = c.toFloat() / segs; val u1 = (c + 1).toFloat() / segs
-                    val dx = px[r][cn] - px[r][c]; val dz = pz[r][cn] - pz[r][c]
-                    val ux = px[r + 1][c] - px[r][c]; val uy = py[r + 1][c] - py[r][c]; val uz = pz[r + 1][c] - pz[r][c]
-                    var nx = uy * dz - uz * 0f
+                    val a0 = (c.toFloat() / segs) * 2f * PI.toFloat()
+                    val a1 = ((c + 1).toFloat() / segs) * 2f * PI.toFloat()
+                    val ring0 = rings[r]
+                    val ring1 = rings[r + 1]
+                    val dx = (ring0.ox + cos(a1) * ring0.rx) - (ring0.ox + cos(a0) * ring0.rx)
+                    val dz = (ring0.oz + sin(a1) * ring0.rz) - (ring0.oz + sin(a0) * ring0.rz)
+                    val ux = (ring1.ox + cos(a0) * ring1.rx) - (ring0.ox + cos(a0) * ring0.rx)
+                    val uy = ring1.y - ring0.y
+                    val uz = (ring1.oz + sin(a0) * ring1.rz) - (ring0.oz + sin(a0) * ring0.rz)
+                    var nx = uy * dz
                     var ny = uz * dx - ux * dz
-                    var nz = ux * 0f - uy * dx
+                    var nz = -uy * dx
                     val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     nx /= len; ny /= len; nz /= len
+                    if (rotX90) {
+                        val rnx = nx; val rny = -nz; val rnz = ny
+                        nx = rnx; ny = rny; nz = rnz
+                    }
                     acc.quad(
                         px[r][c], py[r][c], pz[r][c], u0, v0,
                         px[r + 1][c], py[r + 1][c], pz[r + 1][c], u0, v1,
@@ -232,23 +280,34 @@ class EnemyMeshSet(
             }
             if (capBottom) {
                 val r0 = rings.first()
+                val cx = r0.ox + offsetX
+                val cy = (if (rotX90) -r0.oz else r0.y) + offsetY
+                val cz = (if (rotX90) r0.y else r0.oz) + offsetZ
+                val cnx = 0f
+                val cny = if (rotX90) 0f else -1f
+                val cnz = if (rotX90) -1f else 0f
                 for (c in 0 until segs) {
                     val cn = (c + 1) % segs
-                    acc.vert(r0.ox, r0.y, r0.oz, 0f, -1f, 0f, 0.5f, 0.5f)
-                    acc.vert(px[0][c], py[0][c], pz[0][c], 0f, -1f, 0f, 0.5f, 0.5f)
-                    acc.vert(px[0][cn], py[0][cn], pz[0][cn], 0f, -1f, 0f, 0.5f, 0.5f)
+                    acc.vert(cx, cy, cz, cnx, cny, cnz, 0.5f, 0.5f)
+                    acc.vert(px[0][c], py[0][c], pz[0][c], cnx, cny, cnz, 0.5f, 0.5f)
+                    acc.vert(px[0][cn], py[0][cn], pz[0][cn], cnx, cny, cnz, 0.5f, 0.5f)
                 }
             }
             if (capTop) {
                 val last = rows - 1; val rt = rings[last]
+                val cx = rt.ox + offsetX
+                val cy = (if (rotX90) -rt.oz else rt.y) + offsetY
+                val cz = (if (rotX90) rt.y else rt.oz) + offsetZ
+                val cnx = 0f
+                val cny = if (rotX90) 0f else 1f
+                val cnz = if (rotX90) 1f else 0f
                 for (c in 0 until segs) {
                     val cn = (c + 1) % segs
-                    acc.vert(rt.ox, rt.y, rt.oz, 0f, 1f, 0f, 0.5f, 0.5f)
-                    acc.vert(px[last][cn], py[last][cn], pz[last][cn], 0f, 1f, 0f, 0.5f, 0.5f)
-                    acc.vert(px[last][c], py[last][c], pz[last][c], 0f, 1f, 0f, 0.5f, 0.5f)
+                    acc.vert(cx, cy, cz, cnx, cny, cnz, 0.5f, 0.5f)
+                    acc.vert(px[last][cn], py[last][cn], pz[last][cn], cnx, cny, cnz, 0.5f, 0.5f)
+                    acc.vert(px[last][c], py[last][c], pz[last][c], cnx, cny, cnz, 0.5f, 0.5f)
                 }
             }
-            return GlMesh(acc.toArray())
         }
 
         private fun buildApron(): GlMesh {

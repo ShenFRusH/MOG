@@ -88,6 +88,7 @@ class LitProgram {
     private var useOrm = BooleanArray(64)
     private var useMacro = BooleanArray(64)
     private var lastBoundAlbedo = -1
+    var aColorConstReady: Boolean = false
 
     private val scratchMvp = FloatArray(16)
 
@@ -214,6 +215,7 @@ class LitProgram {
 
     fun resetFrameState() {
         lastBoundAlbedo = -1
+        aColorConstReady = false
         lastCutMode = 0
         lastCutBlend = 0f
         lastCutBoxCount = 0

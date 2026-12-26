@@ -216,6 +216,8 @@ class IsometricGLRenderer(
     private var lastFogMaskRebakeNs = 0L
     private var lastWallMaskCryptGateAlive = true
     private var lastWallMaskStoreDoorAlive = true
+    private var cryptGateObsIdx = -1
+    private var storeDoorObsIdx = -1
 
     // Single shared environment torch fire calculation + dynamic batch VBO (max 7 active slots; default 4 in FOV)
     private val sharedEnvFireState = SharedEnvTorchFire.FrameState()
@@ -501,11 +503,19 @@ class IsometricGLRenderer(
                 resetLightAndOcclusionState()
                 var initCryptGateAlive = true
                 var initStoreDoorAlive = true
+                cryptGateObsIdx = -1
+                storeDoorObsIdx = -1
                 for (oi in floor.obstacles.indices) {
                     val o = floor.obstacles[oi]
                     when (o.kind) {
-                        ObstacleKind.CRYPT_GATE -> initCryptGateAlive = o.alive
-                        ObstacleKind.STOREHOUSE_DOOR -> initStoreDoorAlive = o.alive
+                        ObstacleKind.CRYPT_GATE -> {
+                            cryptGateObsIdx = oi
+                            initCryptGateAlive = o.alive
+                        }
+                        ObstacleKind.STOREHOUSE_DOOR -> {
+                            storeDoorObsIdx = oi
+                            initStoreDoorAlive = o.alive
+                        }
                         else -> Unit
                     }
                 }
@@ -617,16 +627,16 @@ class IsometricGLRenderer(
                 )
                 val cmWallCheck = cemeteryMeshes
                 if (cmWallCheck != null && cmWallCheck.wallLightMaskTexId != 0) {
-                    var cryptGateAlive = true
-                    var storeDoorAlive = true
-                    for (oi in floor.obstacles.indices) {
-                        val o = floor.obstacles[oi]
-                        when (o.kind) {
-                            ObstacleKind.CRYPT_GATE -> cryptGateAlive = o.alive
-                            ObstacleKind.STOREHOUSE_DOOR -> storeDoorAlive = o.alive
-                            else -> Unit
-                        }
-                    }
+                    val cryptGateAlive = if (cryptGateObsIdx in floor.obstacles.indices &&
+                        floor.obstacles[cryptGateObsIdx].kind == ObstacleKind.CRYPT_GATE
+                    ) {
+                        floor.obstacles[cryptGateObsIdx].alive
+                    } else true
+                    val storeDoorAlive = if (storeDoorObsIdx in floor.obstacles.indices &&
+                        floor.obstacles[storeDoorObsIdx].kind == ObstacleKind.STOREHOUSE_DOOR
+                    ) {
+                        floor.obstacles[storeDoorObsIdx].alive
+                    } else true
                     if (cryptGateAlive != lastWallMaskCryptGateAlive || storeDoorAlive != lastWallMaskStoreDoorAlive) {
                         val rebakedWallMask = WallLightMaskBuilder.bakeLevel1(l1, floor, cmWallCheck.wallLightMaskWidth)
                         GlTextureHelper.updateLuminanceMask(
@@ -881,9 +891,11 @@ class IsometricGLRenderer(
                         val dx = e.x - renderHeroX
                         val dz = e.z - renderHeroZ
                         if (dx * dx + dz * dz <= sRadSq && (
-                                e.vx != 0f || e.vz != 0f || e.swingAnim > 0f ||
-                                    e.x != e.prevX || e.z != e.prevZ ||
-                                    abs(angleDiffRad(e.yaw, e.prevYaw)) > 0.002f
+                                e.vx * e.vx + e.vz * e.vz > 0.0004f ||
+                                    e.swingAnim > 0f ||
+                                    abs(e.x - e.prevX) > 0.006f ||
+                                    abs(e.z - e.prevZ) > 0.006f ||
+                                    abs(angleDiffRad(e.yaw, e.prevYaw)) > 0.025f
                                 )
                         ) {
                             nearbyMovingCaster = true
@@ -891,7 +903,9 @@ class IsometricGLRenderer(
                         }
                     }
                 }
-                val rebuildShadow = PerfMath.shouldRebuildShadowMap(
+                val enemyOnlyShadowTick = !shadowDirty && !heroMovingOrAnimating && nearbyMovingCaster
+                val enemyShadowAllowed = !enemyOnlyShadowTick || (frameCounter and 1) == 0
+                val rebuildShadow = enemyShadowAllowed && PerfMath.shouldRebuildShadowMap(
                     dirty = shadowDirty || heroMovingOrAnimating || nearbyMovingCaster,
                     heroX = renderHeroX,
                     heroZ = renderHeroZ,
@@ -1472,16 +1486,11 @@ class IsometricGLRenderer(
 
             // Articulated Enemies & Bosses (reuses single-pass frustum + distance visibility cache)
             if (!isLevel1 || dbg.perfEnemiesEnabled) {
-                val enemyCull = if (isLevel1) LEVEL1_CONFIG.enemyCullRadiusMeters else 16.5f
-                val enemyCullSq = enemyCull * enemyCull
                 val enemies = floor.enemies
                 for (vi in 0 until visibleEnemyCount) {
                     val e = enemies[visibleEnemyIndices[vi]]
                     val ex = visibleEnemyX[vi]
                     val ez = visibleEnemyZ[vi]
-                    val dx = ex - renderHeroX
-                    val dz = ez - renderHeroZ
-                    if (dx * dx + dz * dz > enemyCullSq) continue
                     if (!PerfMath.isSphereInFrustum(frustumPlanes, ex, 1.0f, ez, e.kind.scale * 1.5f)) continue
                     enemyRenderer.draw(
                         lit = lit,
@@ -2851,16 +2860,27 @@ class IsometricGLRenderer(
             val l1 = floor.level1
             val cm = cemeteryMeshes
             if (l1 != null && cm != null) {
-                drawStaticLit(cm.cryptWallNorth, textures.mossyStone, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.cryptWallSouth, textures.mossyStone, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.cryptWallWest, textures.mossyStone, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.cryptWallEast, textures.mossyStone, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.storeWallNorth, textures.brickPillar, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.storeWallSouth, textures.brickPillar, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.storeWallWest, textures.brickPillar, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.storeWallEast, textures.brickPillar, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.cryptRoofMesh, textures.mossyStone, 1f, 1f, 1f, 0f)
-                drawStaticLit(cm.storeRoofMesh, textures.weatheredWood, 1f, 1f, 1f, 0f)
+                val shPad = ShadowMap.DEFAULT_HALF_EXTENT + 2.5f
+                val crypt = l1.crypt
+                if (heroX >= crypt.minX - shPad && heroX <= crypt.maxX + shPad &&
+                    heroZ >= crypt.minY - shPad && heroZ <= crypt.maxY + shPad
+                ) {
+                    drawStaticLit(cm.cryptWallNorth, textures.mossyStone, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.cryptWallSouth, textures.mossyStone, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.cryptWallWest, textures.mossyStone, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.cryptWallEast, textures.mossyStone, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.cryptRoofMesh, textures.mossyStone, 1f, 1f, 1f, 0f)
+                }
+                val store = l1.storehouse
+                if (heroX >= store.minX - shPad && heroX <= store.maxX + shPad &&
+                    heroZ >= store.minY - shPad && heroZ <= store.maxY + shPad
+                ) {
+                    drawStaticLit(cm.storeWallNorth, textures.brickPillar, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.storeWallSouth, textures.brickPillar, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.storeWallWest, textures.brickPillar, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.storeWallEast, textures.brickPillar, 1f, 1f, 1f, 0f)
+                    drawStaticLit(cm.storeRoofMesh, textures.weatheredWood, 1f, 1f, 1f, 0f)
+                }
             } else {
                 dungeonMeshes?.let { dm ->
                     drawStaticLit(dm.wallMesh, textures.white, 1f, 1f, 1f, 0f)

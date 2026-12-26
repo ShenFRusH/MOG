@@ -475,31 +475,31 @@ class EnemyRenderer(
         translate(0f, bodyY, 0f)
         rotX(bodyPitch)
 
-        // Muscular brindled dark coat + iron studded collar
+        val isShadowPass = lit.activeShadowProgram != null
+        // Muscular brindled dark coat + iron studded collar (kept on houndTex to avoid mid-wolf texture churn)
         emit(lit, vpMatrix, enemyMeshes.houndBody, textures.houndTex, 0.88f, 0.84f, 0.80f, 0.10f, flash)
-        push(); translate(0f, 0.04f, 0.32f); rotX(78f)
-        emit(lit, vpMatrix, enemyMeshes.houndCollar, textures.rustedIron, 0.72f, 0.72f, 0.74f, 0.65f, flash)
-        pop()
+        if (!isShadowPass) {
+            push(); translate(0f, 0.04f, 0.32f); rotX(78f)
+            emit(lit, vpMatrix, enemyMeshes.houndCollar, textures.houndTex, 0.34f, 0.34f, 0.38f, 0.65f, flash)
+            pop()
+        }
 
-        // Head, snout, pointed ears
+        // Unified head + snout + pointed ears
         push()
         translate(0f, 0.08f, 0.42f)
         rotX(-bodyPitch * 0.6f + (if (e.state == EnemyAiState.STUNNED) 18f else 0f))
-        emit(lit, vpMatrix, enemyMeshes.houndHead, textures.houndTex, 0.84f, 0.80f, 0.76f, 0.10f, flash)
-        push(); translate(0f, -0.02f, 0.06f); rotX(90f)
-        emit(lit, vpMatrix, enemyMeshes.houndSnout, textures.houndTex, 0.68f, 0.64f, 0.60f, 0.14f, flash)
-        pop()
-        emitScaled(lit, vpMatrix, enemyMeshes.houndEar, textures.houndTex, -0.068f, 0.09f, -0.02f, 1f, 1f, 1f, 0.76f, 0.72f, 0.68f, 0.08f, flash)
-        emitScaled(lit, vpMatrix, enemyMeshes.houndEar, textures.houndTex, 0.068f, 0.09f, -0.02f, 1f, 1f, 1f, 0.76f, 0.72f, 0.68f, 0.08f, flash)
+        emit(lit, vpMatrix, enemyMeshes.houndHead, textures.houndTex, 0.82f, 0.78f, 0.74f, 0.11f, flash)
         pop()
 
-        // Tail
-        push()
-        translate(0f, 0.06f, -0.34f)
-        rotX(-42f + sin(time * 9f + e.id) * 14f)
-        rotZ(sin(time * 12f + e.id) * 12f)
-        emit(lit, vpMatrix, enemyMeshes.houndTail, textures.houndTex, 0.78f, 0.74f, 0.70f, 0.08f, flash)
-        pop()
+        // Tail (skipped in shadow pass as sub-texel)
+        if (!isShadowPass) {
+            push()
+            translate(0f, 0.06f, -0.34f)
+            rotX(-42f + sin(time * 9f + e.id) * 14f)
+            rotZ(sin(time * 12f + e.id) * 12f)
+            emit(lit, vpMatrix, enemyMeshes.houndTail, textures.houndTex, 0.78f, 0.74f, 0.70f, 0.08f, flash)
+            pop()
+        }
 
         // 4 galloping legs (opposite diagonal gait)
         val fSwing = gallop * 34f

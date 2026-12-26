@@ -46,6 +46,7 @@ class BatchedGlMesh(data: FloatArray) {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
         if (prog.aColor >= 0) {
             GLES20.glDisableVertexAttribArray(prog.aColor)
+            prog.aColorConstReady = false
         }
     }
 

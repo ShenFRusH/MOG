@@ -83,6 +83,8 @@ class PackBrain(
 
     private var lastAliveCount: Int = -1
     private var ringCenterInitialized: Boolean = false
+    private var lastSlotCenterX: Float = Float.NaN
+    private var lastSlotCenterZ: Float = Float.NaN
 
     val members: MutableList<EnemySim> = ArrayList(6)
     val activeTokenIds: MutableList<Int> = ArrayList(2)
@@ -93,6 +95,9 @@ class PackBrain(
     private val assignedSlotX = FloatArray(16)
     private val assignedSlotZ = FloatArray(16)
     private val assignedSlotAng = FloatArray(16)
+    private var resolvedSlotX: Float = 0f
+    private var resolvedSlotZ: Float = 0f
+    private var resolvedSlotAng: Float = 0f
 
     var slotCount: Int = 0
         private set
@@ -201,6 +206,8 @@ class PackBrain(
         lastAliveCount = -1
         slotCount = 0
         ringCenterInitialized = false
+        lastSlotCenterX = Float.NaN
+        lastSlotCenterZ = Float.NaN
         activeTokenIds.clear()
         activeTokenCount = 0
         for (i in members.indices) {
@@ -457,7 +464,10 @@ class PackBrain(
         slotCount = n
         for (i in 0 until n) {
             val baseSlotAng = normalizeAngleLocal(baseAngle + step * i)
-            val (sx, sz, finalAng) = resolveSlotPosition(baseSlotAng, cfg.ringRadiusM, cfg.slotMinRadiusM, nudgeRad, wolfRad, isBlocked)
+            resolveSlotPosition(baseSlotAng, cfg.ringRadiusM, cfg.slotMinRadiusM, nudgeRad, wolfRad, isBlocked)
+            val sx = resolvedSlotX
+            val sz = resolvedSlotZ
+            val finalAng = resolvedSlotAng
             assignedSlotX[i] = sx
             assignedSlotZ[i] = sz
             assignedSlotAng[i] = finalAng
@@ -471,6 +481,8 @@ class PackBrain(
                 w.wolfAtSlot = false
             }
         }
+        lastSlotCenterX = ringCenterX
+        lastSlotCenterZ = ringCenterZ
         lastAliveCount = aliveCount
         slotReassignTimer = cfg.slotReassignSec.coerceAtLeast(0.3f)
     }
@@ -481,13 +493,21 @@ class PackBrain(
         isBlocked: (Float, Float, Float) -> Boolean
     ) {
         val n = aliveCount.coerceAtMost(assignedSlotAng.size)
+        if (!lastSlotCenterX.isNaN() && slotCount == n) {
+            val dcx = ringCenterX - lastSlotCenterX
+            val dcz = ringCenterZ - lastSlotCenterZ
+            if (dcx * dcx + dcz * dcz < 0.08f * 0.08f) return
+        }
         val wolfRad = EnemyKind.HOUND.radius
         val nudgeRad = cfg.slotObstacleAngleDeg * (PI.toFloat() / 180f)
         slotCount = n
         for (i in 0 until n) {
             val w = aliveBuf[i]
             val baseAng = w.wolfSlotAngle
-            val (sx, sz, finalAng) = resolveSlotPosition(baseAng, cfg.ringRadiusM, cfg.slotMinRadiusM, nudgeRad, wolfRad, isBlocked)
+            resolveSlotPosition(baseAng, cfg.ringRadiusM, cfg.slotMinRadiusM, nudgeRad, wolfRad, isBlocked)
+            val sx = resolvedSlotX
+            val sz = resolvedSlotZ
+            val finalAng = resolvedSlotAng
             assignedSlotX[i] = sx
             assignedSlotZ[i] = sz
             assignedSlotAng[i] = finalAng
@@ -499,6 +519,8 @@ class PackBrain(
                 w.wolfAtSlot = false
             }
         }
+        lastSlotCenterX = ringCenterX
+        lastSlotCenterZ = ringCenterZ
     }
 
     private fun resolveSlotPosition(
@@ -508,23 +530,30 @@ class PackBrain(
         nudgeRad: Float,
         wolfRad: Float,
         isBlocked: (Float, Float, Float) -> Boolean
-    ): Triple<Float, Float, Float> {
-        val radii = floatArrayOf(ringRad, minRad.coerceAtMost(ringRad))
-        val offsets = floatArrayOf(0f, nudgeRad, -nudgeRad)
-        for (rIdx in radii.indices) {
-            val rad = radii[rIdx]
-            for (oIdx in offsets.indices) {
-                val ang = normalizeAngleLocal(baseAng + offsets[oIdx])
+    ) {
+        val clampedMinRad = minRad.coerceAtMost(ringRad)
+        for (rIdx in 0..1) {
+            val rad = if (rIdx == 0) ringRad else clampedMinRad
+            for (oIdx in 0..2) {
+                val off = when (oIdx) {
+                    0 -> 0f
+                    1 -> nudgeRad
+                    else -> -nudgeRad
+                }
+                val ang = if (off == 0f) baseAng else normalizeAngleLocal(baseAng + off)
                 val px = ringCenterX + sin(ang) * rad
                 val pz = ringCenterZ + cos(ang) * rad
                 if (!isBlocked(px, pz, wolfRad)) {
-                    return Triple(px, pz, ang)
+                    resolvedSlotX = px
+                    resolvedSlotZ = pz
+                    resolvedSlotAng = ang
+                    return
                 }
             }
         }
-        val px = ringCenterX + sin(baseAng) * ringRad
-        val pz = ringCenterZ + cos(baseAng) * ringRad
-        return Triple(px, pz, baseAng)
+        resolvedSlotX = ringCenterX + sin(baseAng) * ringRad
+        resolvedSlotZ = ringCenterZ + cos(baseAng) * ringRad
+        resolvedSlotAng = baseAng
     }
 
     private fun normalizeAngleLocal(a: Float): Float {

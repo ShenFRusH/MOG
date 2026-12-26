@@ -239,14 +239,14 @@ class ObstacleSim(
             max(LEVEL1_CONFIG.woodFencePostHalf, max(LEVEL1_CONFIG.ironFencePostHalf, fenceRailHalf()))
         )
 
-    /** Conservative world-space AABB half-extents for spatial rasterization into the fine nav grid. */
-    fun boundingHalfExtents(): Pair<Float, Float> {
+    /** Zero-allocation AABB half-extents writer: `out2[0] = hx`, `out2[1] = hz`. */
+    fun fillBoundingHalfExtents(out2: FloatArray) {
         if ((kind == ObstacleKind.WOOD_FENCE || kind == ObstacleKind.IRON_FENCE) && gridX >= 0) {
             val pr = fencePostHalf()
             val rt = fenceCollisionHalfThickness()
-            val hx = if ((fenceMask and (FENCE_W or FENCE_E)) != 0) cellHalfLen else max(pr, rt)
-            val hz = if ((fenceMask and (FENCE_N or FENCE_S)) != 0) cellHalfLen else max(pr, rt)
-            return hx to hz
+            out2[0] = if ((fenceMask and (FENCE_W or FENCE_E)) != 0) cellHalfLen else max(pr, rt)
+            out2[1] = if ((fenceMask and (FENCE_N or FENCE_S)) != 0) cellHalfLen else max(pr, rt)
+            return
         }
         if (subBoxes.isNotEmpty()) {
             var maxLocalX = 0f
@@ -258,15 +258,33 @@ class ObstacleSim(
                 if (ax > maxLocalX) maxLocalX = ax
                 if (az > maxLocalZ) maxLocalZ = az
             }
-            if (rotY == 0f) return maxLocalX to maxLocalZ
+            if (rotY == 0f) {
+                out2[0] = maxLocalX
+                out2[1] = maxLocalZ
+                return
+            }
             val c = kotlin.math.abs(kotlin.math.cos(rotY))
             val s = kotlin.math.abs(kotlin.math.sin(rotY))
-            return (maxLocalX * c + maxLocalZ * s) to (maxLocalX * s + maxLocalZ * c)
+            out2[0] = maxLocalX * c + maxLocalZ * s
+            out2[1] = maxLocalX * s + maxLocalZ * c
+            return
         }
-        if (rotY == 0f || kind == ObstacleKind.TREE_TRUNK) return halfW to halfD
+        if (rotY == 0f || kind == ObstacleKind.TREE_TRUNK) {
+            out2[0] = halfW
+            out2[1] = halfD
+            return
+        }
         val c = kotlin.math.abs(kotlin.math.cos(rotY))
         val s = kotlin.math.abs(kotlin.math.sin(rotY))
-        return (halfW * c + halfD * s) to (halfW * s + halfD * c)
+        out2[0] = halfW * c + halfD * s
+        out2[1] = halfW * s + halfD * c
+    }
+
+    /** Conservative world-space AABB half-extents for spatial rasterization into the fine nav grid. */
+    fun boundingHalfExtents(): Pair<Float, Float> {
+        val tmp = FloatArray(2)
+        fillBoundingHalfExtents(tmp)
+        return tmp[0] to tmp[1]
     }
 
     private fun overlapsAabbLocal(lx: Float, lz: Float, x0: Float, x1: Float, z0: Float, z1: Float, r: Float): Boolean {

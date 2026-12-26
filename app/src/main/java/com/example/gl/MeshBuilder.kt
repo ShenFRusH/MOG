@@ -51,9 +51,10 @@ class GlMesh(data: FloatArray) {
         GLES20.glVertexAttribPointer(prog.aNormal, 3, GLES20.GL_FLOAT, false, 32, 12)
         GLES20.glEnableVertexAttribArray(prog.aUv)
         GLES20.glVertexAttribPointer(prog.aUv, 2, GLES20.GL_FLOAT, false, 32, 24)
-        if (prog.aColor >= 0) {
+        if (prog.aColor >= 0 && !prog.aColorConstReady) {
             GLES20.glDisableVertexAttribArray(prog.aColor)
             GLES20.glVertexAttrib3f(prog.aColor, 1f, 1f, 1f)
+            prog.aColorConstReady = true
         }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
     }

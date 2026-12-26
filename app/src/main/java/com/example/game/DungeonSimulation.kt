@@ -201,8 +201,33 @@ class DungeonSimulation(
     @Volatile var collapsedGroupCount: Int = 0
         private set
     private val groupByIdScratch: HashMap<Int, GroupSpawn> = HashMap()
+    private val groupIdxByIdScratch: HashMap<Int, Int> = HashMap()
+    private var grpAliveScratch: IntArray = IntArray(32)
+    private var grpInCombatScratch: BooleanArray = BooleanArray(32)
+    private var grpAnyAggroScratch: BooleanArray = BooleanArray(32)
+    private var grpAnyReturningScratch: BooleanArray = BooleanArray(32)
     private var pathReqGoalX: FloatArray = FloatArray(64)
     private var pathReqGoalZ: FloatArray = FloatArray(64)
+
+    // Spatial collision grid (2.0m cells) for O(1) obstacle/prop/chest/brazier checks in canStand/canStepTo/hasLineClear
+    private var colGridGenId: Long = Long.MIN_VALUE
+    private var colGridObsCount: Int = -1
+    private var colGridPropCount: Int = -1
+    private var colGridChestCount: Int = -1
+    private var colGridBrazierCount: Int = -1
+    private var colGridW: Int = 1
+    private var colGridH: Int = 1
+    private val colCellMeters: Float = 2.0f
+    private val colInvCell: Float = 0.5f
+    private var colObsBuckets: Array<IntArray> = emptyArray()
+    private var colBrazierBuckets: Array<IntArray> = emptyArray()
+    private var colPropBuckets: Array<IntArray> = emptyArray()
+    private var colChestBuckets: Array<IntArray> = emptyArray()
+    private var colObsBaseY: FloatArray = FloatArray(0)
+    private var colObsAlwaysSolidL1: BooleanArray = BooleanArray(0)
+    private var colPropBaseY: FloatArray = FloatArray(0)
+    private var colChestBaseY: FloatArray = FloatArray(0)
+    private val colHalfExtentsScratch = FloatArray(2)
 
     // Step-based floor locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
     @Volatile var stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled
@@ -607,6 +632,7 @@ class DungeonSimulation(
             delayedVfx.clear()
             worldTexts.clear()
             resetHeroSandboxTransform()
+            ensureCollisionSpatialGrid()
             input.clearAll()
         }
     }
@@ -952,6 +978,10 @@ class DungeonSimulation(
         activeGroupCount = 0
         collapsedGroupCount = 0
         updateGroupActivation(0f)
+        ensureCollisionSpatialGrid()
+        if (floor.level1 != null) {
+            ensureLevel1NavGrid(EnemyKind.HOUND.radius)
+        }
         hero.snapPrevState()
     }
 
@@ -3439,6 +3469,40 @@ class DungeonSimulation(
             collapsedGroupCount = 0
             return
         }
+        val groupCount = groups.size
+        if (grpAliveScratch.size < groupCount) {
+            val newCap = maxOf(groupCount, grpAliveScratch.size * 2)
+            grpAliveScratch = IntArray(newCap)
+            grpInCombatScratch = BooleanArray(newCap)
+            grpAnyAggroScratch = BooleanArray(newCap)
+            grpAnyReturningScratch = BooleanArray(newCap)
+        }
+        groupByIdScratch.clear()
+        groupIdxByIdScratch.clear()
+        for (gi in 0 until groupCount) {
+            val g = groups[gi]
+            groupByIdScratch[g.groupId] = g
+            groupIdxByIdScratch[g.groupId] = gi
+            grpAliveScratch[gi] = 0
+            grpInCombatScratch[gi] = false
+            grpAnyAggroScratch[gi] = false
+            grpAnyReturningScratch[gi] = false
+        }
+
+        // Single pass over active floor enemies instead of O(groups * enemies)
+        val enemies = floor.enemies
+        for (ei in enemies.indices) {
+            val e = enemies[ei]
+            if (e.hp <= 0f || e.groupId < 0) continue
+            val gi = groupIdxByIdScratch[e.groupId] ?: continue
+            grpAliveScratch[gi]++
+            if (e.aggroed) grpAnyAggroScratch[gi] = true
+            if (e.wolfReturningHome) grpAnyReturningScratch[gi] = true
+            if (e.aggroed || e.state == EnemyAiState.WINDUP || e.state == EnemyAiState.RECOVER || e.state == EnemyAiState.STUNNED || e.bleedTimer > 0f) {
+                grpInCombatScratch[gi] = true
+            }
+        }
+
         val actR = groupActivateRadiusM
         val deactR = groupDeactivateRadiusM.coerceAtLeast(actR + 2f)
         val actRSq = actR * actR
@@ -3447,9 +3511,8 @@ class DungeonSimulation(
 
         var activeCnt = 0
         var collapsedCnt = 0
-        for (gi in groups.indices) {
+        for (gi in 0 until groupCount) {
             val g = groups[gi]
-            groupByIdScratch[g.groupId] = g
             val dx = hero.x - g.homeX
             val dz = hero.z - g.homeZ
             val distSq = dx * dx + dz * dz
@@ -3497,22 +3560,12 @@ class DungeonSimulation(
                     collapsedCnt++
                 }
             } else {
-                var aliveInFloor = 0
-                var inCombat = false
-                var anyReturning = false
-                var anyAggro = false
+                val aliveInFloor = grpAliveScratch[gi]
+                var inCombat = grpInCombatScratch[gi]
+                var anyReturning = grpAnyReturningScratch[gi]
+                val anyAggro = grpAnyAggroScratch[gi]
                 val pack = if (g.kind == EnemyKind.HOUND && g.packId > 0) packBrains[g.packId] else null
 
-                for (ei in floor.enemies.indices) {
-                    val e = floor.enemies[ei]
-                    if (e.groupId != g.groupId || e.hp <= 0f) continue
-                    aliveInFloor++
-                    if (e.aggroed) anyAggro = true
-                    if (e.wolfReturningHome) anyReturning = true
-                    if (e.aggroed || e.state == EnemyAiState.WINDUP || e.state == EnemyAiState.RECOVER || e.state == EnemyAiState.STUNNED || e.bleedTimer > 0f) {
-                        inCombat = true
-                    }
-                }
                 if (pack != null && pack.isInCombat()) {
                     inCombat = true
                 }
@@ -5310,6 +5363,138 @@ class DungeonSimulation(
         return ox * ox + oz * oz
     }
 
+    private fun ensureCollisionSpatialGrid() {
+        val obs = floor.obstacles
+        val props = floor.props
+        val chests = floor.chests
+        val braziers = floor.braziers
+        if (colGridGenId == floor.generationId &&
+            colGridObsCount == obs.size &&
+            colGridPropCount == props.size &&
+            colGridChestCount == chests.size &&
+            colGridBrazierCount == braziers.size
+        ) {
+            return
+        }
+
+        val cs = floor.cellSizeMeters
+        val worldW = (floor.width * cs).coerceAtLeast(colCellMeters)
+        val worldH = (floor.height * cs).coerceAtLeast(colCellMeters)
+        val w = kotlin.math.floor(worldW * colInvCell).toInt() + 1
+        val h = kotlin.math.floor(worldH * colInvCell).toInt() + 1
+        val total = w * h
+        val isL1 = floor.level1 != null
+
+        val obsBuckets = Array(total) { ArrayList<Int>(2) }
+        val baseYArr = FloatArray(obs.size)
+        val alwaysSolidArr = BooleanArray(obs.size)
+        val ext = colHalfExtentsScratch
+        for (i in obs.indices) {
+            val o = obs[i]
+            baseYArr[i] = if (isL1) floor.terrainHeightAtSim(o.x, o.z) else o.baseY
+            alwaysSolidArr[i] = isL1 && (
+                o.subBoxes.isNotEmpty() ||
+                    o.kind == ObstacleKind.WOOD_FENCE ||
+                    o.kind == ObstacleKind.IRON_FENCE ||
+                    o.kind == ObstacleKind.TREE_TRUNK ||
+                    o.kind == ObstacleKind.WALL_SEGMENT ||
+                    o.kind == ObstacleKind.BRICK_PILLAR ||
+                    o.kind == ObstacleKind.CRYPT_GATE ||
+                    o.kind == ObstacleKind.STOREHOUSE_DOOR
+                )
+            o.fillBoundingHalfExtents(ext)
+            val hx = ext[0] + 0.05f
+            val hz = ext[1] + 0.05f
+            val x0 = kotlin.math.floor((o.x - hx) * colInvCell).toInt().coerceIn(0, w - 1)
+            val x1 = kotlin.math.floor((o.x + hx) * colInvCell).toInt().coerceIn(0, w - 1)
+            val z0 = kotlin.math.floor((o.z - hz) * colInvCell).toInt().coerceIn(0, h - 1)
+            val z1 = kotlin.math.floor((o.z + hz) * colInvCell).toInt().coerceIn(0, h - 1)
+            for (cz in z0..z1) {
+                val rowOff = cz * w
+                for (cx in x0..x1) {
+                    obsBuckets[rowOff + cx].add(i)
+                }
+            }
+        }
+
+        val brazBuckets = Array(total) { ArrayList<Int>(1) }
+        if (isL1) {
+            val torchPad = LEVEL1_CONFIG.standingTorchRadius + 0.05f
+            for (i in braziers.indices) {
+                val b = braziers[i]
+                if (!b.isFreeStanding) continue
+                val x0 = kotlin.math.floor((b.x - torchPad) * colInvCell).toInt().coerceIn(0, w - 1)
+                val x1 = kotlin.math.floor((b.x + torchPad) * colInvCell).toInt().coerceIn(0, w - 1)
+                val z0 = kotlin.math.floor((b.z - torchPad) * colInvCell).toInt().coerceIn(0, h - 1)
+                val z1 = kotlin.math.floor((b.z + torchPad) * colInvCell).toInt().coerceIn(0, h - 1)
+                for (cz in z0..z1) {
+                    val rowOff = cz * w
+                    for (cx in x0..x1) {
+                        brazBuckets[rowOff + cx].add(i)
+                    }
+                }
+            }
+        }
+
+        val propBuckets = Array(total) { ArrayList<Int>(1) }
+        val propBaseArr = FloatArray(props.size)
+        val crateBound = maxOf(LEVEL1_CONFIG.crateHalfSize * 1.42f, PROP_COLLISION_RADIUS) + 0.05f
+        for (i in props.indices) {
+            val p = props[i]
+            propBaseArr[i] = if (isL1) floor.terrainHeightAtSim(p.x, p.z) else 0f
+            val x0 = kotlin.math.floor((p.x - crateBound) * colInvCell).toInt().coerceIn(0, w - 1)
+            val x1 = kotlin.math.floor((p.x + crateBound) * colInvCell).toInt().coerceIn(0, w - 1)
+            val z0 = kotlin.math.floor((p.z - crateBound) * colInvCell).toInt().coerceIn(0, h - 1)
+            val z1 = kotlin.math.floor((p.z + crateBound) * colInvCell).toInt().coerceIn(0, h - 1)
+            for (cz in z0..z1) {
+                val rowOff = cz * w
+                for (cx in x0..x1) {
+                    propBuckets[rowOff + cx].add(i)
+                }
+            }
+        }
+
+        val chestBuckets = Array(total) { ArrayList<Int>(1) }
+        val chestBaseArr = FloatArray(chests.size)
+        val cw = LEVEL1_CONFIG.chestHalfWidth
+        val cd = LEVEL1_CONFIG.chestHalfDepth
+        for (i in chests.indices) {
+            val c = chests[i]
+            chestBaseArr[i] = if (isL1) floor.terrainHeightAtSim(c.x, c.z) else 0f
+            val cc = abs(cos(c.yaw))
+            val ss = abs(sin(c.yaw))
+            val bx = cw * cc + cd * ss + 0.05f
+            val bz = cw * ss + cd * cc + 0.05f
+            val x0 = kotlin.math.floor((c.x - bx) * colInvCell).toInt().coerceIn(0, w - 1)
+            val x1 = kotlin.math.floor((c.x + bx) * colInvCell).toInt().coerceIn(0, w - 1)
+            val z0 = kotlin.math.floor((c.z - bz) * colInvCell).toInt().coerceIn(0, h - 1)
+            val z1 = kotlin.math.floor((c.z + bz) * colInvCell).toInt().coerceIn(0, h - 1)
+            for (cz in z0..z1) {
+                val rowOff = cz * w
+                for (cx in x0..x1) {
+                    chestBuckets[rowOff + cx].add(i)
+                }
+            }
+        }
+
+        val emptyInts = IntArray(0)
+        colGridW = w
+        colGridH = h
+        colObsBaseY = baseYArr
+        colObsAlwaysSolidL1 = alwaysSolidArr
+        colPropBaseY = propBaseArr
+        colChestBaseY = chestBaseArr
+        colObsBuckets = Array(total) { val b = obsBuckets[it]; if (b.isEmpty()) emptyInts else b.toIntArray() }
+        colBrazierBuckets = Array(total) { val b = brazBuckets[it]; if (b.isEmpty()) emptyInts else b.toIntArray() }
+        colPropBuckets = Array(total) { val b = propBuckets[it]; if (b.isEmpty()) emptyInts else b.toIntArray() }
+        colChestBuckets = Array(total) { val b = chestBuckets[it]; if (b.isEmpty()) emptyInts else b.toIntArray() }
+        colGridGenId = floor.generationId
+        colGridObsCount = obs.size
+        colGridPropCount = props.size
+        colGridChestCount = chests.size
+        colGridBrazierCount = braziers.size
+    }
+
     private fun canStandWithoutProps(
         x: Float,
         z: Float,
@@ -5332,26 +5517,34 @@ class DungeonSimulation(
                 !floor.isWalkable(kotlin.math.floor((x + r) / cs).toInt(), kotlin.math.floor((z + r) / cs).toInt())
             ) return false
         }
+        ensureCollisionSpatialGrid()
         val stepThreshold = if (grounded) footY + maxStepUpHeightM else footY + 0.14f
         val isL1 = floor.level1 != null
+        val gw = colGridW
+        val gh = colGridH
+        val qx0 = kotlin.math.floor((minOf(x, prevX) - r - 0.05f) * colInvCell).toInt().coerceIn(0, gw - 1)
+        val qx1 = kotlin.math.floor((maxOf(x, prevX) + r + 0.05f) * colInvCell).toInt().coerceIn(0, gw - 1)
+        val qz0 = kotlin.math.floor((minOf(z, prevZ) - r - 0.05f) * colInvCell).toInt().coerceIn(0, gh - 1)
+        val qz1 = kotlin.math.floor((maxOf(z, prevZ) + r + 0.05f) * colInvCell).toInt().coerceIn(0, gh - 1)
+
         val obs = floor.obstacles
-        for (i in obs.indices) {
-            val o = obs[i]
-            if (!o.alive) continue
-            val obsBaseY = if (isL1) floor.terrainHeightAtSim(o.x, o.z) else o.baseY
-            val obsTopY = obsBaseY + o.effectiveHeight
-            val alwaysSolidOnL1 = isL1 && (
-                o.subBoxes.isNotEmpty() ||
-                    o.kind == ObstacleKind.WOOD_FENCE ||
-                    o.kind == ObstacleKind.IRON_FENCE ||
-                    o.kind == ObstacleKind.TREE_TRUNK ||
-                    o.kind == ObstacleKind.WALL_SEGMENT ||
-                    o.kind == ObstacleKind.BRICK_PILLAR ||
-                    o.kind == ObstacleKind.CRYPT_GATE ||
-                    o.kind == ObstacleKind.STOREHOUSE_DOOR
-                )
-            if ((alwaysSolidOnL1 || obsTopY > stepThreshold + 0.005f) && obsBaseY < footY + 1.75f && o.overlapsCircle(x, z, r)) {
-                return false
+        val obsBuckets = colObsBuckets
+        val obsBaseYs = colObsBaseY
+        val obsAlwaysSolid = colObsAlwaysSolidL1
+        for (cz in qz0..qz1) {
+            val rowOff = cz * gw
+            for (cx in qx0..qx1) {
+                val bucket = obsBuckets[rowOff + cx]
+                for (bi in bucket.indices) {
+                    val oi = bucket[bi]
+                    val o = obs[oi]
+                    if (!o.alive) continue
+                    val obsBaseY = obsBaseYs[oi]
+                    val obsTopY = obsBaseY + o.effectiveHeight
+                    if ((obsAlwaysSolid[oi] || obsTopY > stepThreshold + 0.005f) && obsBaseY < footY + 1.75f && o.overlapsCircle(x, z, r)) {
+                        return false
+                    }
+                }
             }
         }
         val plats = floor.platforms
@@ -5465,16 +5658,22 @@ class DungeonSimulation(
                 return false
             }
         }
-        if (floor.level1 != null) {
+        if (isL1) {
             val torchR = LEVEL1_CONFIG.standingTorchRadius
             val minTorchSq = (torchR + r) * (torchR + r)
             val braziers = floor.braziers
-            for (i in braziers.indices) {
-                val b = braziers[i]
-                if (!b.isFreeStanding) continue
-                val dx = x - b.x
-                val dz = z - b.z
-                if (dx * dx + dz * dz < minTorchSq) return false
+            val brazBuckets = colBrazierBuckets
+            for (cz in qz0..qz1) {
+                val rowOff = cz * gw
+                for (cx in qx0..qx1) {
+                    val bucket = brazBuckets[rowOff + cx]
+                    for (bi in bucket.indices) {
+                        val b = braziers[bucket[bi]]
+                        val dx = x - b.x
+                        val dz = z - b.z
+                        if (dx * dx + dz * dz < minTorchSq) return false
+                    }
+                }
             }
         }
         return true
@@ -5497,27 +5696,45 @@ class DungeonSimulation(
         val minDistSq = minDist * minDist
         val rSq = r * r
         val degToRad = PI.toFloat() / 180f
+        val gw = colGridW
+        val gh = colGridH
+        val qx0 = kotlin.math.floor((minOf(nextX, currX) - r - 0.05f) * colInvCell).toInt().coerceIn(0, gw - 1)
+        val qx1 = kotlin.math.floor((maxOf(nextX, currX) + r + 0.05f) * colInvCell).toInt().coerceIn(0, gw - 1)
+        val qz0 = kotlin.math.floor((minOf(nextZ, currZ) - r - 0.05f) * colInvCell).toInt().coerceIn(0, gh - 1)
+        val qz1 = kotlin.math.floor((maxOf(nextZ, currZ) + r + 0.05f) * colInvCell).toInt().coerceIn(0, gh - 1)
+
         val props = floor.props
-        for (i in props.indices) {
-            val p = props[i]
-            if (!p.alive) continue
-            if (isL1 && footY > floor.terrainHeightAtSim(p.x, p.z) + 0.72f) continue
-            if (isL1 || p.kind == PropKind.CRATE) {
-                val yaw = p.rotY * degToRad
-                val nextSq = distSqToRotatedBox(nextX, nextZ, p.x, p.z, yaw, crateHalf, crateHalf)
-                if (nextSq < rSq) {
-                    val currSq = distSqToRotatedBox(currX, currZ, p.x, p.z, yaw, crateHalf, crateHalf)
-                    if (nextSq <= currSq) return false
-                }
-            } else {
-                val ndx = nextX - p.x
-                val ndz = nextZ - p.z
-                val nextSq = ndx * ndx + ndz * ndz
-                if (nextSq < minDistSq) {
-                    val cdx = currX - p.x
-                    val cdz = currZ - p.z
-                    val currSq = cdx * cdx + cdz * cdz
-                    if (nextSq <= currSq) return false
+        if (props.isNotEmpty()) {
+            val propBuckets = colPropBuckets
+            val propBaseYs = colPropBaseY
+            for (cz in qz0..qz1) {
+                val rowOff = cz * gw
+                for (cx in qx0..qx1) {
+                    val bucket = propBuckets[rowOff + cx]
+                    for (bi in bucket.indices) {
+                        val pi = bucket[bi]
+                        val p = props[pi]
+                        if (!p.alive) continue
+                        if (isL1 && footY > propBaseYs[pi] + 0.72f) continue
+                        if (isL1 || p.kind == PropKind.CRATE) {
+                            val yaw = p.rotY * degToRad
+                            val nextSq = distSqToRotatedBox(nextX, nextZ, p.x, p.z, yaw, crateHalf, crateHalf)
+                            if (nextSq < rSq) {
+                                val currSq = distSqToRotatedBox(currX, currZ, p.x, p.z, yaw, crateHalf, crateHalf)
+                                if (nextSq <= currSq) return false
+                            }
+                        } else {
+                            val ndx = nextX - p.x
+                            val ndz = nextZ - p.z
+                            val nextSq = ndx * ndx + ndz * ndz
+                            if (nextSq < minDistSq) {
+                                val cdx = currX - p.x
+                                val cdz = currZ - p.z
+                                val currSq = cdx * cdx + cdz * cdz
+                                if (nextSq <= currSq) return false
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -5525,13 +5742,22 @@ class DungeonSimulation(
         if (chests.isNotEmpty()) {
             val cw = LEVEL1_CONFIG.chestHalfWidth
             val cd = LEVEL1_CONFIG.chestHalfDepth
-            for (i in chests.indices) {
-                val c = chests[i]
-                if (isL1 && footY > floor.terrainHeightAtSim(c.x, c.z) + 0.72f) continue
-                val nextSq = distSqToRotatedBox(nextX, nextZ, c.x, c.z, c.yaw, cw, cd)
-                if (nextSq < rSq) {
-                    val currSq = distSqToRotatedBox(currX, currZ, c.x, c.z, c.yaw, cw, cd)
-                    if (nextSq <= currSq) return false
+            val chestBuckets = colChestBuckets
+            val chestBaseYs = colChestBaseY
+            for (cz in qz0..qz1) {
+                val rowOff = cz * gw
+                for (cx in qx0..qx1) {
+                    val bucket = chestBuckets[rowOff + cx]
+                    for (bi in bucket.indices) {
+                        val ci = bucket[bi]
+                        val c = chests[ci]
+                        if (isL1 && footY > chestBaseYs[ci] + 0.72f) continue
+                        val nextSq = distSqToRotatedBox(nextX, nextZ, c.x, c.z, c.yaw, cw, cd)
+                        if (nextSq < rSq) {
+                            val currSq = distSqToRotatedBox(currX, currZ, c.x, c.z, c.yaw, cw, cd)
+                            if (nextSq <= currSq) return false
+                        }
+                    }
                 }
             }
         }
@@ -5546,27 +5772,54 @@ class DungeonSimulation(
         val minDist = PROP_COLLISION_RADIUS + r
         val minDistSq = minDist * minDist
         val degToRad = PI.toFloat() / 180f
+        val gw = colGridW
+        val gh = colGridH
+        val qx0 = kotlin.math.floor((x - r - 0.05f) * colInvCell).toInt().coerceIn(0, gw - 1)
+        val qx1 = kotlin.math.floor((x + r + 0.05f) * colInvCell).toInt().coerceIn(0, gw - 1)
+        val qz0 = kotlin.math.floor((z - r - 0.05f) * colInvCell).toInt().coerceIn(0, gh - 1)
+        val qz1 = kotlin.math.floor((z + r + 0.05f) * colInvCell).toInt().coerceIn(0, gh - 1)
+
         val props = floor.props
-        for (i in props.indices) {
-            val p = props[i]
-            if (!p.alive) continue
-            if (isL1 && hero.y > floor.terrainHeightAtSim(p.x, p.z) + 0.72f) continue
-            if (isL1 || p.kind == PropKind.CRATE) {
-                if (overlapsRotatedBox(x, z, r, p.x, p.z, p.rotY * degToRad, crateHalf, crateHalf)) return false
-            } else {
-                val dx = x - p.x
-                val dz = z - p.z
-                if (dx * dx + dz * dz < minDistSq) return false
+        if (props.isNotEmpty()) {
+            val propBuckets = colPropBuckets
+            val propBaseYs = colPropBaseY
+            for (cz in qz0..qz1) {
+                val rowOff = cz * gw
+                for (cx in qx0..qx1) {
+                    val bucket = propBuckets[rowOff + cx]
+                    for (bi in bucket.indices) {
+                        val pi = bucket[bi]
+                        val p = props[pi]
+                        if (!p.alive) continue
+                        if (isL1 && hero.y > propBaseYs[pi] + 0.72f) continue
+                        if (isL1 || p.kind == PropKind.CRATE) {
+                            if (overlapsRotatedBox(x, z, r, p.x, p.z, p.rotY * degToRad, crateHalf, crateHalf)) return false
+                        } else {
+                            val dx = x - p.x
+                            val dz = z - p.z
+                            if (dx * dx + dz * dz < minDistSq) return false
+                        }
+                    }
+                }
             }
         }
         val chests = floor.chests
         if (chests.isNotEmpty()) {
             val cw = LEVEL1_CONFIG.chestHalfWidth
             val cd = LEVEL1_CONFIG.chestHalfDepth
-            for (i in chests.indices) {
-                val c = chests[i]
-                if (isL1 && hero.y > floor.terrainHeightAtSim(c.x, c.z) + 0.72f) continue
-                if (overlapsRotatedBox(x, z, r, c.x, c.z, c.yaw, cw, cd)) return false
+            val chestBuckets = colChestBuckets
+            val chestBaseYs = colChestBaseY
+            for (cz in qz0..qz1) {
+                val rowOff = cz * gw
+                for (cx in qx0..qx1) {
+                    val bucket = chestBuckets[rowOff + cx]
+                    for (bi in bucket.indices) {
+                        val ci = bucket[bi]
+                        val c = chests[ci]
+                        if (isL1 && hero.y > chestBaseYs[ci] + 0.72f) continue
+                        if (overlapsRotatedBox(x, z, r, c.x, c.z, c.yaw, cw, cd)) return false
+                    }
+                }
             }
         }
         return true
@@ -5635,10 +5888,13 @@ class DungeonSimulation(
         }
 
         // Rasterize real ObstacleSim colliders (graves, thin fences, trees, pillars, walls, doors, gates)
+        val ext = colHalfExtentsScratch
         for (i in obs.indices) {
             val o = obs[i]
             if (!o.alive) continue
-            val (hx, hz) = o.boundingHalfExtents()
+            o.fillBoundingHalfExtents(ext)
+            val hx = ext[0]
+            val hz = ext[1]
             val x0 = kotlin.math.floor((o.x - hx - enemyRadius) * invStep).toInt().coerceIn(0, navW - 1)
             val x1 = kotlin.math.floor((o.x + hx + enemyRadius) * invStep).toInt().coerceIn(0, navW - 1)
             val z0 = kotlin.math.floor((o.z - hz - enemyRadius) * invStep).toInt().coerceIn(0, navH - 1)

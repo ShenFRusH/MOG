@@ -218,6 +218,8 @@ class IsometricGLRenderer(
     private var lastWallMaskStoreDoorAlive = true
     private var cryptGateObsIdx = -1
     private var storeDoorObsIdx = -1
+    private var cryptGateObsIdx = -1
+    private var storeDoorObsIdx = -1
 
     // Single shared environment torch fire calculation + dynamic batch VBO (max 7 active slots; default 4 in FOV)
     private val sharedEnvFireState = SharedEnvTorchFire.FrameState()

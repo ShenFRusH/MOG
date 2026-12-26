@@ -648,6 +648,7 @@ class DungeonSimulation(
             groundDecals.clear()
             delayedVfx.clear()
             resetHeroSandboxTransform()
+            ensureCollisionSpatialGrid()
             input.clearAll()
         }
     }

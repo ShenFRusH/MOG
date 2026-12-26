@@ -74,10 +74,10 @@ class GroupSpawn(
  * O(k) neighbor queries without scanning all of `floor.enemies`.
  */
 class EnemySpatialGrid(var cellSizeM: Float = 8.0f) {
-    private var cols = 1
-    private var rows = 1
-    private var invCell = 1f / cellSizeM.coerceAtLeast(1f)
-    private var buckets: Array<ArrayList<Int>> = Array(1) { ArrayList(4) }
+    @PublishedApi internal var cols = 1
+    @PublishedApi internal var rows = 1
+    @PublishedApi internal var invCell = 1f / cellSizeM.coerceAtLeast(1f)
+    @PublishedApi internal var buckets: Array<ArrayList<Int>> = Array(1) { ArrayList(4) }
 
     fun configure(worldWidthM: Float, worldHeightM: Float, cellM: Float) {
         val safeCell = cellM.coerceIn(2.0f, 32.0f)

@@ -1623,7 +1623,19 @@ class DungeonSimulation(
                 if (!hero.level1StairsTriggered) {
                     hero.level1ElapsedSec += dt
                     val cryptGateBroken = floor.obstacles.none { it.kind == ObstacleKind.CRYPT_GATE && it.alive }
-                    if (cryptGateBroken && hypot(hero.x - level1Data.crypt.stairBottomX, hero.z - level1Data.crypt.stairBottomY) <= 1.25f) {
+                    val c = level1Data.crypt
+                    val stairHalfW = c.stairWidth * 0.5f + 0.15f
+                    val inStairX = hero.x in (c.doorX - stairHalfW)..(c.doorX + stairHalfW)
+                    val stairRun = abs(c.stairTopY - c.stairBottomY)
+                    val stairDrop = (c.floorZ - c.stairBottomZ).coerceAtLeast(0.2f)
+                    val frac = c.stairTriggerDepthFrac.coerceIn(0.5f, 0.95f)
+                    val inDeepZ = if (c.doorFacingDirY >= 0) {
+                        hero.z <= c.stairTopY - stairRun * frac && hero.z >= c.minY
+                    } else {
+                        hero.z >= c.stairTopY + stairRun * frac && hero.z <= c.maxY
+                    }
+                    val deepEnoughY = hero.y <= c.floorZ - stairDrop * frac
+                    if (cryptGateBroken && inStairX && inDeepZ && deepEnoughY) {
                         hero.level1StairsTriggered = true
                         hero.vx = 0f
                         hero.vz = 0f
@@ -5754,8 +5766,10 @@ class DungeonSimulation(
                 val cz = z.coerceIn(s.minZ, s.maxZ)
                 val sy = s.heightAt(cx, cz)
                 val alreadyOnStair = s.containsPointXZ(prevX, prevZ, 0.01f)
+                val stepRise = kotlin.math.abs(s.endY - s.startY) / s.stepCount.coerceAtLeast(1)
+                val discreteWalkableDescending = s.isDescending && stepRise <= maxStepUpHeightM + 0.01f
                 if (alreadyOnStair) {
-                    if (s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f) {
+                    if (!discreteWalkableDescending && s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f) {
                         return false
                     }
                     val maxAllowedRiser = if (grounded) maxStepUpHeightM + 0.04f else 0.16f
@@ -5764,10 +5778,22 @@ class DungeonSimulation(
                     }
                 } else {
                     val currDistSq = rectDistSqXZ(prevX, prevZ, s.minX, s.maxX, s.minZ, s.maxZ)
-                    val tooHigh = sy > stepThreshold + 0.04f
-                    val tooSteep = s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f
-                    if ((tooHigh || tooSteep) && nextDistSq <= currDistSq) {
-                        return false
+                    if (discreteWalkableDescending) {
+                        // Prevent stepping sideways off crypt ledges onto deep steps (enter via top lip or bottom landing).
+                        val enteredFromSide = if (s.alongX) {
+                            prevZ < s.minZ || prevZ > s.maxZ
+                        } else {
+                            prevX < s.minX || prevX > s.maxX
+                        }
+                        if (enteredFromSide && nextDistSq <= currDistSq && kotlin.math.abs(sy - footY) > maxStepUpHeightM + 0.08f) {
+                            return false
+                        }
+                    } else {
+                        val tooHigh = sy > stepThreshold + 0.04f
+                        val tooSteep = s.slopeDeg() > maxWalkableSlopeDeg && sy > footY + 0.04f
+                        if ((tooHigh || tooSteep) && nextDistSq <= currDistSq) {
+                            return false
+                        }
                     }
                 }
             }

@@ -1860,17 +1860,52 @@ class DungeonAndRpgTest {
         assertTrue("Torch should now be stowed", !sim.hero.torchActive)
         assertTrue("Parry mode should return when torch stowed", sim.buildHudSnapshot { _, _, _ -> null }.parryModeActive)
 
-        // 3. Crypt stairs trigger fade-to-black -> level1PrototypeEnded
+        // 3. Physical descending crypt staircase (0.20m step height, 0.25m step length) & deep transition trigger
+        val crypt = l1.crypt
+        val cryptStair = sim.floor.stairs.firstOrNull { it.isDescending }
+        assertTrue("Level 1 crypt must register a physical descending StairSurface", cryptStair != null)
+        assertEquals(0.20f, crypt.stairStepHeight, 0.001f)
+        assertEquals(0.25f, crypt.stairStepLength, 0.001f)
+        assertEquals(crypt.stairStepCount, cryptStair!!.stepCount)
+        assertEquals(crypt.floorZ - crypt.stairStepCount * 0.20f, cryptStair.endY, 0.005f)
+        assertEquals(crypt.stairStepCount * 0.25f, kotlin.math.abs(cryptStair.maxZ - cryptStair.minZ), 0.005f)
+
         val gateObs = sim.floor.obstacles.firstOrNull { it.kind == ObstacleKind.CRYPT_GATE }
         if (gateObs != null) gateObs.alive = false
-        sim.hero.x = l1.crypt.stairBottomX
-        sim.hero.z = l1.crypt.stairBottomY
-        repeat(80) {
+
+        // Stepping onto top/mid steps descends smoothly without triggering transition early
+        sim.hero.x = crypt.doorX
+        sim.hero.z = crypt.stairTopY + 0.15f
+        sim.hero.y = crypt.floorZ
+        sim.hero.vy = 0f
+        sim.hero.grounded = true
+        sim.hero.onStairs = false
+        sim.hero.level1StairsTriggered = false
+        // Pure -Z (north, down crypt stairs) in isometric coordinates
+        input.setMove(0.707f, 0.707f)
+        var reachedMidStep = false
+        var earlyTrigger = false
+        var fellOnCryptStairs = false
+        repeat(45) {
+            nowMs += 20L
+            sim.step(0.02f)
+            if (sim.hero.y <= -0.35f && sim.hero.y >= -1.25f) reachedMidStep = true
+            if (sim.hero.y > -1.8f && sim.hero.level1StairsTriggered) earlyTrigger = true
+            if (sim.hero.onStairs && (!sim.hero.grounded || sim.hero.isFalling)) fellOnCryptStairs = true
+        }
+        assertTrue("Hero must physically descend below ground inside crypt (y=${sim.hero.y})", reachedMidStep)
+        assertTrue("Hero must remain grounded on descending crypt steps", !fellOnCryptStairs)
+        assertTrue("Transition must NOT trigger near top/mid of crypt stairs", !earlyTrigger)
+
+        // Continue descending deep into the crypt staircase -> automatic fade-to-black transition
+        repeat(90) {
             nowMs += 25L
             sim.step(0.025f)
         }
+        input.setMove(0f, 0f)
         val endSnap = sim.buildHudSnapshot { _, _, _ -> null }
-        assertTrue("Stepping onto crypt stair bottom must fade to end prototype", endSnap.level1FadeAlpha >= 0.99f && endSnap.isLevel1PrototypeEnded)
+        assertTrue("Walking deep into the crypt staircase must trigger fade to end prototype (y=${sim.hero.y}, triggered=${sim.hero.level1StairsTriggered}, fade=${endSnap.level1FadeAlpha})",
+            endSnap.level1FadeAlpha >= 0.99f && endSnap.isLevel1PrototypeEnded)
     }
 
     @Test

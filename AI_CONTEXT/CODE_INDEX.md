@@ -6,6 +6,7 @@
 - `class Level1Config` — zero-argument configuration class (converted from `data class` to avoid JVM >255 parameter-word `ClassFormatError`). Houses Level 1 layout, pack activation, `PackBrain`, lighting, fog, cutaway, vertical locomotion, and motion matching constants.
   - Group/NPC activation: `groupActivateRadiusM = 30.0f`, `groupDeactivateRadiusM = 40.0f`, `npcFullAiRadiusM = 18.0f`, `npcFullAiHz = 10.0f`, `npcIdleHz = 4.0f`, `groupLeashRadiusM = 25.0f`, `groupLeashTimeoutSec = 6.0f`, `spatialGridCellM = 8.0f`.
   - Wolf pack & layout balance: `wolvesPerTreeBlock = 5`, `graveShovelChance = 0.05f`, `cratesPerGraveBlock = 3`, `packDecisionHz = 6.0f`, `packAlertSec = 0.20f`, `packRingRadiusM = 2.60f`, `packSlotMinRadiusM = 1.80f`, `packSlotObstacleAngleDeg = 20.0f`, `packSlotReassignSec = 1.80f`, `packAttackPauseMinSec = 0.00f`, `packAttackPauseMaxSec = 0.18f`, `packArcThresholdDeg = 45.0f`, `packBrakeGain = 4.5f`, `packSlotStopDistM = 0.25f`, `packSlotResumeDistM = 0.60f`, `packWolfMinSepM = 0.80f`, `packPathCooldownSec = 0.45f`, `packRingCenterSmoothRate = 7.5f`, `showPackDebug = false`.
+  - Crypt staircase: `cryptStairStepHeight = 0.20f`, `cryptStairStepLength = 0.25f`, `cryptStairStepCount = 14`.
   - Constants: `LEVEL1_CONFIG: Level1Config`.
 - `data class Level1RuntimeDebugState` — mutable/copyable runtime sliders exposed in `Level1DebugPanel.kt`.
 
@@ -14,7 +15,8 @@
   - `fillBoundingHalfExtents(out2: FloatArray)` — zero-alloc writer setting `out2[0] = hx`, `out2[1] = hz` (accounting for fence masks, `subBoxes`, and `rotY`).
   - `boundingHalfExtents(): Pair<Float, Float>` — delegates to `fillBoundingHalfExtents`.
   - `overlapsCircle(cx: Float, cz: Float, r: Float): Boolean`.
-- `class EnemySim` (includes `wolfRetreatTimer`, `wolfSteerX`, `wolfSteerZ`, `wolfSteerInit`), `class GraveShovelSim(id, graveX, graveZ, shovelX, shovelZ, yawDeg, dug)`, `class HeroSim`, `class PropSim`, `class ChestSim`, `class DungeonFloor` (includes `graveShovels`).
+- `class EnemySim` (includes `wolfRetreatTimer`, `wolfSteerX`, `wolfSteerZ`, `wolfSteerInit`), `class GraveShovelSim(id, graveX, graveZ, shovelX, shovelZ, yawDeg, dug)`, `class HeroSim`, `class PropSim`, `class ChestSim`, `class DungeonFloor` (includes `graveShovels`, `sampleVerticalAt` descending stairwell cutout).
+- `data class CryptData` (includes `stairStepCount`, `stairStepHeight`, `stairStepLength`, `stairBottomZ`, `stairTriggerDepthFrac`), `data class StairSurface` (includes `isDescending`).
 - `overlapsRotatedBox(px, pz, r, bx, bz, yawRad, halfW, halfD): Boolean`.
 
 ### `GroupSpawn.kt`
@@ -38,6 +40,7 @@
   - Key lifecycle & loop: `startSandbox()`, `startNewRun(chosenOrigin, upgrades)`, `loadFloorInternal(...)`, `step(rawDt: Float)`.
   - AI & grouping: `updateGroupActivation(dt: Float)` (single linear pass with primitive scratch arrays), `updateEnemies(dt: Float, audioQueue)`, `smoothWolfMove(...)` (exponential steering, velocity & yaw smoothing).
   - Loot & interactions: `onEnemyKilled(...)` (species-specific loot tables), `InteractPrompt.DigGrave` handling in `computeInteractPromptInternal()` / `triggerInteract()`.
+  - Crypt stair trigger & collision: automatic transition deep inside the descending crypt stairwell (`hero.y <= floorZ - stairDrop * stairTriggerDepthFrac`); `canStandWithoutProps()` allows up/down walking on discrete descending stairs (`stepRise <= maxStepUpHeightM`) while blocking sideways drops off crypt ledges.
   - Spatial collision grid (2.0 m cells): `ensureCollisionSpatialGrid()`, called inside `startSandbox()`, `loadFloorInternal()`, and `canStandWithoutProps(...)` / `canStepTo(...)`. Also prewarms `ensureLevel1NavGrid(EnemyKind.HOUND.radius)` in `loadFloorInternal()`.
 
 ## `com.example.gl`

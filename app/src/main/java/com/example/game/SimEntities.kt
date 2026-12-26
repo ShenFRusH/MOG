@@ -483,7 +483,12 @@ data class CryptData(
     val stairBottomX: Float,
     val stairBottomY: Float,
     val stairWidth: Float,
-    val wallHeight: Float = 3.5f
+    val wallHeight: Float = 3.5f,
+    val stairStepCount: Int = 14,
+    val stairStepHeight: Float = 0.20f,
+    val stairStepLength: Float = 0.25f,
+    val stairBottomZ: Float = floorZ - stairStepCount * stairStepHeight,
+    val stairTriggerDepthFrac: Float = 0.72f
 )
 
 data class StorehouseData(
@@ -1003,6 +1008,8 @@ data class StairSurface(
     val dirSign: Int,
     val stepCount: Int
 ) {
+    val isDescending: Boolean get() = endY < startY
+
     fun containsPointXZ(x: Float, z: Float, margin: Float = 0f): Boolean =
         x >= minX - margin && x <= maxX + margin && z >= minZ - margin && z <= maxZ + margin
 
@@ -1203,12 +1210,44 @@ class DungeonFloor(
             }
         }
 
+        val l1Crypt = level1?.crypt
+        if (l1Crypt != null) {
+            val halfW = l1Crypt.stairWidth * 0.5f
+            if (wx >= l1Crypt.doorX - halfW && wx <= l1Crypt.doorX + halfW) {
+                val inLowerShaft = if (l1Crypt.doorFacingDirY >= 0) {
+                    wz >= l1Crypt.minY + 0.24f && wz <= l1Crypt.stairBottomY
+                } else {
+                    wz >= l1Crypt.stairBottomY && wz <= l1Crypt.maxY - 0.24f
+                }
+                if (inLowerShaft) {
+                    bestY = l1Crypt.stairBottomZ
+                    bestStairs = false
+                    bestSlope = 0f
+                }
+            }
+        }
+
         val stairList = stairs
         for (i in stairList.indices) {
             val s = stairList[i]
-            if (s.containsPointXZ(wx, wz, radius * 0.18f)) {
+            val insideStrict = s.containsPointXZ(wx, wz, 0f)
+            if (s.isDescending) {
+                // Descending stairwell cuts down through the ground plane strictly inside its opening.
+                if (insideStrict) {
+                    val sy = s.heightAt(wx, wz)
+                    if (sy > refY + maxClimb) {
+                        blockedByHighLedge = true
+                        if (sy > highestOverY) highestOverY = sy
+                    } else {
+                        bestY = sy
+                        bestStairs = true
+                        bestStairAlongX = s.alongX
+                        bestStairSign = s.dirSign
+                        bestSlope = s.slopeDeg()
+                    }
+                }
+            } else if (s.containsPointXZ(wx, wz, radius * 0.18f)) {
                 val sy = s.heightAt(wx, wz)
-                val insideStrict = s.containsPointXZ(wx, wz, 0f)
                 if (sy > refY + maxClimb) {
                     if (insideStrict) {
                         blockedByHighLedge = true

@@ -623,7 +623,8 @@ class IsometricGLRenderer(
                     cutConeInsideScale = dbg.cutConeInsideScale,
                     cutFadeSec = dbg.cutFadeSec,
                     roofFadeSec = dbg.roofFadeSec,
-                    heroMarginM = dbg.cutHeroMarginM
+                    heroMarginM = dbg.cutHeroMarginM,
+                    heroFloorYOverride = hero.supportGroundY
                 )
                 val cmWallCheck = cemeteryMeshes
                 if (cmWallCheck != null && cmWallCheck.wallLightMaskTexId != 0) {
@@ -1057,8 +1058,8 @@ class IsometricGLRenderer(
 
                 // Floors, stairs and pit walls never cut
                 lit.setCutMode(0)
-                drawStaticLit(cm.cryptPitWalls, textures.mossyStone, 0.72f, 0.72f, 0.70f, 0.06f)
-                drawStaticLit(cm.stepsMesh, textures.cryptSteps, 0.82f, 0.82f, 0.84f, 0.12f)
+                drawStaticLit(cm.cryptPitWalls, textures.mossyStone, 0.44f, 0.45f, 0.48f, 0.04f)
+                drawStaticLit(cm.stepsMesh, textures.cryptSteps, 0.84f, 0.84f, 0.86f, 0.14f)
                 drawStaticLit(cm.storeFloorMesh, textures.weatheredWood, 0.70f, 0.64f, 0.56f, 0.05f)
 
                 // Building walls & doorway lintels: single camera-ray cylinder cutaway with back-face void seal

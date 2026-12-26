@@ -30,6 +30,9 @@ class Level1Config {
     val cryptDepthCells: Int = 6
     val cryptGateWidthCells: Int = 2
     val cryptGateHp: Float = 70f
+    val cryptStairStepHeight: Float = 0.20f
+    val cryptStairStepLength: Float = 0.25f
+    val cryptStairStepCount: Int = 14
 
     val storehouseWidthCells: Int = 4
     val storehouseDepthCells: Int = 4

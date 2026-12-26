@@ -545,11 +545,10 @@ object MeshBuilder {
         val uvScale = 0.25f
 
         val crypt = level1.crypt
-        val stairMinY = min(crypt.stairTopY, crypt.stairBottomY) - 0.12f
-        val stairMaxY = max(crypt.stairTopY, crypt.stairBottomY) + 0.15f
-        val stairHalfW = crypt.stairWidth * 0.5f
-        val holeMinX = crypt.doorX - stairHalfW
-        val holeMaxX = crypt.doorX + stairHalfW
+        val holeMinX = crypt.minX + 0.24f
+        val holeMaxX = crypt.maxX - 0.24f
+        val stairMinY = crypt.minY + 0.24f
+        val stairMaxY = crypt.maxY - 0.24f
 
         val minX = -skirt
         val minY = -skirt
@@ -805,60 +804,72 @@ object MeshBuilder {
         val cellSize = (maxX - minX) / c.widthCells
         val doorHalf = cellSize * 1.0f + 0.02f // 2 cells = 2m opening
 
-        val stairMinZ = min(c.stairTopY, c.stairBottomY) - 0.10f
-        val stairMaxZ = max(c.stairTopY, c.stairBottomY) + 0.16f
+        val doorOnNorth = c.doorFacingDirY < 0
         val stairHalfW = c.stairWidth * 0.5f
         val holeMinX = c.doorX - stairHalfW
         val holeMaxX = c.doorX + stairHalfW
-        val pitFloorY = fY - 1.75f
+        val pitMinZ = if (doorOnNorth) c.stairTopY else minZ + 0.24f
+        val pitMaxZ = if (doorOnNorth) maxZ - 0.24f else c.stairTopY
+        val pitFloorY = c.stairBottomZ
 
         // West & East continuous stone walls
         addSolidBox(wallW, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, minX + wt * 0.5f, topY, maxZ + wt * 0.5f)
         addSolidBox(wallE, maxX - wt * 0.5f, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
 
         // North / South walls with 2m gate opening on doorway side (lintel separated cleanly for open-doorway cutaway)
-        val doorOnNorth = c.doorFacingDirY < 0
         if (doorOnNorth) {
             addSolidBox(wallS, minX - wt * 0.5f, baseY, maxZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
             addSolidBox(wallN, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, c.doorX - doorHalf, topY, minZ + wt * 0.5f)
             addSolidBox(wallN, c.doorX + doorHalf, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, minZ + wt * 0.5f)
             addSolidBox(doorLintel, c.doorX - doorHalf - 0.15f, fY + 2.55f, minZ - wt * 0.55f, c.doorX + doorHalf + 0.15f, topY, minZ + wt * 0.55f)
-            addSolidBox(steps, minX, fY - 0.16f, minZ, maxX, fY + 0.02f, stairMinZ)
+            addSolidBox(steps, minX, fY - 0.16f, minZ, maxX, fY, pitMinZ)
         } else {
             addSolidBox(wallN, minX - wt * 0.5f, baseY, minZ - wt * 0.5f, maxX + wt * 0.5f, topY, minZ + wt * 0.5f)
             addSolidBox(wallS, minX - wt * 0.5f, baseY, maxZ - wt * 0.5f, c.doorX - doorHalf, topY, maxZ + wt * 0.5f)
             addSolidBox(wallS, c.doorX + doorHalf, baseY, maxZ - wt * 0.5f, maxX + wt * 0.5f, topY, maxZ + wt * 0.5f)
             addSolidBox(doorLintel, c.doorX - doorHalf - 0.15f, fY + 2.55f, maxZ - wt * 0.55f, c.doorX + doorHalf + 0.15f, topY, maxZ + wt * 0.55f)
-            addSolidBox(steps, minX, fY - 0.16f, stairMaxZ, maxX, fY + 0.02f, maxZ)
+            addSolidBox(steps, minX, fY - 0.16f, pitMaxZ, maxX, fY, maxZ)
         }
 
-        // Flanking raised walkways alongside the stairwell opening
-        addSolidBox(steps, minX, fY - 0.16f, stairMinZ, holeMinX, fY + 0.02f, stairMaxZ)
-        addSolidBox(steps, holeMaxX, fY - 0.16f, stairMinZ, maxX, fY + 0.02f, stairMaxZ)
+        // Flanking raised stone walkways flush with entrance landing alongside the stairwell opening
+        addSolidBox(steps, minX, fY - 0.16f, pitMinZ, holeMinX, fY, pitMaxZ)
+        addSolidBox(steps, holeMaxX, fY - 0.16f, pitMinZ, maxX, fY, pitMaxZ)
 
-        // Deep dark stairwell cheek walls + bottom landing cap
-        addSolidBox(pitWalls, holeMinX - 0.18f, pitFloorY, stairMinZ, holeMinX + 0.02f, fY + 0.02f, stairMaxZ)
-        addSolidBox(pitWalls, holeMaxX - 0.02f, pitFloorY, stairMinZ, holeMaxX + 0.18f, fY + 0.02f, stairMaxZ)
-        addSolidBox(pitWalls, holeMinX - 0.18f, pitFloorY, stairMaxZ - 0.02f, holeMaxX + 0.18f, fY + 0.02f, stairMaxZ + 0.22f)
-        addSolidBox(pitWalls, holeMinX - 0.18f, pitFloorY, stairMinZ - 0.22f, holeMaxX + 0.18f, fY + 0.02f, stairMinZ + 0.02f)
-        addSolidBox(pitWalls, holeMinX - 0.1f, pitFloorY - 0.10f, stairMinZ - 0.1f, holeMaxX + 0.1f, pitFloorY + 0.02f, stairMaxZ + 0.1f)
+        // Deep subterranean stairwell cheek walls, retaining wall beneath entrance lip, back shaft wall & bottom landing slab
+        addSolidBox(pitWalls, holeMinX - 0.18f, pitFloorY - 0.16f, pitMinZ, holeMinX, fY, pitMaxZ)
+        addSolidBox(pitWalls, holeMaxX, pitFloorY - 0.16f, pitMinZ, holeMaxX + 0.18f, fY, pitMaxZ)
+        addSolidBox(pitWalls, holeMinX - 0.18f, pitFloorY - 0.16f, pitMaxZ, holeMaxX + 0.18f, fY, pitMaxZ + 0.22f)
+        addSolidBox(pitWalls, holeMinX - 0.18f, pitFloorY - 0.16f, pitMinZ - 0.22f, holeMaxX + 0.18f, fY, pitMinZ)
+        addSolidBox(pitWalls, holeMinX - 0.08f, pitFloorY - 0.16f, pitMinZ - 0.08f, holeMaxX + 0.08f, pitFloorY, pitMaxZ + 0.08f)
 
-        // 8 descending stone steps leading into the dark crypt pit
-        val stepCount = 8
-        val startZ = c.stairTopY
-        val endZ = c.stairBottomY
-        val dz = (endZ - startZ) / stepCount
-        val totalDrop = 1.65f
-        val dy = totalDrop / stepCount
+        // Physical descending stone steps (exact height=0.20m, length=0.25m, 1:1 match with StairSurface.heightAt)
+        val stepCount = c.stairStepCount.coerceAtLeast(1)
+        val stepDir = if (c.stairBottomY >= c.stairTopY) 1f else -1f
+        val stepLen = c.stairStepLength
+        val stepH = c.stairStepHeight
+        val treadThick = 0.036f
         for (i in 0 until stepCount) {
-            val sz0 = startZ + i * dz
-            val sz1 = sz0 + dz
-            val stepTopY = fY - i * dy
+            val szA = c.stairTopY + i * stepLen * stepDir
+            val szB = c.stairTopY + (i + 1) * stepLen * stepDir
+            val sz0 = min(szA, szB)
+            val sz1 = max(szA, szB)
+            val stepTopY = fY - (i + 1) * stepH
+            val riserTopY = (stepTopY - treadThick).coerceAtLeast(pitFloorY)
+            // Dark subterranean stone riser/support block
+            if (riserTopY > pitFloorY + 0.005f) {
+                addSolidBox(
+                    pitWalls,
+                    holeMinX + 0.005f, pitFloorY, sz0,
+                    holeMaxX - 0.005f, riserTopY, sz1,
+                    uvScale = 0.55f
+                )
+            }
+            // Lighter cut-stone tread slab cap for crisp step readability under low crypt light
             addSolidBox(
                 steps,
-                holeMinX + 0.02f, pitFloorY, min(sz0, sz1),
-                holeMaxX - 0.02f, stepTopY, max(sz0, sz1),
-                uvScale = 0.50f
+                holeMinX + 0.005f, riserTopY, sz0,
+                holeMaxX - 0.005f, stepTopY, sz1,
+                uvScale = 0.55f
             )
         }
 

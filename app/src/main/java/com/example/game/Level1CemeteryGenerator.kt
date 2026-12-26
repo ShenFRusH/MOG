@@ -1629,8 +1629,28 @@ object Level1CemeteryGenerator {
         }
         walkableMask[spawnCellY * gridW + spawnCellX] = true
 
-        val stairTopY = cellCenterY(cryptCellY + cryptD - 2)
-        val stairBottomY = cellCenterY(cryptCellY + 1) + cellSize * 0.25f
+        val stairStepCount = cfg.cryptStairStepCount
+        val stairStepHeight = cfg.cryptStairStepHeight
+        val stairStepLength = cfg.cryptStairStepLength
+        val stairRun = stairStepCount * stairStepLength
+        val stairDrop = stairStepCount * stairStepHeight
+        val stairWidth = cellSize * 1.9f
+        val stairTopY = cryptMaxY - 1.25f
+        val stairBottomY = stairTopY - stairRun
+        val stairBottomZ = cryptPad.targetZ - stairDrop
+
+        val cryptStairSurface = StairSurface(
+            id = 100,
+            minX = stairCenterX - stairWidth * 0.5f,
+            maxX = stairCenterX + stairWidth * 0.5f,
+            minZ = stairBottomY,
+            maxZ = stairTopY,
+            startY = cryptPad.targetZ,
+            endY = stairBottomZ,
+            alongX = false,
+            dirSign = -1,
+            stepCount = stairStepCount
+        )
 
         val cryptData = CryptData(
             cellX = cryptCellX, cellY = cryptCellY, widthCells = cryptW, depthCells = cryptD,
@@ -1641,7 +1661,11 @@ object Level1CemeteryGenerator {
             doorFacingDirY = 1,
             stairTopX = stairCenterX, stairTopY = stairTopY,
             stairBottomX = stairCenterX, stairBottomY = stairBottomY,
-            stairWidth = cellSize * 1.9f
+            stairWidth = stairWidth,
+            stairStepCount = stairStepCount,
+            stairStepHeight = stairStepHeight,
+            stairStepLength = stairStepLength,
+            stairBottomZ = stairBottomZ
         )
         val storehouseData = StorehouseData(
             cellX = storeCellX, cellY = storeCellY, widthCells = storeW, depthCells = storeD,
@@ -1722,6 +1746,7 @@ object Level1CemeteryGenerator {
             level1 = level1Data,
             chests = chests,
             torchPickup = null,
+            stairs = listOf(cryptStairSurface),
             groupSpawns = groupSpawns,
             graveShovels = graveShovels
         )

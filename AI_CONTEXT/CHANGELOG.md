@@ -1,5 +1,22 @@
 # Technical Changelog
 
+## 2026-12-26 — Physical Descending Crypt Staircase & Duplicate Block Cleanup
+### Summary
+Replaced the flat-walked Level 1 crypt staircase with a real physical 3D descending staircase (14 steps, exact `0.20m` rise × `0.25m` tread length, descending from `0.00m` to `-2.80m`) with terrain cutout, distinct dark risers and cut-stone treads, grounded step-by-step physics, sideways ledge guard, and automatic fade-to-black transition triggered deep inside the staircase (without creating the next location). Also removed 5 accidental duplicate blocks introduced prior to resuming.
+
+### Code Changes
+- `app/src/main/java/com/example/game/Level1Config.kt`: Added `cryptStairStepHeight = 0.20f`, `cryptStairStepLength = 0.25f`, `cryptStairStepCount = 14`.
+- `app/src/main/java/com/example/game/SimEntities.kt`: Extended `CryptData` with stair step dimensions, `stairBottomZ`, and `stairTriggerDepthFrac = 0.72f`; added `StairSurface.isDescending`; updated `DungeonFloor.sampleVerticalAt()` so descending stairwells and the crypt lower shaft cut below `terrainHeightAtSim` (`0f`); removed duplicate `class GraveShovelSim`.
+- `app/src/main/java/com/example/game/Level1CemeteryGenerator.kt`: Computed `stairTopY`/`stairBottomY`/`stairBottomZ` from exact step dimensions and registered `StairSurface` in `DungeonFloor.stairs`.
+- `app/src/main/java/com/example/game/CutawayController.kt` & `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Added `heroFloorYOverride` (passed as `hero.supportGroundY`) so cutaway cone tracks descending hero elevation; deepened `cryptPitWalls` tint for subterranean contrast; removed duplicate `graveShovels` shadow-pass loop.
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`: Updated Level 1 crypt stair transition to require descending deep inside the stairwell (`inStairX && inDeepZ && deepEnoughY`); allowed smooth up/down walking on discrete descending stairs while blocking sideways ledge drops in `canStandWithoutProps()`; removed duplicate `DigGrave`, `wolfRetreatTimer`, and Priority 1.7 shovel prompt blocks.
+- `app/src/main/java/com/example/gl/MeshBuilder.kt`: Cut full crypt interior footprint from flat Level 1 terrain mesh (eliminating landing/walkway Z-fighting); rebuilt `buildCryptGeometry()` with exact 14 physical `0.20m × 0.25m` steps (1:1 aligned with `StairSurface.heightAt`), dark riser bodies in `pitWalls`, stone tread caps in `steps`, and enclosed subterranean shaft walls/floor down to `-2.80m`.
+- `app/src/test/java/com/example/DungeonAndRpgTest.kt`: Expanded Level 1 crypt test to verify physical descending `StairSurface` dimensions (`0.20m` × `0.25m`), grounded descent below `0f`, no early trigger at top/mid steps, and automatic deep fade-to-black trigger.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`) & Android unit tests (`:app:testDebugUnitTest`): Not run locally (no JDK/Android SDK in container).
+
 ## 2026-12-26 — Level 1 Balance, Grave Shovels, Corner Crate Trios & Smooth Wolf AI
 ### Summary
 Implemented gameplay balance and pacing updates: species-specific enemy drops, interactive 5% corner grave shovels yielding level-1 gear, 3-crate clusters placed behind the spawn-nearest corner fence of grave blocks, and smoothed wolf steering/turning with immediate approach-pounce-retreat attacks and strictly 1 pack per tree block.

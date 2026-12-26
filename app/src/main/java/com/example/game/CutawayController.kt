@@ -125,9 +125,10 @@ class CutawayController {
         cutConeInsideScale: Float = Level1Config.CUT_CONE_INSIDE_SCALE,
         cutFadeSec: Float = Level1Config.CUT_FADE_SEC,
         roofFadeSec: Float = Level1Config.ROOF_FADE_SEC,
-        heroMarginM: Float = Level1Config.CUT_HERO_MARGIN_M
+        heroMarginM: Float = Level1Config.CUT_HERO_MARGIN_M,
+        heroFloorYOverride: Float = Float.NaN
     ) {
-        val floorY = computeHeroFloorY(l1, heroX, heroZ)
+        val floorY = if (heroFloorYOverride.isFinite()) heroFloorYOverride else computeHeroFloorY(l1, heroX, heroZ)
         heroFloorY = floorY
         val stepDt = dt.coerceAtLeast(0f)
 

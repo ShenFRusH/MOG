@@ -218,8 +218,6 @@ class IsometricGLRenderer(
     private var lastWallMaskStoreDoorAlive = true
     private var cryptGateObsIdx = -1
     private var storeDoorObsIdx = -1
-    private var cryptGateObsIdx = -1
-    private var storeDoorObsIdx = -1
 
     // Single shared environment torch fire calculation + dynamic batch VBO (max 7 active slots; default 4 in FOV)
     private val sharedEnvFireState = SharedEnvTorchFire.FrameState()
@@ -1371,6 +1369,19 @@ class IsometricGLRenderer(
                         envRenderer.drawChest(lit, vpMatrix, c, 0f)
                         visibleCount++
                     }
+                }
+
+                // Grave corner shovels (5% interactive spawn, undug only)
+                val shovels = floor.graveShovels
+                for (si in shovels.indices) {
+                    val s = shovels[si]
+                    if (s.dug) continue
+                    val dx = s.shovelX - renderHeroX
+                    val dz = s.shovelZ - renderHeroZ
+                    if (dx * dx + dz * dz > propCullSq) continue
+                    if (!PerfMath.isSphereInFrustum(frustumPlanes, s.shovelX, 0.55f, s.shovelZ, 1.0f)) continue
+                    envRenderer.drawGraveShovel(lit, vpMatrix, s, 0f)
+                    visibleCount++
                 }
             } else {
                 dungeonMeshes?.let { dm ->
@@ -2986,6 +2997,13 @@ class IsometricGLRenderer(
                         val dx = c.x - heroX; val dz = c.z - heroZ
                         if (dx * dx + dz * dz > propSq) continue
                         envRenderer.drawChest(lit, activeVp, c, floor.terrainHeightAtSim(c.x, c.z))
+                    }
+                    for (si in floor.graveShovels.indices) {
+                        val s = floor.graveShovels[si]
+                        if (s.dug) continue
+                        val dx = s.shovelX - heroX; val dz = s.shovelZ - heroZ
+                        if (dx * dx + dz * dz > propSq) continue
+                        envRenderer.drawGraveShovel(lit, activeVp, s, floor.terrainHeightAtSim(s.shovelX, s.shovelZ))
                     }
                     if (!isLevel1 || dbg.perfEnemiesEnabled) {
                         val enSq = 10.0f * 10.0f

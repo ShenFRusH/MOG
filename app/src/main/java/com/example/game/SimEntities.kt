@@ -665,7 +665,11 @@ class EnemySim(
     var aiDecisionTimer: Float = 0f,
     var hasAttackToken: Boolean = false,
     var singleWolfRetreating: Boolean = false,
-    var wolfGrowlCooldown: Float = 0f
+    var wolfGrowlCooldown: Float = 0f,
+    var wolfRetreatTimer: Float = 0f,
+    var wolfSteerX: Float = 0f,
+    var wolfSteerZ: Float = 1f,
+    var wolfSteerInit: Boolean = false
 ) {
     var prevX: Float = x
     var prevY: Float = y
@@ -700,6 +704,17 @@ class LootDropSim(
     val amount: Int = 0,
     val item: GearItem? = null,
     var age: Float = 0f
+)
+
+/** Interactive shovel planted in a corner of a grave plot (~5% chance), allowing the hero to dig up level-1 gear. */
+class GraveShovelSim(
+    val id: Int,
+    val graveX: Float,
+    val graveZ: Float,
+    val shovelX: Float,
+    val shovelZ: Float,
+    val yawDeg: Float,
+    var dug: Boolean = false
 )
 
 class ProjectileSim(
@@ -1141,7 +1156,8 @@ class DungeonFloor(
     val stairs: List<StairSurface> = emptyList(),
     val ramps: List<RampSurface> = emptyList(),
     val heightField: PolygonHeightField? = null,
-    val groupSpawns: MutableList<GroupSpawn> = mutableListOf()
+    val groupSpawns: MutableList<GroupSpawn> = mutableListOf(),
+    val graveShovels: MutableList<GraveShovelSim> = mutableListOf()
 ) {
     val cellSizeMeters: Float get() = level1?.cellSize ?: 1.0f
 

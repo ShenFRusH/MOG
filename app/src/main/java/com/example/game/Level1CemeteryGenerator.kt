@@ -382,6 +382,7 @@ object Level1CemeteryGenerator {
         val fenceGrid = mutableMapOf<FenceCellKey, ObstacleSim>()
         val torches = mutableListOf<BrazierLight>()
         val props = mutableListOf<PropSim>()
+        val graveShovels = mutableListOf<GraveShovelSim>()
         val chests = mutableListOf<ChestSim>()
         val enemies = mutableListOf<EnemySim>()
         val mergedExitCenters = mutableListOf<Pair<Float, Float>>()
@@ -554,9 +555,61 @@ object Level1CemeteryGenerator {
             val startPlotX = gx0 + (innerW - plotCols * plotW) * 0.5f
             val startPlotY = gy0 + (innerH - plotRows * plotH) * 0.5f
 
+            // Pick the inner block corner closest to hero spawn and reserve its corner plot for a 3-crate cluster behind the fence
+            val cornerGxs = intArrayOf(gx0, gx0 + innerW - 1, gx0, gx0 + innerW - 1)
+            val cornerGys = intArrayOf(gy0, gy0, gy0 + innerH - 1, gy0 + innerH - 1)
+            var bestCornerIdx = 0
+            var bestCornerDistSq = Float.POSITIVE_INFINITY
+            for (ci in 0 until 4) {
+                val dx = cellCenterX(cornerGxs[ci]) - spawnX
+                val dy = cellCenterY(cornerGys[ci]) - spawnY
+                val dSq = dx * dx + dy * dy
+                if (dSq < bestCornerDistSq) {
+                    bestCornerDistSq = dSq
+                    bestCornerIdx = ci
+                }
+            }
+            val crateCornerGx = cornerGxs[bestCornerIdx]
+            val crateCornerGy = cornerGys[bestCornerIdx]
+            val crateCornerIsWest = (bestCornerIdx == 0 || bestCornerIdx == 2)
+            val crateCornerIsNorth = (bestCornerIdx == 0 || bestCornerIdx == 1)
+            val reservedCratePlotCx = if (crateCornerIsWest) 0 else (plotCols - 1)
+            val reservedCratePlotCy = if (crateCornerIsNorth) 0 else (plotRows - 1)
+
+            val crateTarget = cfg.cratesPerGraveBlock.coerceAtLeast(1)
+            val crateInX = if (crateCornerIsWest) 1f else -1f
+            val crateInY = if (crateCornerIsNorth) 1f else -1f
+            val crateOffsetsX = floatArrayOf(0.08f, 0.92f, 0.08f)
+            val crateOffsetsY = floatArrayOf(0.08f, 0.08f, 0.92f)
+            val cornerBaseX = cellCenterX(crateCornerGx)
+            val cornerBaseY = cellCenterY(crateCornerGy)
+            for (ci in 0 until crateTarget) {
+                val ox = crateOffsetsX[ci % crateOffsetsX.size] * crateInX
+                val oy = crateOffsetsY[ci % crateOffsetsY.size] * crateInY
+                val hasBandage = rng.nextFloat() < cfg.crateBandageChance
+                props.add(
+                    PropSim(
+                        id = nextObjId++,
+                        kind = PropKind.CRATE,
+                        x = cornerBaseX + ox,
+                        z = cornerBaseY + oy,
+                        rotY = (rng.nextInt(0, 4) * 90f) + (rng.nextFloat() - 0.5f) * 14f,
+                        lootKind = if (hasBandage) LootKind.BANDAGE else null,
+                        lootAmount = if (hasBandage) 1 else 0
+                    )
+                )
+            }
+
+            val shovelSigns = arrayOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f)
+            val blockInnerMinX = (gx0 + 0.35f) * cellSize
+            val blockInnerMaxX = (gx0 + innerW - 0.35f) * cellSize
+            val blockInnerMinY = (gy0 + 0.35f) * cellSize
+            val blockInnerMaxY = (gy0 + innerH - 0.35f) * cellSize
+
             for (cy in 0 until plotRows) {
                 val pyF = startPlotY + cy * plotH
                 for (cx in 0 until plotCols) {
+                    if (cx == reservedCratePlotCx && cy == reservedCratePlotCy) continue
                     val pxF = startPlotX + cx * plotW
                     if (rng.nextFloat() < cfg.graveFillProb) {
                         val variant = rng.nextInt(0, cfg.graveVariantCount)
@@ -603,6 +656,31 @@ object Level1CemeteryGenerator {
                                 subBoxes = spec.boxes
                             )
                         )
+
+                        // 5% chance to plant a shovel in one corner of this grave plot
+                        if (rng.nextFloat() < cfg.graveShovelChance) {
+                            val pick = rng.nextInt(4)
+                            for (k in 0 until 4) {
+                                val (sxSign, sySign) = shovelSigns[(pick + k) % 4]
+                                val offX = if (orientation == GraveOrientation.HORIZONTAL) sySign * 1.12f else sxSign * 0.72f
+                                val offY = if (orientation == GraveOrientation.HORIZONTAL) sxSign * 0.72f else sySign * 1.12f
+                                val shX = wx + offX
+                                val shY = wy + offY
+                                if (shX in blockInnerMinX..blockInnerMaxX && shY in blockInnerMinY..blockInnerMaxY) {
+                                    graveShovels.add(
+                                        GraveShovelSim(
+                                            id = nextObjId++,
+                                            graveX = wx,
+                                            graveZ = wy,
+                                            shovelX = shX,
+                                            shovelZ = shY,
+                                            yawDeg = rng.nextFloat() * 360f
+                                        )
+                                    )
+                                    break
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -994,34 +1072,8 @@ object Level1CemeteryGenerator {
 
         val staticVisited = runReachabilityBfs(includePropsAndChests = false)
 
-        // 11. Crates & Yard Chests: reachable cells outside damper zone, not on collisions or roads or closed fences
-        val yardCrateCount = rng.nextInt(cfg.yardCrateMin, cfg.yardCrateMax + 1)
-        var placedCrates = 0
-        for (attempt in 0 until yardCrateCount * 20) {
-            if (placedCrates >= yardCrateCount) break
-            val gx = rng.nextInt(marginCells, gridW - marginCells)
-            val gy = rng.nextInt(marginCells, damperStartY)
-            if (!staticVisited[gy * gridW + gx]) continue
-            if (cellAt(gx, gy) != CELL_EMPTY || roadMask[gy * gridW + gx] || isInsideClosedWoodBlock(gx, gy)) continue
-            val cx = cellCenterX(gx)
-            val cy = cellCenterY(gy)
-            if (isNearEntranceOrExit(cx, cy)) continue
-            if (overlapsStaticObstacles(cx, cy, 0.85f)) continue
-            if (props.any { hypot(it.x - cx, it.z - cy) < 1.2f }) continue
-            val hasBandage = rng.nextFloat() < cfg.crateBandageChance
-            props.add(
-                PropSim(
-                    id = nextObjId++,
-                    kind = PropKind.CRATE,
-                    x = cx,
-                    z = cy,
-                    rotY = rng.nextFloat() * 360f,
-                    lootKind = if (hasBandage) LootKind.BANDAGE else null,
-                    lootAmount = if (hasBandage) 1 else 0
-                )
-            )
-            placedCrates++
-        }
+        // 11. Yard Chests: reachable cells outside damper zone, not on collisions or roads or closed fences
+        // (Crates are placed exclusively in groups of 3 inside the spawn-nearest corner of each grave block.)
 
         val yardChestCount = rng.nextInt(cfg.yardChestMin, cfg.yardChestMax + 1)
         var placedYardChests = 0
@@ -1603,7 +1655,7 @@ object Level1CemeteryGenerator {
         val propsReachable = props.all { p ->
             val gx = floor(p.x / cellSize).toInt().coerceIn(0, gridW - 1)
             val gy = floor(p.z / cellSize).toInt().coerceIn(0, gridH - 1)
-            finalStaticVisited[gy * gridW + gx]
+            finalStaticVisited[gy * gridW + gx] || isInsideClosedWoodBlock(gx, gy)
         }
         val yardChestsReachable = chests.filter { !it.guaranteedNextLevel }.all { c ->
             val gx = floor(c.x / cellSize).toInt().coerceIn(0, gridW - 1)
@@ -1670,7 +1722,8 @@ object Level1CemeteryGenerator {
             level1 = level1Data,
             chests = chests,
             torchPickup = null,
-            groupSpawns = groupSpawns
+            groupSpawns = groupSpawns,
+            graveShovels = graveShovels
         )
         return floor to allReachable
     }

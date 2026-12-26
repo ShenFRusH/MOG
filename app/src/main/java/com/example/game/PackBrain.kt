@@ -31,17 +31,17 @@ enum class WolfRole {
  * synchronized with `Level1Config` / `Level1RuntimeDebugState`.
  */
 data class PackTuning(
-    val decisionIntervalSec: Float = 0.20f,
-    val alertSec: Float = 0.50f,
+    val decisionIntervalSec: Float = 0.16f,
+    val alertSec: Float = 0.20f,
     val ringRadiusM: Float = 2.60f,
     val slotMinRadiusM: Float = 1.80f,
     val slotObstacleAngleDeg: Float = 20.0f,
-    val slotReassignSec: Float = 1.50f,
-    val attackPauseMinSec: Float = 0.80f,
-    val attackPauseMaxSec: Float = 1.40f,
+    val slotReassignSec: Float = 1.80f,
+    val attackPauseMinSec: Float = 0.00f,
+    val attackPauseMaxSec: Float = 0.18f,
     val slotStopDistM: Float = 0.25f,
     val slotResumeDistM: Float = 0.60f,
-    val ringCenterSmoothRate: Float = 6.0f
+    val ringCenterSmoothRate: Float = 7.5f
 )
 
 /**
@@ -297,7 +297,7 @@ class PackBrain(
                 }
                 if (alertTimer <= 0f) {
                     state = PackState.SURROUND
-                    attackPauseTimer = 0.20f
+                    attackPauseTimer = 0.0f
                 }
             }
             PackState.SURROUND, PackState.ATTACK -> {

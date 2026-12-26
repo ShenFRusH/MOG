@@ -4,6 +4,7 @@ import android.opengl.GLES20
 import android.opengl.Matrix
 import com.example.game.BrazierLight
 import com.example.game.ChestSim
+import com.example.game.GraveShovelSim
 import com.example.game.LEVEL1_CONFIG
 import com.example.game.NaturePropData
 import com.example.game.NaturePropKind
@@ -657,5 +658,15 @@ internal class EnvironmentPropRenderer(
         Matrix.translateM(model, 0, 0f, 0.08f, 0.30f)
         Matrix.scaleM(model, 0, 0.95f, 0.18f, 0.65f)
         lit.draw(cube, model, vpMatrix, textures.weatheredWood, baseR * 0.94f, baseG * 0.94f, baseB * 0.94f, 0.16f, 0f)
+    }
+
+    /** Renders a weathered iron spade planted diagonally into soil at a grave corner. */
+    fun drawGraveShovel(lit: LitProgram, vpMatrix: FloatArray, s: GraveShovelSim, groundY: Float) {
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, s.shovelX, groundY + 0.08f, s.shovelZ)
+        if (s.yawDeg != 0f) Matrix.rotateM(model, 0, s.yawDeg, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, 14f, 1f, 0f, 0f)
+        Matrix.scaleM(model, 0, 0.92f, 0.92f, 0.92f)
+        lit.draw(textures.shovelMesh, model, vpMatrix, textures.shovelTex, 0.94f, 0.92f, 0.88f, 0.44f, 0f)
     }
 }

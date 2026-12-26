@@ -27,5 +27,5 @@
 ## Container / Sandbox Constraints & Local Checks
 - **CRITICAL**: This execution container does **not** have JDK, Android SDK, or Gradle runtime available, so `./gradlew :app:assembleDebug`, `:app:testDebugUnitTest`, and `:app:lintDebug` cannot run locally inside the sandbox.
 - Always run available local verification (`compile_applet` + `lint_applet`, where `lint` runs `tsc --noEmit && node scripts/check-kotlin.mjs`):
-  - `check-kotlin.mjs` verifies bracket/string balance, `kotlin.math.*` imports, common GL/NIO imports, unresolved PascalCase symbols, named argument names, `game/` vs `gl/` import isolation, `R.string.*` existence, Float literal defaults (`f` suffix), singleton/typed receiver member resolution, and Android XML tag balance across all `.kt` and `.xml` files.
+  - `check-kotlin.mjs` verifies bracket/string balance, `kotlin.math.*` imports, common GL/NIO imports, unresolved PascalCase symbols, named argument names, `game/` vs `gl/` import isolation, `R.string.*` existence, Float literal defaults (`f` suffix), duplicate class-body `val`/`var` declarations, singleton/typed receiver member resolution, and Android XML tag balance across all `.kt` and `.xml` files.
 - Never claim Gradle or APK build passed if `./gradlew` could not execute; always report static checks vs unverified Gradle/runtime steps separately.

@@ -422,13 +422,22 @@ function extractClassInfo(stripped, className, startIdx) {
   }
 
   const members = new Set();
+  const seenProps = new Set();
+  const duplicateProps = [];
   if (stripped[i] === '(') {
     const pEnd = findMatchingParen(stripped, i);
     if (pEnd >= 0) {
       const pStr = stripped.slice(i + 1, pEnd);
       for (const arg of splitTopLevelCommas(pStr)) {
         const am = arg.match(/\b(?:val|var)\s+([A-Za-z_]\w*)\s*:/);
-        if (am) members.add(am[1]);
+        if (am) {
+          members.add(am[1]);
+          if (seenProps.has(am[1])) {
+            duplicateProps.push({ name: am[1], index: i + 1 });
+          } else {
+            seenProps.add(am[1]);
+          }
+        }
       }
       i = pEnd + 1;
     }
@@ -442,7 +451,7 @@ function extractClassInfo(stripped, className, startIdx) {
     if (ch === ':') hasSupertype = true;
     if (ch === '\n') {
       const rest = stripped.slice(i + 1).match(/^\s*(?:data\s+|sealed\s+|open\s+|abstract\s+|enum\s+|private\s+|internal\s+|protected\s+|public\s+)?(?:class|interface|object|fun|val|var|typealias)\b/);
-      if (rest) return { members, companion: new Set(), hasSupertype };
+      if (rest) return { members, companion: new Set(), hasSupertype, duplicateProps };
     }
     i += 1;
   }
@@ -473,9 +482,16 @@ function extractClassInfo(stripped, className, startIdx) {
               continue;
             }
           }
-          const propM = slice.match(/^(?:(?:const|override|internal|private|protected|public|lateinit|open|final)\s+)*(?:val|var)\s+(?:<[^>]+>\s*)?(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\s*(?::|=)/);
+          const propM = slice.match(/^(?:(?:const|override|internal|private|protected|public|lateinit|open|final)\s+)*(?:val|var)\s+(?:<[^>]+>\s*)?(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)\s*(?::|=)/);
           if (propM && (j === 0 || !/\w/.test(body[j - 1]))) {
-            members.add(propM[1]);
+            members.add(propM[2]);
+            if (!propM[1]) {
+              if (seenProps.has(propM[2])) {
+                duplicateProps.push({ name: propM[2], index: i + 1 + j });
+              } else {
+                seenProps.add(propM[2]);
+              }
+            }
             j += propM[0].length;
             continue;
           }
@@ -485,9 +501,25 @@ function extractClassInfo(stripped, className, startIdx) {
             j += funM[0].length;
             continue;
           }
-          const nestedM = slice.match(/^(?:(?:enum|data|sealed|inner|private|internal|protected|public)\s+)*(?:class|object|interface)\s+([A-Za-z_]\w*)\b/);
+          const nestedM = slice.match(/^(?:(?:enum|data|sealed|inner|private|internal|protected|public|abstract|open)\s+)*(?:class|object|interface)\s+([A-Za-z_]\w*)\b/);
           if (nestedM && (j === 0 || !/\w/.test(body[j - 1]))) {
             members.add(nestedM[1]);
+            let nj = j + nestedM[0].length;
+            while (nj < body.length && /\s/.test(body[nj])) nj += 1;
+            const nCtor = body.slice(nj).match(/^(?:(?:private|internal|protected|public)\s+)?constructor\b/);
+            if (nCtor) {
+              nj += nCtor[0].length;
+              while (nj < body.length && /\s/.test(body[nj])) nj += 1;
+            }
+            if (body[nj] === '(') {
+              const npEnd = findMatchingParen(body, nj);
+              if (npEnd >= 0) {
+                j = npEnd + 1;
+                continue;
+              }
+            }
+            j = nj;
+            continue;
           }
         }
         if (body[j] === '{') depth += 1;
@@ -497,7 +529,7 @@ function extractClassInfo(stripped, className, startIdx) {
     }
   }
 
-  return { members, companion, hasSupertype };
+  return { members, companion, hasSupertype, duplicateProps };
 }
 
 // 5. Collect Android string resources for R.string.* verification
@@ -535,6 +567,9 @@ for (const { rel, stripped } of parsedFiles) {
     const isData = /\bdata\s+class\b/.test(m[0]);
     const name = m[2];
     const info = extractClassInfo(stripped, name, m.index + m[0].length);
+    for (const dup of info.duplicateProps) {
+      errors.push(`${rel}:${lineNumberAt(stripped, dup.index)}: duplicate property declaration '${dup.name}' in '${name}'`);
+    }
     const existing = classTable.get(name);
     if (existing) {
       for (const x of info.members) existing.members.add(x);

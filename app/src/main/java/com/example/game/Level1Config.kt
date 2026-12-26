@@ -44,6 +44,7 @@ class Level1Config {
     val gravePlotShortCells: Int = 2
     val gravePlotLongCells: Int = 3
     val graveFillProb: Float = 0.70f
+    val graveShovelChance: Float = 0.05f
     val graveVariantCount: Int = 6
     val graveMaxColliderWidthCells: Float = 0.6f
     val graveMaxColliderLengthCells: Float = 1.6f
@@ -75,9 +76,10 @@ class Level1Config {
     val treeSectorBushProb: Float = 0.50f
     val treeTrunkRadiusMeters: Float = 0.30f
 
-    // Crates & yard chests (no barrels on Level 1)
+    // Crates in groups of 3 at nearest-to-spawn corner of grave blocks & yard chests (no barrels on Level 1)
     val crateHp: Float = 20f
     val crateBandageChance: Float = 0.25f
+    val cratesPerGraveBlock: Int = 3
     val yardCrateMin: Int = 16
     val yardCrateMax: Int = 26
     val yardChestMin: Int = 2
@@ -113,22 +115,22 @@ class Level1Config {
     val groupLeashTimeoutSec: Float = 6.0f
     val spatialGridCellM: Float = 8.0f
 
-    // Wolf PackBrain (ring surround, attack tokens, braking & separation)
-    val packDecisionHz: Float = 5.0f
-    val packAlertSec: Float = 0.50f
+    // Wolf PackBrain (ring surround, attack tokens, smooth steering & leap-retreat)
+    val packDecisionHz: Float = 6.0f
+    val packAlertSec: Float = 0.20f
     val packRingRadiusM: Float = 2.60f
     val packSlotMinRadiusM: Float = 1.80f
     val packSlotObstacleAngleDeg: Float = 20.0f
-    val packSlotReassignSec: Float = 1.50f
-    val packAttackPauseMinSec: Float = 0.80f
-    val packAttackPauseMaxSec: Float = 1.40f
+    val packSlotReassignSec: Float = 1.80f
+    val packAttackPauseMinSec: Float = 0.00f
+    val packAttackPauseMaxSec: Float = 0.18f
     val packArcThresholdDeg: Float = 45.0f
-    val packBrakeGain: Float = 4.0f
+    val packBrakeGain: Float = 4.5f
     val packSlotStopDistM: Float = 0.25f
     val packSlotResumeDistM: Float = 0.60f
     val packWolfMinSepM: Float = 0.80f
-    val packPathCooldownSec: Float = 0.50f
-    val packRingCenterSmoothRate: Float = 6.0f
+    val packPathCooldownSec: Float = 0.45f
+    val packRingCenterSmoothRate: Float = 7.5f
     val showPackDebug: Boolean = false
 
     // Offhand Torch mechanic (light from any map torch)

@@ -346,7 +346,7 @@ class DungeonSimulation(
         packSlotMinRadiusM = state.packSlotMinRadiusM.coerceIn(1.2f, packRingRadiusM)
         packSlotObstacleAngleDeg = state.packSlotObstacleAngleDeg.coerceIn(5f, 60f)
         packSlotReassignSec = state.packSlotReassignSec.coerceIn(0.3f, 5.0f)
-        packAttackPauseMinSec = state.packAttackPauseMinSec.coerceIn(0.1f, 3.0f)
+        packAttackPauseMinSec = state.packAttackPauseMinSec.coerceIn(0.0f, 3.0f)
         packAttackPauseMaxSec = state.packAttackPauseMaxSec.coerceIn(packAttackPauseMinSec, 4.0f)
         packArcThresholdDeg = state.packArcThresholdDeg.coerceIn(10f, 120f)
         packBrakeGain = state.packBrakeGain.coerceIn(0.5f, 12.0f)
@@ -1411,6 +1411,38 @@ class DungeonSimulation(
                         toastMessage = "Склеп открыт ключом"
                         toastTimer = 2.4f
                         listener?.onAudio(AudioEvent.CHEST_OPEN)
+                        listener?.onHaptic(false)
+                    }
+                }
+                is InteractPrompt.DigGrave -> {
+                    val shovel = floor.graveShovels.firstOrNull { it.id == prompt.shovelId && !it.dug }
+                    if (shovel != null) {
+                        shovel.dug = true
+                        val forcedSlot = if (rng.nextBoolean()) {
+                            EquipSlot.WEAPON
+                        } else {
+                            when (rng.nextInt(3)) {
+                                0 -> EquipSlot.ARMOR
+                                1 -> EquipSlot.HELM
+                                else -> EquipSlot.OFFHAND
+                            }
+                        }
+                        val item = LootAndPerks.generateLoot(
+                            floor = 1,
+                            qualityBonus = stats.qualityBonus,
+                            rng = rng,
+                            minRarity = ItemRarity.WORN,
+                            forcedSlot = forcedSlot,
+                            tuning = tuning
+                        )
+                        val dx = hero.x - shovel.shovelX
+                        val dz = hero.z - shovel.shovelZ
+                        val dLen = hypot(dx, dz).coerceAtLeast(0.001f)
+                        val (gx, gz) = findDropSpotNear(shovel.shovelX, shovel.shovelZ, dx / dLen, dz / dLen, 0, minDist = 0.35f)
+                        lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, gx, gz, y = 0.36f, vy = 2.6f, item = item))
+                        spawnDustPuff(shovel.shovelX, 0.22f, shovel.shovelZ, 7, 0.45f, 1.4f, 0.48f, 0.40f, 0.32f, 0.38f, 0.32f)
+                        spawnText(shovel.shovelX, 1.45f, shovel.shovelZ, "+ ${item.name}", FloatingTextKind.STATUS, 0.95f)
+                        listener?.onAudio(AudioEvent.SHOVEL_HIT)
                         listener?.onHaptic(false)
                     }
                 }
@@ -3378,47 +3410,94 @@ class DungeonSimulation(
             audioQueue.add(AudioEvent.LEVEL_UP)
         }
 
-        // Gold & Iron (balance v2 section 2.5 + FIELD_CRAFT bonus)
-        val goldBase = when {
-            e.kind.isBoss -> 70 + floor.floorNumber * 22
-            e.kind.isElite -> 25 + floor.floorNumber * 8
-            else -> 5 + floor.floorNumber * 3
-        }
+        // Balance rules:
+        // - HOUND (wolves): XP only
+        // - GRAVEDIGGER (guards): XP, gold, bandages
+        // - ARMORED_GUARD (armored guards): XP, gold, bandages, weapon/armor gear (+ key if held)
+        // - Other dungeon/boss enemies: full gold, iron, bandages, gear table
         val goldMult = stats.lootMult + stats.fieldCraftStacks * 0.20f
-        val gold = (goldBase * (0.85f + rng.nextFloat() * 0.30f) * goldMult * tuning.goldFactor).roundToInt().coerceAtLeast(0)
-        if (gold > 0) lootDrops.add(LootDropSim(nextId++, LootKind.GOLD, e.x, e.z, amount = gold))
-
-        if (e.kind.isBoss || e.kind.isElite || rng.nextFloat() < (0.25f * tuning.itemDropChanceFactor).coerceAtMost(1f)) {
-            val ironBase = when {
-                e.kind.isBoss -> 12 + floor.floorNumber * 2
-                e.kind.isElite -> 4 + floor.floorNumber / 2
-                else -> 1 + (floor.floorNumber / 4)
+        when (e.kind) {
+            EnemyKind.HOUND -> Unit
+            EnemyKind.GRAVEDIGGER -> {
+                val goldBase = 5 + floor.floorNumber * 3
+                val gold = (goldBase * (0.85f + rng.nextFloat() * 0.30f) * goldMult * tuning.goldFactor).roundToInt().coerceAtLeast(0)
+                if (gold > 0) lootDrops.add(LootDropSim(nextId++, LootKind.GOLD, e.x, e.z, amount = gold))
+                val bandageChance = 0.25f * tuning.itemDropChanceFactor
+                if (rng.nextFloat() < bandageChance.coerceAtMost(1f)) {
+                    lootDrops.add(LootDropSim(nextId++, LootKind.BANDAGE, e.x - 0.25f, e.z + 0.2f, amount = 1))
+                }
             }
-            val craftBonus = if (e.kind.isBoss || e.kind.isElite) stats.fieldCraftStacks else 0
-            val ironAmt = (ironBase * stats.lootMult * tuning.ironFactor).roundToInt().coerceAtLeast(0) + craftBonus
-            if (ironAmt > 0) {
-                lootDrops.add(LootDropSim(nextId++, LootKind.IRON, e.x + 0.25f, e.z - 0.15f, amount = ironAmt))
+            EnemyKind.ARMORED_GUARD -> {
+                val goldBase = 25 + floor.floorNumber * 8
+                val gold = (goldBase * (0.85f + rng.nextFloat() * 0.30f) * goldMult * tuning.goldFactor).roundToInt().coerceAtLeast(0)
+                if (gold > 0) lootDrops.add(LootDropSim(nextId++, LootKind.GOLD, e.x, e.z, amount = gold))
+                val bandageChance = 0.50f * tuning.itemDropChanceFactor
+                if (rng.nextFloat() < bandageChance.coerceAtMost(1f)) {
+                    lootDrops.add(LootDropSim(nextId++, LootKind.BANDAGE, e.x - 0.25f, e.z + 0.2f, amount = 1))
+                }
+                if (rng.nextFloat() < (0.75f * tuning.itemDropChanceFactor).coerceAtMost(1f)) {
+                    val forcedSlot = if (rng.nextBoolean()) {
+                        EquipSlot.WEAPON
+                    } else {
+                        when (rng.nextInt(3)) {
+                            0 -> EquipSlot.ARMOR
+                            1 -> EquipSlot.HELM
+                            else -> EquipSlot.OFFHAND
+                        }
+                    }
+                    val item = LootAndPerks.generateLoot(
+                        floor = floor.floorNumber,
+                        qualityBonus = stats.qualityBonus,
+                        rng = rng,
+                        minRarity = ItemRarity.FORGED,
+                        forcedSlot = forcedSlot,
+                        tuning = tuning
+                    )
+                    lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, e.x + 0.18f, e.z + 0.22f, item = item))
+                }
             }
-        }
+            else -> {
+                val goldBase = when {
+                    e.kind.isBoss -> 70 + floor.floorNumber * 22
+                    e.kind.isElite -> 25 + floor.floorNumber * 8
+                    else -> 5 + floor.floorNumber * 3
+                }
+                val gold = (goldBase * (0.85f + rng.nextFloat() * 0.30f) * goldMult * tuning.goldFactor).roundToInt().coerceAtLeast(0)
+                if (gold > 0) lootDrops.add(LootDropSim(nextId++, LootKind.GOLD, e.x, e.z, amount = gold))
 
-        val bandageChance = (if (e.kind.isBoss) 1.0f else if (e.kind.isElite) 0.40f else 0.06f) * tuning.itemDropChanceFactor
-        if (rng.nextFloat() < bandageChance.coerceAtMost(1f)) {
-            lootDrops.add(LootDropSim(nextId++, LootKind.BANDAGE, e.x - 0.25f, e.z + 0.2f, amount = 1))
-        }
+                if (e.kind.isBoss || e.kind.isElite || rng.nextFloat() < (0.25f * tuning.itemDropChanceFactor).coerceAtMost(1f)) {
+                    val ironBase = when {
+                        e.kind.isBoss -> 12 + floor.floorNumber * 2
+                        e.kind.isElite -> 4 + floor.floorNumber / 2
+                        else -> 1 + (floor.floorNumber / 4)
+                    }
+                    val craftBonus = if (e.kind.isBoss || e.kind.isElite) stats.fieldCraftStacks else 0
+                    val ironAmt = (ironBase * stats.lootMult * tuning.ironFactor).roundToInt().coerceAtLeast(0) + craftBonus
+                    if (ironAmt > 0) {
+                        lootDrops.add(LootDropSim(nextId++, LootKind.IRON, e.x + 0.25f, e.z - 0.15f, amount = ironAmt))
+                    }
+                }
 
-        val baseGearChance = when {
-            e.kind.isBoss -> 1.0f
-            e.kind.isElite -> 0.60f
-            else -> 0.08f
-        }
-        if (rng.nextFloat() < (baseGearChance * tuning.itemDropChanceFactor).coerceAtMost(1f)) {
-            val minR = when {
-                e.kind.isBoss -> if (rng.nextFloat() < 0.15f) ItemRarity.RELIC else ItemRarity.MASTERWORK
-                e.kind.isElite -> ItemRarity.FORGED
-                else -> ItemRarity.WORN
+                val bandageChance = (if (e.kind.isBoss) 1.0f else if (e.kind.isElite) 0.40f else 0.06f) * tuning.itemDropChanceFactor
+                if (rng.nextFloat() < bandageChance.coerceAtMost(1f)) {
+                    lootDrops.add(LootDropSim(nextId++, LootKind.BANDAGE, e.x - 0.25f, e.z + 0.2f, amount = 1))
+                }
+
+                val baseGearChance = when {
+                    e.kind.isBoss -> 1.0f
+                    e.kind.isElite -> 0.60f
+                    else -> 0.08f
+                }
+                if (rng.nextFloat() < (baseGearChance * tuning.itemDropChanceFactor).coerceAtMost(1f)) {
+                    val minR = when {
+                        e.kind.isBoss -> if (rng.nextFloat() < 0.15f) ItemRarity.RELIC else ItemRarity.MASTERWORK
+                        e.kind.isElite -> ItemRarity.FORGED
+                        else -> ItemRarity.WORN
+                    }
+                    val item = LootAndPerks.generateLoot(floor.floorNumber, stats.qualityBonus, rng, minRarity = minR, tuning = tuning)
+                    lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, e.x + 0.18f, e.z + 0.22f, item = item))
+                }
             }
-            val item = LootAndPerks.generateLoot(floor.floorNumber, stats.qualityBonus, rng, minRarity = minR, tuning = tuning)
-            lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, e.x + 0.18f, e.z + 0.22f, item = item))
         }
 
         if (e.carriesCryptKey) {
@@ -3747,6 +3826,7 @@ class DungeonSimulation(
             if (e.attackCooldown > 0f) e.attackCooldown = (e.attackCooldown - dt).coerceAtLeast(0f)
             if (e.wolfPathCooldown > 0f) e.wolfPathCooldown = (e.wolfPathCooldown - dt).coerceAtLeast(0f)
             if (e.wolfGrowlCooldown > 0f) e.wolfGrowlCooldown = (e.wolfGrowlCooldown - dt).coerceAtLeast(0f)
+            if (e.wolfRetreatTimer > 0f) e.wolfRetreatTimer = (e.wolfRetreatTimer - dt).coerceAtLeast(0f)
 
             // Bleed DoT (Dummy is immune to lethal bleed)
             if (e.bleedTimer > 0f) {
@@ -3849,21 +3929,26 @@ class DungeonSimulation(
                     if (e.wolfReturningHome || pack?.state == PackState.RETURN) {
                         goalX = e.homeX
                         goalZ = e.homeZ
+                    } else if (e.kind == EnemyKind.HOUND && !isPackWolf && e.wolfRetreatTimer > 0f) {
+                        val rdx = e.x - hero.x
+                        val rdz = e.z - hero.z
+                        val rLen = hypot(rdx, rdz).coerceAtLeast(0.001f)
+                        goalX = hero.x + (rdx / rLen) * packRingRadiusM
+                        goalZ = hero.z + (rdz / rLen) * packRingRadiusM
                     } else if (isPackWolf && e.wolfRole == WolfRole.RING) {
                         val rcx = pack?.ringCenterX ?: hero.x
                         val rcz = pack?.ringCenterZ ?: hero.z
                         val curAng = atan2(e.x - rcx, e.z - rcz)
                         val slotAng = atan2(e.wolfSlotX - rcx, e.wolfSlotZ - rcz)
                         val angErr = PackBrain.angleDiff(slotAng, curAng)
-                        if (abs(angErr) > arcThresholdRad) {
-                            val arcSign = if (angErr >= 0f) 1f else -1f
-                            val stepAng = curAng + arcSign * 0.48f
-                            goalX = rcx + sin(stepAng) * packRingRadiusM
-                            goalZ = rcz + cos(stepAng) * packRingRadiusM
-                        } else {
-                            goalX = e.wolfSlotX
-                            goalZ = e.wolfSlotZ
-                        }
+                        val angMag = abs(angErr)
+                        val arcSign = if (angErr >= 0f) 1f else -1f
+                        val stepAng = curAng + arcSign * minOf(angMag, 0.55f)
+                        val arcGoalX = rcx + sin(stepAng) * packRingRadiusM
+                        val arcGoalZ = rcz + cos(stepAng) * packRingRadiusM
+                        val orbitBlend = ((angMag - 0.18f) / (arcThresholdRad + 0.15f)).coerceIn(0f, 1f)
+                        goalX = e.wolfSlotX + (arcGoalX - e.wolfSlotX) * orbitBlend
+                        goalZ = e.wolfSlotZ + (arcGoalZ - e.wolfSlotZ) * orbitBlend
                     } else {
                         goalX = hero.x
                         goalZ = hero.z
@@ -3939,8 +4024,12 @@ class DungeonSimulation(
                     }
                 }
                 EnemyAiState.WINDUP -> {
-                    e.vx *= (1f - 10f * dt).coerceAtLeast(0f)
-                    e.vz *= (1f - 10f * dt).coerceAtLeast(0f)
+                    val damp = exp(-10f * dt)
+                    e.vx *= damp
+                    e.vz *= damp
+                    if (e.kind == EnemyKind.HOUND) {
+                        e.yaw = lerpAngle(e.yaw, atan2(e.aimDirX, e.aimDirZ), 1f - exp(-18f * dt))
+                    }
                     val total = (e.kind.windupSec * tuning.enemyWindupFactor).coerceAtLeast(0.08f)
                     e.stateTimer -= dt
                     e.telegraphProgress = (1f - e.stateTimer / total).coerceIn(0f, 1f)
@@ -3951,7 +4040,7 @@ class DungeonSimulation(
                         if (hit) lastKiller = e.displayName
                         if (e.state == EnemyAiState.WINDUP) {
                             e.state = EnemyAiState.RECOVER
-                            e.stateTimer = 0.32f
+                            e.stateTimer = if (e.kind == EnemyKind.HOUND) 0.14f else 0.32f
                         }
                         e.attackCooldown = e.kind.cooldownSec * tuning.enemyCooldownFactor * (0.85f + rng.nextFloat() * 0.3f)
                         if (e.kind == EnemyKind.HOUND && e.packId > 0 && e.hasAttackToken) {
@@ -3961,8 +4050,9 @@ class DungeonSimulation(
                 }
                 EnemyAiState.RECOVER -> {
                     e.telegraphActive = false
-                    e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
-                    e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
+                    val damp = exp(-(if (e.kind == EnemyKind.HOUND) 4.2f else 8.0f) * dt)
+                    e.vx *= damp
+                    e.vz *= damp
                     e.stateTimer -= dt
                     if (e.stateTimer <= 0f) e.state = EnemyAiState.CHASE
                 }
@@ -4048,54 +4138,55 @@ class DungeonSimulation(
                         val hDirZ = hz / hDist
                         if (useAllocFree) computeEnemySteeringInto(e, hDirX, hDirZ)
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
-                        val tx = e.aiSteerX * spd
-                        val tz = e.aiSteerZ * spd
-                        e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
-                        e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
-                        e.yaw = lerpAngle(e.yaw, atan2(e.aiSteerX, e.aiSteerZ), (9f * dt).coerceAtMost(1f))
+                        if (e.kind == EnemyKind.HOUND) {
+                            smoothWolfMove(e, e.aiSteerX, e.aiSteerZ, spd, e.aiSteerX, e.aiSteerZ, dt)
+                        } else {
+                            val tx = e.aiSteerX * spd
+                            val tz = e.aiSteerZ * spd
+                            e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
+                            e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
+                            e.yaw = lerpAngle(e.yaw, atan2(e.aiSteerX, e.aiSteerZ), (9f * dt).coerceAtMost(1f))
+                        }
                     }
                 } else if (isPackWolf && pack?.state == PackState.ALERT) {
-                    // Alert pause: stand still, bark already triggered, face hero
-                    e.vx *= (1f - 10f * dt).coerceAtLeast(0f)
-                    e.vz *= (1f - 10f * dt).coerceAtLeast(0f)
-                    e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (10f * dt).coerceAtMost(1f))
+                    // Brief alert crouch: smoothly settle velocity and turn toward hero
+                    val damp = exp(-9f * dt)
+                    e.vx *= damp
+                    e.vz *= damp
+                    e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), 1f - exp(-9f * dt))
                 } else if (isPackWolf && e.wolfRole == WolfRole.ATTACKER) {
-                    // Single goal: run straight to hero and strike at attackRange
+                    // Smooth direct sprint toward hero and immediate pounce without extra stall
                     if (useAllocFree) computeEnemySteeringInto(e, toHeroX, toHeroZ)
                     val moveX = e.aiSteerX
                     val moveZ = e.aiSteerZ
-                    e.yaw = lerpAngle(
-                        e.yaw,
-                        if (dist <= desiredRange * 1.15f) atan2(toHeroX, toHeroZ) else atan2(moveX, moveZ),
-                        (10f * dt).coerceAtMost(1f)
-                    )
                     if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
                         beginEnemyWindup(e, toHeroX, toHeroZ)
                     } else {
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
-                        val tx = moveX * spd
-                        val tz = moveZ * spd
-                        e.vx += (tx - e.vx) * (10f * dt).coerceAtMost(1f)
-                        e.vz += (tz - e.vz) * (10f * dt).coerceAtMost(1f)
+                        val faceX = if (dist <= desiredRange * 1.35f) toHeroX else moveX
+                        val faceZ = if (dist <= desiredRange * 1.35f) toHeroZ else moveZ
+                        smoothWolfMove(e, moveX, moveZ, spd, faceX, faceZ, dt)
                     }
                 } else if (isPackWolf && e.wolfRole == WolfRole.RING) {
-                    // Single goal: assigned slot on pack ring, arc around hero when angle diff > 45 deg, brake into slot
+                    // Smooth continuous orbit to assigned slot on pack ring, soft braking & smooth facing
                     val sdx = e.wolfSlotX - e.x
                     val sdz = e.wolfSlotZ - e.z
                     val distToSlot = hypot(sdx, sdz)
                     if (e.wolfAtSlot && distToSlot <= packSlotResumeDistM) {
-                        e.vx = 0f
-                        e.vz = 0f
-                        e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (10f * dt).coerceAtMost(1f))
+                        val damp = exp(-8.5f * dt)
+                        e.vx *= damp
+                        e.vz *= damp
+                        e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), 1f - exp(-7.5f * dt))
                         if (e.wolfGrowlCooldown <= 0f) {
                             audioQueue.add(AudioEvent.HOUND_BARK)
                             e.wolfGrowlCooldown = 4.5f + rng.nextFloat() * 3.5f
                         }
                     } else if (distToSlot <= packSlotStopDistM) {
                         e.wolfAtSlot = true
-                        e.vx = 0f
-                        e.vz = 0f
-                        e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), (10f * dt).coerceAtMost(1f))
+                        val damp = exp(-8.5f * dt)
+                        e.vx *= damp
+                        e.vz *= damp
+                        e.yaw = lerpAngle(e.yaw, atan2(toHeroX, toHeroZ), 1f - exp(-7.5f * dt))
                         if (e.wolfGrowlCooldown <= 0f) {
                             e.wolfGrowlCooldown = 1.6f + rng.nextFloat() * 2.4f
                         }
@@ -4106,35 +4197,49 @@ class DungeonSimulation(
                         val curAng = atan2(e.x - rcx, e.z - rcz)
                         val slotAng = atan2(e.wolfSlotX - rcx, e.wolfSlotZ - rcz)
                         val angErr = PackBrain.angleDiff(slotAng, curAng)
-                        val directX: Float
-                        val directZ: Float
-                        if (abs(angErr) > arcThresholdRad) {
-                            val arcSign = if (angErr >= 0f) 1f else -1f
-                            val stepAng = curAng + arcSign * 0.48f
-                            val ax = rcx + sin(stepAng) * packRingRadiusM - e.x
-                            val az = rcz + cos(stepAng) * packRingRadiusM - e.z
-                            val alen = hypot(ax, az).coerceAtLeast(0.001f)
-                            directX = ax / alen
-                            directZ = az / alen
-                        } else {
-                            val slen = distToSlot.coerceAtLeast(0.001f)
-                            directX = sdx / slen
-                            directZ = sdz / slen
-                        }
+                        val angMag = abs(angErr)
+                        val arcSign = if (angErr >= 0f) 1f else -1f
+                        val stepAng = curAng + arcSign * minOf(angMag, 0.55f)
+                        val ax = rcx + sin(stepAng) * packRingRadiusM - e.x
+                        val az = rcz + cos(stepAng) * packRingRadiusM - e.z
+                        val alen = hypot(ax, az).coerceAtLeast(0.001f)
+                        val slen = distToSlot.coerceAtLeast(0.001f)
+                        val orbitBlend = ((angMag - 0.18f) / (arcThresholdRad + 0.15f)).coerceIn(0f, 1f)
+                        val rx = (sdx / slen) + (ax / alen - sdx / slen) * orbitBlend
+                        val rz = (sdz / slen) + (az / alen - sdz / slen) * orbitBlend
+                        val rLen = hypot(rx, rz).coerceAtLeast(0.001f)
+                        val directX = rx / rLen
+                        val directZ = rz / rLen
                         if (useAllocFree) computeEnemySteeringInto(e, directX, directZ)
                         val moveX = e.aiSteerX
                         val moveZ = e.aiSteerZ
                         val baseSpd = e.kind.moveSpeed * tuning.enemySpeedFactor
                         val spd = minOf(baseSpd, distToSlot * packBrakeGain)
-                        val tx = moveX * spd
-                        val tz = moveZ * spd
-                        e.vx += (tx - e.vx) * (10f * dt).coerceAtMost(1f)
-                        e.vz += (tz - e.vz) * (10f * dt).coerceAtMost(1f)
-                        e.yaw = lerpAngle(
-                            e.yaw,
-                            if (distToSlot < 0.8f) atan2(toHeroX, toHeroZ) else atan2(moveX, moveZ),
-                            (9f * dt).coerceAtMost(1f)
-                        )
+                        val heroBlend = (1f - (distToSlot / 1.1f).coerceIn(0f, 1f))
+                        val fx = e.wolfSteerX + (toHeroX - e.wolfSteerX) * heroBlend
+                        val fz = e.wolfSteerZ + (toHeroZ - e.wolfSteerZ) * heroBlend
+                        smoothWolfMove(e, moveX, moveZ, spd, fx, fz, dt)
+                    }
+                } else if (e.kind == EnemyKind.HOUND) {
+                    // Non-pack wolf: smooth approach -> leap -> brief retreat before next pounce
+                    if (e.wolfRetreatTimer > 0f) {
+                        val awayX = -toHeroX
+                        val awayZ = -toHeroZ
+                        if (useAllocFree) computeEnemySteeringInto(e, awayX, awayZ)
+                        val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                        smoothWolfMove(e, e.aiSteerX, e.aiSteerZ, spd, e.aiSteerX, e.aiSteerZ, dt)
+                    } else {
+                        if (useAllocFree) computeEnemySteeringInto(e, toHeroX, toHeroZ)
+                        val moveX = e.aiSteerX
+                        val moveZ = e.aiSteerZ
+                        if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                            beginEnemyWindup(e, toHeroX, toHeroZ)
+                        } else {
+                            val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
+                            val faceX = if (dist <= desiredRange * 1.35f) toHeroX else moveX
+                            val faceZ = if (dist <= desiredRange * 1.35f) toHeroZ else moveZ
+                            smoothWolfMove(e, moveX, moveZ, spd, faceX, faceZ, dt)
+                        }
                     }
                 } else {
                     // Non-pack NPCs (gravediggers, knights, dungeon enemies, bosses)
@@ -4209,13 +4314,47 @@ class DungeonSimulation(
         return lastKiller
     }
 
+    private fun smoothWolfMove(
+        e: EnemySim,
+        rawDirX: Float,
+        rawDirZ: Float,
+        targetSpeed: Float,
+        faceX: Float,
+        faceZ: Float,
+        dt: Float
+    ) {
+        if (!e.wolfSteerInit) {
+            e.wolfSteerX = rawDirX
+            e.wolfSteerZ = rawDirZ
+            e.wolfSteerInit = true
+        } else {
+            val steerAlpha = 1f - exp(-9.5f * dt)
+            val sx = e.wolfSteerX + (rawDirX - e.wolfSteerX) * steerAlpha
+            val sz = e.wolfSteerZ + (rawDirZ - e.wolfSteerZ) * steerAlpha
+            val sLen = hypot(sx, sz).coerceAtLeast(0.001f)
+            e.wolfSteerX = sx / sLen
+            e.wolfSteerZ = sz / sLen
+        }
+        val velAlpha = 1f - exp(-9.0f * dt)
+        val tx = e.wolfSteerX * targetSpeed
+        val tz = e.wolfSteerZ * targetSpeed
+        e.vx += (tx - e.vx) * velAlpha
+        e.vz += (tz - e.vz) * velAlpha
+        val yawAlpha = 1f - exp(-8.5f * dt)
+        e.yaw = lerpAngle(e.yaw, atan2(faceX, faceZ), yawAlpha)
+    }
+
     private fun beginEnemyWindup(e: EnemySim, dirX: Float, dirZ: Float) {
         e.state = EnemyAiState.WINDUP
         val baseWindup = (e.kind.windupSec * tuning.enemyWindupFactor).coerceAtLeast(0.08f)
         e.stateTimer = baseWindup
         e.aimDirX = dirX
         e.aimDirZ = dirZ
-        e.yaw = atan2(dirX, dirZ)
+        if (e.kind == EnemyKind.HOUND) {
+            e.yaw = lerpAngle(e.yaw, atan2(dirX, dirZ), 0.65f)
+        } else {
+            e.yaw = atan2(dirX, dirZ)
+        }
         e.telegraphActive = true
         e.telegraphProgress = 0f
         e.telegraphIsCircle = false
@@ -4415,10 +4554,11 @@ class DungeonSimulation(
             }
         }
 
-        // Hound forward lunge hop
+        // Hound forward lunge hop followed immediately by retreat back toward ring/outside hero range
         if (e.kind == EnemyKind.HOUND) {
-            e.vx += e.aimDirX * 7.2f
-            e.vz += e.aimDirZ * 7.2f
+            e.vx = e.aimDirX * 8.2f
+            e.vz = e.aimDirZ * 8.2f
+            e.wolfRetreatTimer = 0.55f
             slashEffects.add(
                 SlashEffectSim(
                     e.x, e.z, aimYaw, e.telegraphLength * 0.85f, false,
@@ -6873,6 +7013,32 @@ class DungeonSimulation(
             }
             if (nearGate != null) {
                 return InteractPrompt.UnlockCryptGate(nearGate.id)
+            }
+        }
+        // Priority 1.7: Grave plot with planted shovel (5% spawn) -> "Выкопать" level-1 gear
+        if (floor.level1 != null) {
+            var nearShovel: GraveShovelSim? = null
+            var bestScoreSq = Float.POSITIVE_INFINITY
+            val shovels = floor.graveShovels
+            for (i in shovels.indices) {
+                val s = shovels[i]
+                if (s.dug) continue
+                val sdx = s.shovelX - hx
+                val sdz = s.shovelZ - hz
+                val shDistSq = sdx * sdx + sdz * sdz
+                val gdx = s.graveX - hx
+                val gdz = s.graveZ - hz
+                val grDistSq = gdx * gdx + gdz * gdz
+                if (shDistSq <= 1.65f * 1.65f || grDistSq <= 1.85f * 1.85f) {
+                    val score = minOf(shDistSq, grDistSq)
+                    if (score < bestScoreSq) {
+                        bestScoreSq = score
+                        nearShovel = s
+                    }
+                }
+            }
+            if (nearShovel != null) {
+                return InteractPrompt.DigGrave(nearShovel.id)
             }
         }
         // Priority 2: Light hero's own torch from any lit map torch on Level 1 (within 1.5 cells)

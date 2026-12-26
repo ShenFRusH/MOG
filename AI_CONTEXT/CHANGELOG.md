@@ -1,5 +1,53 @@
 # Technical Changelog
 
+## 2026-12-26 — Level 1 Balance, Grave Shovels, Corner Crate Trios & Smooth Wolf AI
+### Summary
+Implemented gameplay balance and pacing updates: species-specific enemy drops, interactive 5% corner grave shovels yielding level-1 gear, 3-crate clusters placed behind the spawn-nearest corner fence of grave blocks, and smoothed wolf steering/turning with immediate approach-pounce-retreat attacks and strictly 1 pack per tree block.
+
+### Code Changes
+- `app/src/main/java/com/example/model/GameModels.kt`:
+  - Added `InteractPrompt.DigGrave(shovelId)`.
+  - Reduced `EnemyKind.HOUND.windupSec` (`0.40f -> 0.12f`) and `cooldownSec` (`1.05f -> 0.95f`) for responsive leap attacks while keeping `LINE` telegraphing.
+- `app/src/main/java/com/example/game/SimEntities.kt`:
+  - Added `GraveShovelSim` and `DungeonFloor.graveShovels`.
+  - Added `wolfRetreatTimer`, `wolfSteerX`, `wolfSteerZ`, `wolfSteerInit` on `EnemySim`.
+- `app/src/main/java/com/example/game/Level1Config.kt` & `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`:
+  - Added `graveShovelChance = 0.05f` and `cratesPerGraveBlock = 3`.
+  - Updated wolf pack defaults (`packAlertSec = 0.20f`, `packAttackPauseMinSec = 0.00f`, `packAttackPauseMaxSec = 0.18f`, `packDecisionHz = 6.0f`, `packBrakeGain = 4.5f`, `packRingCenterSmoothRate = 7.5f`) and lowered debug slider minimum pause to `0.0f`.
+- `app/src/main/java/com/example/game/PackBrain.kt`:
+  - Removed the post-`ALERT` hardcoded `0.20f` stall before issuing the first attack token.
+- `app/src/main/java/com/example/game/Level1CemeteryGenerator.kt`:
+  - Removed random yard-wide crate scattering.
+  - Reserved the spawn-nearest corner plot in each grave block to spawn 3 crates cleanly inside the fence, and planted `GraveShovelSim` in grave corners with 5% probability.
+  - Preserved max 1 wolf pack per `TreeBlockData` (e.g., 6 tree sectors -> 6 wolf packs).
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`:
+  - Updated `onEnemyKilled`: `HOUND` drops XP only; `GRAVEDIGGER` drops XP, gold, and bandages; `ARMORED_GUARD` drops XP, gold, bandages, and forged weapon/armor gear (plus crypt key when held).
+  - Implemented `InteractPrompt.DigGrave` prompt detection and digging level-1 gear (`itemLevel = 1`).
+  - Added `smoothWolfMove()` exponential steering/velocity/yaw smoothing, continuous ring-orbit blending, shorter `0.14s` pounce recovery, and immediate active retreat via `wolfRetreatTimer`.
+- `app/src/main/java/com/example/gl/EnvironmentPropRenderer.kt`, `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`, `app/src/main/java/com/example/ui/screens/GameScreen.kt`, `app/src/main/res/values/strings.xml`:
+  - Rendered planted grave shovels in Level 1 lit & shadow passes (`drawGraveShovel`), added `"Выкопать"` (`hud_dig_grave_prompt`) HUD button handling.
+- `app/src/test/java/com/example/DungeonAndRpgTest.kt`:
+  - Updated `level1CemeteryLayoutsAcross500Seeds` prop assertions and added unit tests covering enemy loot balance, grave shovels, corner crate trios / max 1 wolf pack per tree block, and wolf approach-pounce-retreat behavior.
+
+### Verification
+- `compile_applet` & `lint_applet`: Run after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`) & Android unit tests (`:app:testDebugUnitTest`): Not run locally (no JDK/Android SDK in container).
+
+## 2026-12-26 — Fix CI `:app:compileDebugKotlin` REDECLARATION Error
+### Summary
+Resolved GitHub Actions build failure (Run `#75`, commit `ac92e7effa5a60b9efd62730e5fc64c810e53182`) caused by duplicate `cryptGateObsIdx` and `storeDoorObsIdx` property declarations in `IsometricGLRenderer.kt`, and strengthened the local Kotlin static checker to catch duplicate class-body properties before CI.
+
+### Code Changes
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`:
+  - Removed duplicate `cryptGateObsIdx` and `storeDoorObsIdx` declarations (lines 221-222), preserving the cached obstacle gate index optimization.
+- `scripts/check-kotlin.mjs`:
+  - Added duplicate class-body and primary-constructor `val`/`var` property detection (`REDECLARATION` guard) inside `extractClassInfo()`, properly skipping nested class primary constructors.
+
+### Verification
+- `compile_applet`: Pending/run after edits.
+- `lint_applet` (`tsc --noEmit && node scripts/check-kotlin.mjs`): Verified 86 Kotlin files, 1 singleton, 237 class/object defs, and 11 XML files.
+- Gradle APK build (`./gradlew :app:assembleDebug`): Not run locally (no JDK/Android SDK in container); ready for GitHub Actions CI run.
+
 ## 2026-12-26 — Wolf Pack & Mobile Performance Optimization + Technical Memory Setup
 ### Summary
 Diagnosed and resolved the 30-40 FPS drop during wolf pack activation/combat, and initialized `AI_CONTEXT/` technical memory per project engineering rules.

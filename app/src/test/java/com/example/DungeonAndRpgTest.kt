@@ -1621,8 +1621,17 @@ class DungeonAndRpgTest {
                 val gx = (p.x / cs).toInt().coerceIn(0, l1.gridWidth - 1)
                 val gy = (p.z / cs).toInt().coerceIn(0, l1.gridHeight - 1)
                 assertTrue("Seed $seed prop not on road", !l1.roadMask[gy * l1.gridWidth + gx])
-                assertTrue("Seed $seed prop must be reachable", visited[gy * l1.gridWidth + gx])
+                val insideAnyGrave = l1.graveBlocks.any { gb ->
+                    gx in (gb.cellX + 1) until (gb.cellX + gb.widthCells - 1) &&
+                        gy in (gb.cellY + 1) until (gb.cellY + gb.heightCells - 1)
+                }
+                assertTrue("Seed $seed crate must be behind a grave block fence ($gx,$gy)", insideAnyGrave)
             }
+            assertEquals(
+                "Seed $seed crates must spawn in groups of ${cfg.cratesPerGraveBlock} per grave block",
+                l1.graveBlocks.size * cfg.cratesPerGraveBlock,
+                floor.props.size
+            )
             for (c in floor.chests) {
                 val gx = (c.x / cs).toInt().coerceIn(0, l1.gridWidth - 1)
                 val gy = (c.z / cs).toInt().coerceIn(0, l1.gridHeight - 1)
@@ -3931,6 +3940,195 @@ class DungeonAndRpgTest {
         repeat(100) { sim2.step(0.02f) }
         assertTrue("Hero outside 4m radius must survive lightning", sim2.hero.hp >= startHp - 0.1f)
         assertTrue("Lightning warning should finish after strike", !sim2.lightningActive)
+    }
+
+    @Test
+    fun level1EnemyLootBalanceByEnemyKind() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+        sim.floor.enemies.clear()
+        sim.lootDrops.clear()
+
+        // 1. Wolves (HOUND) -> XP only (zero gold, iron, bandages, gear across 20 kills)
+        repeat(20) { i ->
+            sim.lootDrops.clear()
+            val xpBefore = sim.xp
+            val lvlBefore = sim.level
+            val w = DungeonGenerator.spawnEnemy(100 + i, EnemyKind.HOUND, sim.hero.x, sim.hero.z + 1.0f, 1, Random(i))
+            w.hp = 0f
+            sim.floor.enemies.add(w)
+            sim.step(0.02f)
+            assertTrue("Wolf kill must award XP", sim.xp > xpBefore || sim.level > lvlBefore)
+            assertTrue("Wolf must drop only XP, got ${sim.lootDrops.map { it.kind }}", sim.lootDrops.isEmpty())
+        }
+
+        // 2. Gravediggers (GRAVEDIGGER) -> XP + gold + bandages only (no iron, no gear)
+        var diggerGold = 0
+        var diggerBandages = 0
+        repeat(40) { i ->
+            sim.lootDrops.clear()
+            val d = DungeonGenerator.spawnEnemy(200 + i, EnemyKind.GRAVEDIGGER, sim.hero.x, sim.hero.z + 1.2f, 1, Random(100 + i))
+            d.hp = 0f
+            sim.floor.enemies.add(d)
+            sim.step(0.02f)
+            for (drop in sim.lootDrops) {
+                assertTrue(
+                    "Gravedigger must not drop iron or gear, got ${drop.kind}",
+                    drop.kind == com.example.game.LootKind.GOLD || drop.kind == com.example.game.LootKind.BANDAGE
+                )
+                if (drop.kind == com.example.game.LootKind.GOLD) diggerGold++
+                if (drop.kind == com.example.game.LootKind.BANDAGE) diggerBandages++
+            }
+        }
+        assertEquals(40, diggerGold)
+        assertTrue("Gravediggers should drop bandages over 40 kills", diggerBandages > 0)
+
+        // 3. Armored Guards (ARMORED_GUARD) -> XP + gold + bandages + weapon/armor gear (no iron)
+        var guardGold = 0
+        var guardBandages = 0
+        var guardGear = 0
+        repeat(40) { i ->
+            sim.lootDrops.clear()
+            val g = DungeonGenerator.spawnEnemy(300 + i, EnemyKind.ARMORED_GUARD, sim.hero.x, sim.hero.z + 1.2f, 1, Random(200 + i))
+            g.hp = 0f
+            sim.floor.enemies.add(g)
+            sim.step(0.02f)
+            for (drop in sim.lootDrops) {
+                assertTrue(
+                    "Armored guard must drop gold, bandage, or gear (no iron), got ${drop.kind}",
+                    drop.kind == com.example.game.LootKind.GOLD ||
+                        drop.kind == com.example.game.LootKind.BANDAGE ||
+                        drop.kind == com.example.game.LootKind.GEAR
+                )
+                when (drop.kind) {
+                    com.example.game.LootKind.GOLD -> guardGold++
+                    com.example.game.LootKind.BANDAGE -> guardBandages++
+                    com.example.game.LootKind.GEAR -> guardGear++
+                    else -> Unit
+                }
+            }
+        }
+        assertEquals(40, guardGold)
+        assertTrue("Armored guards should drop bandages", guardBandages > 0)
+        assertTrue("Armored guards should drop weapon/armor gear", guardGear > 0)
+    }
+
+    @Test
+    fun level1GraveShovelSpawnAndDigYieldsLevel1Gear() {
+        val cfg = com.example.game.LEVEL1_CONFIG
+        var totalGraves = 0
+        var totalShovels = 0
+        var sampleSeed: Long? = null
+        for (s in 1L..30L) {
+            val seed = 10_000L + s
+            val f = com.example.game.Level1CemeteryGenerator.generate(seed, DevTuningConfig.DEFAULT, cfg)
+            val l1 = f.level1!!
+            totalGraves += l1.graves.size
+            totalShovels += f.graveShovels.size
+            if (sampleSeed == null && f.graveShovels.isNotEmpty()) sampleSeed = seed
+        }
+        val ratio = totalShovels.toFloat() / totalGraves.coerceAtLeast(1)
+        assertTrue("Grave shovel spawn ratio should be near 5% (got $ratio: $totalShovels / $totalGraves)", ratio in 0.025f..0.085f)
+
+        val sim = DungeonSimulation(InputState(clockMs = { 1_000L }))
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+        if (sim.floor.graveShovels.isEmpty()) {
+            sim.regenerateLevel1(sampleSeed!!)
+            sim.dismissLevel1Note()
+        }
+        sim.lootDrops.clear()
+        val shovel = sim.floor.graveShovels.first()
+        sim.hero.x = shovel.shovelX
+        sim.hero.z = shovel.shovelZ
+        val prompt = sim.buildHudSnapshot { _, _, _ -> null }.interactPrompt
+        assertTrue("Expected DigGrave prompt near planted shovel, got $prompt", prompt is com.example.model.InteractPrompt.DigGrave)
+
+        sim.triggerInteract()
+        assertTrue("Shovel must be marked dug after digging", shovel.dug)
+        val gearDrop = sim.lootDrops.firstOrNull { it.kind == com.example.game.LootKind.GEAR }
+        assertNotNull("Digging grave must drop level-1 weapon or armor gear", gearDrop)
+        assertEquals(1, gearDrop!!.item!!.itemLevel)
+        assertNull("Dug grave must not offer DigGrave prompt again", sim.buildHudSnapshot { _, _, _ -> null }.interactPrompt as? com.example.model.InteractPrompt.DigGrave)
+    }
+
+    @Test
+    fun level1CratesClusteredInTriosBehindSpawnNearestGraveCornerAndOneWolfPackPerTreeBlock() {
+        val cfg = com.example.game.LEVEL1_CONFIG
+        var checkedSeedWith6TreeBlocks = false
+        for (s in 1L..40L) {
+            val f = com.example.game.Level1CemeteryGenerator.generate(20_000L + s, DevTuningConfig.DEFAULT, cfg)
+            val l1 = f.level1!!
+            assertEquals(l1.graveBlocks.size * cfg.cratesPerGraveBlock, f.props.size)
+            for (gb in l1.graveBlocks) {
+                val minX = (gb.cellX + 1) * l1.cellSize
+                val maxX = (gb.cellX + gb.widthCells - 1) * l1.cellSize
+                val minZ = (gb.cellY + 1) * l1.cellSize
+                val maxZ = (gb.cellY + gb.heightCells - 1) * l1.cellSize
+                val inBlock = f.props.filter { it.x >= minX && it.x <= maxX && it.z >= minZ && it.z <= maxZ }
+                assertEquals("Grave block ${gb.id} must have 3 crates behind fence", cfg.cratesPerGraveBlock, inBlock.size)
+                val cx = inBlock.map { it.x }.average().toFloat()
+                val cz = inBlock.map { it.z }.average().toFloat()
+                val inWest = (cx - minX) < (maxX - cx)
+                val inNorth = (cz - minZ) < (maxZ - cz)
+                val cornerDist = hypot(
+                    (if (inWest) minX else maxX) - l1.spawnX,
+                    (if (inNorth) minZ else maxZ) - l1.spawnY
+                )
+                val otherCornerDist = minOf(
+                    hypot(minX - l1.spawnX, minZ - l1.spawnY),
+                    hypot(maxX - l1.spawnX, minZ - l1.spawnY),
+                    hypot(minX - l1.spawnX, maxZ - l1.spawnY),
+                    hypot(maxX - l1.spawnX, maxZ - l1.spawnY)
+                )
+                assertTrue("Crates must be in corner nearest hero spawn", cornerDist <= otherCornerDist + 2.0f)
+            }
+            val houndGroups = f.groupSpawns.filter { it.kind == EnemyKind.HOUND }
+            assertEquals("Must have max 1 wolf pack per tree block", l1.treeBlocks.size, houndGroups.size)
+            assertEquals(l1.treeBlocks.size, houndGroups.map { it.packId }.toSet().size)
+            if (l1.treeBlocks.size == 6) {
+                checkedSeedWith6TreeBlocks = true
+                assertEquals(6, houndGroups.size)
+            }
+        }
+        assertTrue("Expected at least one generated map to have 6 tree sectors -> 6 wolf packs", checkedSeedWith6TreeBlocks)
+    }
+
+    @Test
+    fun wolfApproachesPouncesImmediatelyAndRetreatsSmoothly() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.dismissLevel1Note()
+        sim.floor.enemies.clear()
+        sim.packBrains.clear()
+
+        val l1 = sim.floor.level1!!
+        val hx = l1.spawnX
+        val hz = l1.spawnY
+        sim.hero.x = hx
+        sim.hero.z = hz
+
+        // Spawn single wolf nearby outside attack range so it approaches, leaps quickly, and retreats
+        val wolf = DungeonGenerator.spawnEnemy(950, EnemyKind.HOUND, hx, hz + 2.0f, 1, Random(5)).apply {
+            aggroed = true
+            attackCooldown = 0f
+            state = com.example.game.EnemyAiState.CHASE
+        }
+        sim.floor.enemies.add(wolf)
+
+        var sawWindup = false
+        var sawRetreat = false
+        repeat(60) {
+            sim.hero.hp = sim.stats.maxHp.toFloat()
+            sim.step(0.02f)
+            if (wolf.state == com.example.game.EnemyAiState.WINDUP) sawWindup = true
+            if (wolf.wolfRetreatTimer > 0f) sawRetreat = true
+        }
+        assertTrue("Wolf must close in and trigger windup without long stall", sawWindup)
+        assertTrue("Wolf must enter retreat phase immediately after pouncing", sawRetreat)
     }
 }
 

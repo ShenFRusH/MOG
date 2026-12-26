@@ -513,7 +513,7 @@ enum class EnemyKind(
     val inflictsBleed: Boolean = false
 ) {
     LOOTER("Мародёр", 44, 9, 2, 2.55f, 1.35f, 0.50f, 1.20f, 0.36f, 0.95f, 18),
-    HOUND("Боевой пёс", 34, 8, 1, 3.65f, 1.20f, 0.40f, 1.05f, 0.32f, 0.78f, 16, inflictsBleed = true),
+    HOUND("Боевой пёс", 34, 8, 1, 3.65f, 1.25f, 0.12f, 0.95f, 0.32f, 0.78f, 16, inflictsBleed = true),
     CROSSBOWMAN("Арбалетчик", 36, 12, 2, 2.05f, 6.8f, 0.95f, 2.30f, 0.35f, 0.96f, 24, isRanged = true),
     ZEALOT("Фанатик", 56, 12, 3, 3.05f, 1.50f, 0.55f, 1.15f, 0.36f, 1.02f, 28, inflictsBleed = true),
     SPEARMAN("Копейщик", 76, 14, 8, 2.25f, 2.25f, 0.70f, 1.40f, 0.40f, 1.05f, 34),
@@ -589,6 +589,7 @@ sealed interface InteractPrompt {
     data class OpenChest(val chestId: Int, val guaranteedNextLevel: Boolean) : InteractPrompt
     data class LightTorch(val torchX: Float, val torchZ: Float) : InteractPrompt
     data class UnlockCryptGate(val gateId: Int) : InteractPrompt
+    data class DigGrave(val shovelId: Int) : InteractPrompt
 }
 
 data class PerfMetricsSnapshot(

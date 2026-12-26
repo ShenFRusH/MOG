@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocalHospital
@@ -683,6 +684,11 @@ fun GameScreen(
                             stringResource(R.string.hud_unlock_crypt_prompt),
                             BrassBright,
                             Icons.Filled.VpnKey
+                        )
+                        is InteractPrompt.DigGrave -> Triple(
+                            stringResource(R.string.hud_dig_grave_prompt),
+                            BrassBright,
+                            Icons.Filled.Hardware
                         )
                     }
                     Surface(

@@ -1079,14 +1079,14 @@ fun Level1DebugPanel(
                         DebugSliderRow(
                             label = stringResource(R.string.debug_pack_pause_min, debugState.packAttackPauseMinSec),
                             value = debugState.packAttackPauseMinSec,
-                            valueRange = 0.2f..2.5f,
+                            valueRange = 0.0f..2.5f,
                             tag = "debug_slider_pack_pause_min",
                             onChange = { onUpdateDebugState(debugState.copy(packAttackPauseMinSec = it)) }
                         )
                         DebugSliderRow(
                             label = stringResource(R.string.debug_pack_pause_max, debugState.packAttackPauseMaxSec),
                             value = debugState.packAttackPauseMaxSec,
-                            valueRange = 0.4f..3.5f,
+                            valueRange = 0.0f..3.5f,
                             tag = "debug_slider_pack_pause_max",
                             onChange = { onUpdateDebugState(debugState.copy(packAttackPauseMaxSec = it)) }
                         )

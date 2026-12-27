@@ -1,5 +1,17 @@
 # Technical Changelog
 
+## 2026-12-27 — Fix Catacombs Generation Crash (`Random range is empty: [1, 1).`)
+### Summary
+Fixed deterministic `IllegalArgumentException: Random range is empty: [1, 1).` during Level 2 Catacombs generation when attaching a 3-cell-wide room (latrine, `lw = rng.nextInt(3, 5)`) to a north/south corridor.
+
+### Code Changes
+- `app/src/main/java/com/example/game/CatacombGenerator.kt`: Replaced `rng.nextInt(1, (if (doorHoriz) rw else rh) - 2)` with a span-safe `when` (`wallSpan <= 2 -> 0`, `wallSpan == 3 -> rng.nextInt(0, 2)`, `else -> rng.nextInt(1, wallSpan - 2)`), keeping the 2-cell doorway strictly inside the room wall.
+
+### Verification
+- `grep` audit of all non-literal two-arg `nextInt(from, until)` calls across `app/src/main/java/`.
+- `compile_applet` & `lint_applet`: Executed after edit.
+- Gradle APK build & on-device Level 2 entry test: Requires CI rebuild and test on device.
+
 ## 2026-12-27 — Fix CI Run #81 `:app:dexBuilderDebug` (`$$$$$NON_LOCAL_RETURN$$$$$`) Failure
 ### Summary
 Removed the labeled `return@key` inside `IsometricGameView()` (`key(initialMsaaSamples) { ... }`), the sole labeled return inside an inline `@Composable` lambda in the project, which triggered an invalid synthetic non-local return marker (`$$$$$NON_LOCAL_RETURN$$$$$`) during Kotlin/Compose compilation and caused D8 to fail on `IsometricGLRendererKt.class`.

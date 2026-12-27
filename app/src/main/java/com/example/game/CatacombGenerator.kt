@@ -577,7 +577,12 @@ object CatacombGenerator {
                 }
                 if (!corrSideOk) continue
 
-                val off = rng.nextInt(1, (if (doorHoriz) rw else rh) - 2)
+                val wallSpan = if (doorHoriz) rw else rh
+                val off = when {
+                    wallSpan <= 2 -> 0
+                    wallSpan == 3 -> rng.nextInt(0, 2)
+                    else -> rng.nextInt(1, wallSpan - 2)
+                }
                 val rx = when (side) {
                     0, 1 -> wallX - off
                     2 -> wallX - rw

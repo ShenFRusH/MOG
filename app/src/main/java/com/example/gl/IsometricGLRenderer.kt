@@ -252,9 +252,13 @@ class IsometricGLRenderer(
     // Single shared environment torch fire calculation + dynamic batch VBO (max 7 active slots; default 4 in FOV)
     private val sharedEnvFireState = SharedEnvTorchFire.FrameState()
     private val envFlameTemplateVerts = FloatArray(SharedEnvTorchFire.FLOATS_PER_TORCH)
-    private val envFlameBatchVerts = FloatArray(7 * SharedEnvTorchFire.FLOATS_PER_TORCH)
+    private val maxExtraEnvFlames = 12
+    private val envFlameBatchFloats =
+        7 * SharedEnvTorchFire.FLOATS_PER_TORCH +
+            maxExtraEnvFlames * SharedEnvTorchFire.FLAME_VERTS_COUNT * SharedEnvTorchFire.FLOATS_PER_VERT
+    private val envFlameBatchVerts = FloatArray(envFlameBatchFloats)
     private val envFlameBatchBuffer: FloatBuffer = ByteBuffer
-        .allocateDirect(7 * SharedEnvTorchFire.FLOATS_PER_TORCH * 4)
+        .allocateDirect(envFlameBatchFloats * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
     private var envFlameVboId: Int = 0
@@ -427,7 +431,7 @@ class IsometricGLRenderer(
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, envFlameVboId)
         GLES30.glBufferData(
             GLES30.GL_ARRAY_BUFFER,
-            7 * SharedEnvTorchFire.FLOATS_PER_TORCH * 4,
+            envFlameBatchFloats * 4,
             null,
             GLES30.GL_DYNAMIC_DRAW
         )
@@ -944,14 +948,29 @@ class IsometricGLRenderer(
                         catacombMaskQueuedVersion = targetVer
                         val genIdSnap = floor.generationId
                         val maskRes = cmCat.wallLightMaskWidth
+                        val tilesSnap = floor.tiles
+                        val floorW = floor.width
+                        val floorH = floor.height
+                        val cellSizeSnap = cat.cellSize
+                        val blockersSnap = WallLightMaskBuilder.snapshotCatacombBlockers(floor)
                         meshBuildExecutor.execute {
                             try {
-                                val rebaked = WallLightMaskBuilder.bakeCatacomb(floor, cat, maskRes)
+                                val rebaked = WallLightMaskBuilder.bakeCatacombFromSnapshot(
+                                    tiles = tilesSnap,
+                                    width = floorW,
+                                    height = floorH,
+                                    cellSize = cellSizeSnap,
+                                    blockers = blockersSnap,
+                                    resolution = maskRes
+                                )
                                 if (gpuUploadGenId == genIdSnap || builtGenerationId == genIdSnap) {
                                     pendingCatacombMask.set(PendingCatacombMask(genIdSnap, targetVer, rebaked))
+                                } else {
+                                    catacombMaskQueuedVersion = -1
                                 }
                             } catch (_: Throwable) {
-                                // Ignore canceled/teardown bake errors
+                                // Allow retry on subsequent frame if a transient failure occurs
+                                catacombMaskQueuedVersion = -1
                             } finally {
                                 catacombMaskBakeInFlight = false
                             }
@@ -1045,11 +1064,11 @@ class IsometricGLRenderer(
                 lightPos[0] = if (useTip) heroRenderer.torchTipX else renderHeroX + heroSwayX
                 lightPos[1] = if (useTip) heroRenderer.torchTipY else heroGroundY + 1.65f + sin(time * 4.3f) * 0.03f
                 lightPos[2] = if (useTip) heroRenderer.torchTipZ else renderHeroZ + heroSwayZ
-                val k = (if (isCatacombs) 1.65f else 1.52f) * tb
+                val k = 1.52f * tb
                 lightCol[0] = biome.torchR * k * heroFlicker
                 lightCol[1] = biome.torchG * (k * 0.90f) * heroFlicker
                 lightCol[2] = biome.torchB * (k * 0.86f) * heroFlicker
-                val playerRadM = if (isCatacombs) 10.5f else dbg.playerTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters
+                val playerRadM = dbg.playerTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters
                 lightRad[0] = if (dbg.maxDynamicLights > 0 && tb > 0.005f) playerRadM * (0.55f + 0.45f * tb) else 0f
             } else {
                 lightPos[0] = renderHeroX + heroSwayX
@@ -1072,9 +1091,10 @@ class IsometricGLRenderer(
                 envSlotsBudget,
                 envRadM,
                 cemeteryMeshes?.spatialGrid,
-                if (isCatacombs) catacombMeshes else null
+                if (isCatacombs) catacombMeshes else null,
+                if (isCatacombs) floor else null
             )
-            updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM)
+            updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM, isCatacombs)
 
             // Update continuous hero wake trail in ground fog (allocation-free)
             activeHeroTrailCount = if (isLevel1) {
@@ -1261,20 +1281,20 @@ class IsometricGLRenderer(
 
             // Stage: Opaque world (Terrain + Buildings + Environment)
             perfProfiler.beginStage(PerfProfiler.STAGE_OPAQUE)
-            val clearR = if (isLevel1) 0.09f else if (isCatacombs) 0.016f else biome.fogR
-            val clearG = if (isLevel1) 0.11f else if (isCatacombs) 0.016f else biome.fogG
-            val clearB = if (isLevel1) 0.15f else if (isCatacombs) 0.020f else biome.fogB
+            val clearR = if (isLevel1) 0.09f else biome.fogR
+            val clearG = if (isLevel1) 0.11f else biome.fogG
+            val clearB = if (isLevel1) 0.15f else biome.fogB
             GLES30.glEnable(GLES30.GL_CULL_FACE)
             GLES30.glCullFace(GLES30.GL_BACK)
             GLES30.glClearColor(clearR, clearG, clearB, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-            val ambR = if (isLevel1) dbg.ambientIntensity * 0.92f else if (isCatacombs) 0.055f else biome.ambientR
-            val ambG = if (isLevel1) dbg.ambientIntensity * 1.00f else if (isCatacombs) 0.058f else biome.ambientG
-            val ambB = if (isLevel1) dbg.ambientIntensity * 1.18f else if (isCatacombs) 0.068f else biome.ambientB
+            val ambR = if (isLevel1) dbg.ambientIntensity * 0.92f else biome.ambientR
+            val ambG = if (isLevel1) dbg.ambientIntensity * 1.00f else biome.ambientG
+            val ambB = if (isLevel1) dbg.ambientIntensity * 1.18f else biome.ambientB
             val moonIntensity = if (isLevel1) dbg.moonIntensity else if (isCatacombs) 0.0f else 0.16f
             val exposure = if (isLevel1) dbg.exposure else if (isCatacombs) 1.08f else 1.02f
-            val minBrightness = if (isLevel1) LEVEL1_CONFIG.minBrightnessFloor else if (isCatacombs) 0.012f else 0.0f
+            val minBrightness = if (isLevel1) LEVEL1_CONFIG.minBrightnessFloor else if (isCatacombs) 0.014f else 0.0f
             val fogDistScale = if (isLevel1 && dbg.distFogDensity > 0.01f) (1f / dbg.distFogDensity).coerceIn(0.25f, 8.0f) else 1f
             val torchStartBonus = LEVEL1_CONFIG.fogStartTorch - LEVEL1_CONFIG.fogStartDim
             val torchEndBonus = LEVEL1_CONFIG.fogEndTorch - LEVEL1_CONFIG.fogEndDim
@@ -2745,7 +2765,7 @@ class IsometricGLRenderer(
 
         var floatCursor = 0
         var vertCount = 0
-        val isFlatLevel1 = floor.level1 != null
+        val isFlatFloor = floor.level1 != null || floor.catacomb != null
         for (s in 0 until 7) {
             val ti = envSlotTorchIdx[s]
             val w = envSlotWeight[s]
@@ -2759,7 +2779,7 @@ class IsometricGLRenderer(
             val fy = b.mountY + 0.19f
             val gx = b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.55f)
             val gz = b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.55f)
-            val gy = (if (isFlatLevel1) 0f else floor.terrainHeightAtSim(b.x, b.z)) + 0.042f
+            val gy = (if (isFlatFloor) 0f else floor.terrainHeightAtSim(b.x, b.z)) + 0.042f
 
             floatCursor = SharedEnvTorchFire.stampTorchInstance(
                 localTemplate = envFlameTemplateVerts,
@@ -2774,6 +2794,58 @@ class IsometricGLRenderer(
                 outFloatOffset = floatCursor
             )
             vertCount += SharedEnvTorchFire.VERTS_PER_TORCH
+        }
+
+        // Stamp lightweight flame-only quads (no ground glow, same single-torch template) for additional
+        // visible lit Catacomb torches beyond the dynamic point-light budget so none look extinguished.
+        val cmCat = catacombMeshes
+        if (floor.catacomb != null && cmCat != null && cmCat.brazierBuckets.isNotEmpty()) {
+            var extraStamped = 0
+            val hx = simulation.hero.x
+            val hz = simulation.hero.z
+            val extraRad = 20f
+            val extraRadSq = extraRad * extraRad
+            cmCat.chunkRangeForRadius(hx, hz, extraRad, chunkBoundsScratch)
+            val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+            val minCz = chunkBoundsScratch[2]; val maxCz = chunkBoundsScratch[3]
+            for (cz in minCz..maxCz) {
+                if (extraStamped >= maxExtraEnvFlames) break
+                for (cx in minCx..maxCx) {
+                    if (extraStamped >= maxExtraEnvFlames) break
+                    val bucket = cmCat.brazierBuckets[cz * cmCat.chunkCols + cx]
+                    for (i in bucket.indices) {
+                        if (extraStamped >= maxExtraEnvFlames) break
+                        val bi = bucket[i]
+                        val b = braziers[bi]
+                        if (!b.lit) continue
+                        var alreadyLitSlot = false
+                        for (s in 0 until 7) {
+                            if (envSlotTorchIdx[s] == bi && envSlotWeight[s] > 0.005f) {
+                                alreadyLitSlot = true
+                                break
+                            }
+                        }
+                        if (alreadyLitSlot) continue
+                        val dx = b.x - hx; val dz = b.z - hz
+                        if (dx * dx + dz * dz > extraRadSq) continue
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
+                        val fx = b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.145f)
+                        val fz = b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.145f)
+                        val fy = b.mountY + 0.19f
+                        floatCursor = SharedEnvTorchFire.stampFlameOnlyInstance(
+                            localTemplate = envFlameTemplateVerts,
+                            flameOriginX = fx,
+                            flameOriginY = fy,
+                            flameOriginZ = fz,
+                            weight = 0.85f,
+                            outBatchVerts = envFlameBatchVerts,
+                            outFloatOffset = floatCursor
+                        )
+                        vertCount += SharedEnvTorchFire.FLAME_VERTS_COUNT
+                        extraStamped++
+                    }
+                }
+            }
         }
         if (vertCount == 0) return
 
@@ -3705,10 +3777,12 @@ class IsometricGLRenderer(
         heroY: Float,
         heroZ: Float,
         dt: Float,
-        envRadM: Float
+        envRadM: Float,
+        isCatacombs: Boolean = false
     ) {
         var bestSlot = -1
-        var bestStrength = 0f
+        var bestScore = 0f
+        var bestRawStrength = 0f
         var bestBrazierIdx = -1
         val maxDist = envRadM.coerceAtLeast(1f)
         for (s in 0 until 7) {
@@ -3722,20 +3796,23 @@ class IsometricGLRenderer(
             val dist = hypot(dx, dz)
             if (dist >= maxDist) continue
             val prox = (1f - dist / maxDist).coerceIn(0f, 1f)
-            val strength = w * prox * prox
-            if (strength > bestStrength) {
-                bestStrength = strength
+            val rawStrength = w * prox * prox
+            val score = rawStrength + (if (activeShadowCasterSlot == s + 1) 0.06f else 0f)
+            if (score > bestScore) {
+                bestScore = score
+                bestRawStrength = rawStrength
                 bestSlot = s + 1
                 bestBrazierIdx = ti
             }
         }
 
-        var targetX = ShadowMap.KEY_LIGHT_DIR[0]
-        var targetY = ShadowMap.KEY_LIGHT_DIR[1]
-        var targetZ = ShadowMap.KEY_LIGHT_DIR[2]
+        // Underground Catacombs fallback aims gently downward instead of borrowing moonlight direction
+        var targetX = if (isCatacombs) 0.14f else ShadowMap.KEY_LIGHT_DIR[0]
+        var targetY = if (isCatacombs) 0.96f else ShadowMap.KEY_LIGHT_DIR[1]
+        var targetZ = if (isCatacombs) 0.24f else ShadowMap.KEY_LIGHT_DIR[2]
         var targetWeight = 0f
 
-        if (bestBrazierIdx >= 0 && bestStrength > 0.04f) {
+        if (bestBrazierIdx >= 0 && bestRawStrength > 0.04f) {
             val b = braziers[bestBrazierIdx]
             val rawDx = b.x - heroX
             val rawDz = b.z - heroZ
@@ -3745,7 +3822,7 @@ class IsometricGLRenderer(
             val vz = if (hDist > 0.001f) rawDz * (safeH / hDist) * 0.65f else 0f
             val vy = ((b.mountY + 0.6f) - (heroY + 0.7f)).coerceAtLeast(1.65f)
             val vLen = sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.001f)
-            targetWeight = ((bestStrength - 0.04f) / 0.42f).coerceIn(0f, 0.90f)
+            targetWeight = ((bestRawStrength - 0.04f) / 0.42f).coerceIn(0f, 0.90f)
             targetX = targetX + (vx / vLen - targetX) * targetWeight
             targetY = targetY + (vy / vLen - targetY) * targetWeight
             targetZ = targetZ + (vz / vLen - targetZ) * targetWeight
@@ -3768,6 +3845,37 @@ class IsometricGLRenderer(
         activeShadowCasterSlot = if (activeShadowCasterWeight > 0.02f && bestSlot >= 1) bestSlot else -1
     }
 
+    private fun hasFastCatacombTileLos(
+        floor: com.example.game.DungeonFloor,
+        x0: Float,
+        z0: Float,
+        x1: Float,
+        z1: Float
+    ): Boolean {
+        val dx = x1 - x0
+        val dz = z1 - z0
+        val dist = hypot(dx, dz)
+        if (dist < 0.8f) return true
+        val steps = (dist / 0.75f).toInt().coerceIn(2, 24)
+        val inv = 1f / steps
+        val cs = floor.catacomb?.cellSize ?: 1.0f
+        val invCs = 1f / cs.coerceAtLeast(0.01f)
+        val tiles = floor.tiles
+        val w = floor.width
+        val h = floor.height
+        val targetTx = (x1 * invCs).toInt()
+        val targetTz = (z1 * invCs).toInt()
+        for (i in 1 until steps) {
+            val t = i * inv
+            val tx = ((x0 + dx * t) * invCs).toInt()
+            val tz = ((z0 + dz * t) * invCs).toInt()
+            if (tx == targetTx && tz == targetTz) return true
+            if (tx !in 0 until w || tz !in 0 until h) return false
+            if (tiles[tz * w + tx] == com.example.game.TILE_WALL) return false
+        }
+        return true
+    }
+
     private fun updateEnvTorchLightSlots(
         braziers: List<BrazierLight>,
         heroX: Float,
@@ -3777,7 +3885,8 @@ class IsometricGLRenderer(
         budget: Int,
         envRadM: Float,
         spatialGrid: Level1SpatialGrid? = null,
-        catacombMeshSet: CatacombMeshSet? = null
+        catacombMeshSet: CatacombMeshSet? = null,
+        catacombFloor: com.example.game.DungeonFloor? = null
     ) {
         val fadeRate = dt / LEVEL1_CONFIG.lightFadeDurationSec.coerceAtLeast(0.05f)
         val movedSq = if (lastTorchScanX.isNaN() || lastTorchScanZ.isNaN()) {
@@ -3857,9 +3966,20 @@ class IsometricGLRenderer(
                                 val dz = b.z - heroZ
                                 val dSq = dx * dx + dz * dz
                                 if (dSq > scanRadSq) continue
+                                // Prefer torches with clear wall LOS so hidden neighbors don't steal light slots
+                                val scoreDist = if (catacombFloor != null && !hasFastCatacombTileLos(
+                                        catacombFloor, heroX, heroZ,
+                                        b.x + (if (b.isFreeStanding) 0f else b.wallNormalX * 0.36f),
+                                        b.z + (if (b.isFreeStanding) 0f else b.wallNormalZ * 0.36f)
+                                    )
+                                ) {
+                                    dSq + 10000f
+                                } else {
+                                    dSq
+                                }
                                 var insertAt = -1
                                 for (k in 0 until budget) {
-                                    if (dSq < desiredTorchDist[k]) {
+                                    if (scoreDist < desiredTorchDist[k]) {
                                         insertAt = k
                                         break
                                     }
@@ -3869,7 +3989,7 @@ class IsometricGLRenderer(
                                         desiredTorchDist[k] = desiredTorchDist[k - 1]
                                         desiredTorchIdx[k] = desiredTorchIdx[k - 1]
                                     }
-                                    desiredTorchDist[insertAt] = dSq
+                                    desiredTorchDist[insertAt] = scoreDist
                                     desiredTorchIdx[insertAt] = bi
                                 }
                             }

@@ -1,5 +1,20 @@
 # Technical Changelog
 
+## 2026-12-27 — Level 2 Catacombs Lighting Audit Fixes (10 Items)
+### Summary
+Fixed the 10 highest-impact lighting issues identified in the Catacombs audit while preserving single-torch `SharedEnvTorchFire` calculation and dynamic light budget parity with Level 1.
+
+### Code Changes
+- `app/src/main/java/com/example/game/CatacombGenerator.kt` & `app/src/main/java/com/example/game/CatacombRooms.kt`: Mounted corridor, start-room, prison, storage, rubble, great hall, and office torches only on verified solid full-height (`2.5m`, non-cutaway) walls away from doorways/cell bars; shifted Great Hall pillar sconces outward (`0.54f`).
+- `app/src/main/java/com/example/gl/WallLightMaskBuilder.kt` & `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt`: Restored async `512px` Catacomb wall-light mask (`~0.19 m/texel`), inset pillar SDF cores (`0.10f`), and added `snapshotCatacombBlockers()` + `bakeCatacombFromSnapshot()` for thread-safe async rebakes.
+- `app/src/main/java/com/example/gl/SharedEnvTorchFire.kt`: Added `stampFlameOnlyInstance()` reusing the canonical single-torch template without ground glow quads.
+- `app/src/main/java/com/example/gl/Shaders.kt`: Skipped `sampleLightWallOcclusion()` when `att <= 0.025`, reduced ray-march iterations (`14 -> 10`, `min step 0.20`, `0.90 * dWall`), widened `smoothstep(0.02, 0.12, dWall)` to match SDF texel spacing, and attenuated unshadowed `fillDiff` underground when `uMoonIntensity <= 0.001`.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Snapshotted blockers on GL thread & reset `catacombMaskQueuedVersion = -1` on failure/obsolete gen; aligned `playerRadM`, torch intensity (`1.52f`), and `Biome.CATACOMBS` ambient/fog colors; added fast tile LOS priority (`hasFastCatacombTileLos`) in `updateEnvTorchLightSlots()`; stamped up to `12` lightweight flame-only visible lit torches beyond active light slots; treated Catacombs as flat `y = 0f` in `drawBatchedEnvTorchFlames()`; added hysteresis + downward fallback in `updateDominantShadowLight()`.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after edits.
+- Gradle APK build & on-device lighting/FPS check: Requires CI rebuild and device testing.
+
 ## 2026-12-27 — Catacombs Performance, Single-Height Walls, Fog Removal & AI Debug Controls
 ### Summary
 Removed double-layered cutaway walls (keeping only screen-facing `1.0m` walls and far `2.5m` walls with backface culling ON), disabled fog of war on Catacombs, aligned Catacombs dynamic lighting & shadow optimization with Level 1 (including spatial brazier/obstacle/prop buckets and async 256px wall-light mask rebakes), and added Russian enemy AI / logic polling frequency and lighting performance sections to the debug menu.

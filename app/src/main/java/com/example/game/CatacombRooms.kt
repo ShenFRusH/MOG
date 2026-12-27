@@ -38,10 +38,10 @@ object CatacombRooms {
 
         when (room.type) {
             CatacombRoomType.STORAGE -> populateStorage(
-                room, obstacles, props, braziers, nextObstacleId, nextPropId, cfg, rng
+                room, tiles, gridW, gridH, obstacles, props, braziers, nextObstacleId, nextPropId, cfg, rng
             )
             CatacombRoomType.RUBBLE -> populateRubble(
-                room, obstacles, props, braziers, nextObstacleId, nextPropId, cfg, rng
+                room, tiles, gridW, gridH, obstacles, props, braziers, nextObstacleId, nextPropId, cfg, rng
             )
             CatacombRoomType.LATRINE -> populateLatrine(
                 room, obstacles, nextObstacleId, rng
@@ -50,7 +50,7 @@ object CatacombRooms {
                 room, tiles, gridW, gridH, obstacles, props, braziers, nextObstacleId, nextPropId, cfg, rng
             )
             CatacombRoomType.OFFICER_OFFICE -> populateOfficerOffice(
-                room, obstacles, braziers, nextObstacleId, rng
+                room, tiles, gridW, gridH, obstacles, braziers, nextObstacleId, rng
             )
             CatacombRoomType.PRISON,
             CatacombRoomType.START,
@@ -197,8 +197,67 @@ object CatacombRooms {
     // =========================================================================
     // 1. STORAGE (8x8 .. 10x10) - 3 distinct variants
     // =========================================================================
+    private fun isFullHeightWall(tiles: ByteArray, w: Int, h: Int, tx: Int, tz: Int): Boolean {
+        if (tx !in 0 until w || tz !in 0 until h) return false
+        if (tiles[tz * w + tx] != TILE_WALL) return false
+        fun walk(x: Int, z: Int): Boolean = x in 0 until w && z in 0 until h && tiles[z * w + x] != TILE_WALL
+        // Matches DungeonFloor.isCutawayWall(): exclude walls lowered to 1.0m
+        return !(walk(tx - 1, tz) || walk(tx, tz - 1) || walk(tx - 1, tz - 1))
+    }
+
+    /** Places a wall torch on the first verified full-height (2.5m) west/north wall segment in [room]. */
+    private fun tryAddRoomWallTorch(
+        room: CatacombRoomData,
+        tiles: ByteArray,
+        gridW: Int,
+        gridH: Int,
+        braziers: MutableList<BrazierLight>,
+        mountY: Float,
+        rng: Random,
+        preferNorth: Boolean = false
+    ) {
+        val westX = room.cellX - 1
+        val northY = room.cellY - 1
+        val midY = room.cellY + room.depthCells / 2
+        val midX = room.cellX + room.widthCells / 2
+        val westOrder = intArrayOf(midY, room.cellY + 1, room.cellY + room.depthCells - 2)
+        val northOrder = intArrayOf(midX, room.cellX + 1, room.cellX + room.widthCells - 2)
+        fun tryNorth(): Boolean {
+            if (northY !in 0 until gridH) return false
+            for (tx in northOrder) {
+                if (tx in room.cellX until (room.cellX + room.widthCells) &&
+                    isFullHeightWall(tiles, gridW, gridH, tx, northY)
+                ) {
+                    braziers.add(BrazierLight(tx + 0.5f, room.minY + 0.22f, rng.nextFloat() * 6.28f, 0f, 1f, mountY, true, false))
+                    return true
+                }
+            }
+            return false
+        }
+        fun tryWest(): Boolean {
+            if (westX !in 0 until gridW) return false
+            for (ty in westOrder) {
+                if (ty in room.cellY until (room.cellY + room.depthCells) &&
+                    isFullHeightWall(tiles, gridW, gridH, westX, ty)
+                ) {
+                    braziers.add(BrazierLight(room.minX + 0.22f, ty + 0.5f, rng.nextFloat() * 6.28f, 1f, 0f, mountY, true, false))
+                    return true
+                }
+            }
+            return false
+        }
+        if (preferNorth) {
+            if (!tryNorth()) tryWest()
+        } else {
+            if (!tryWest()) tryNorth()
+        }
+    }
+
     private fun populateStorage(
         room: CatacombRoomData,
+        tiles: ByteArray,
+        gridW: Int,
+        gridH: Int,
         obstacles: MutableList<ObstacleSim>,
         props: MutableList<PropSim>,
         braziers: MutableList<BrazierLight>,
@@ -279,8 +338,8 @@ object CatacombRooms {
             }
         }
 
-        // Single warm torch inside storage
-        braziers.add(BrazierLight(room.minX + 0.25f, room.minY + 1.5f, rng.nextFloat() * 6.28f, 1f, 0f, 1.66f, true, false))
+        // Single warm torch mounted only on a full-height (2.5m) solid room wall
+        tryAddRoomWallTorch(room, tiles, gridW, gridH, braziers, 1.66f, rng, preferNorth = false)
     }
 
     // =========================================================================
@@ -288,6 +347,9 @@ object CatacombRooms {
     // =========================================================================
     private fun populateRubble(
         room: CatacombRoomData,
+        tiles: ByteArray,
+        gridW: Int,
+        gridH: Int,
         obstacles: MutableList<ObstacleSim>,
         props: MutableList<PropSim>,
         braziers: MutableList<BrazierLight>,
@@ -317,7 +379,7 @@ object CatacombRooms {
             }
         }
         if (rng.nextFloat() < 0.45f) {
-            braziers.add(BrazierLight(room.maxX - 0.25f, cz, rng.nextFloat() * 6.28f, -1f, 0f, 1.62f, true, false))
+            tryAddRoomWallTorch(room, tiles, gridW, gridH, braziers, 1.62f, rng, preferNorth = true)
         }
     }
 
@@ -414,11 +476,11 @@ object CatacombRooms {
                 room, obstacles, props, nextObstacleId(),
                 ObstacleKind.CATACOMB_PILLAR, px, pz, 0.48f, 0.48f, cfg.generation.wallHeight
             )
-            // Wall-mounted sconce torch on pillar interior face
+            // Wall-mounted sconce torch on full-height pillar face (offset slightly past SDF core)
             val nx = if (px < cx) 1f else -1f
             braziers.add(
                 BrazierLight(
-                    x = px + nx * 0.50f,
+                    x = px + nx * 0.54f,
                     z = pz,
                     phase = rng.nextFloat() * 6.28f,
                     wallNormalX = nx,
@@ -473,14 +535,8 @@ object CatacombRooms {
         tryAddCrate(room, obstacles, props, nextPropId(), cx, cz - pzOff - 1.1f, cfg, rng)
         tryAddCrate(room, obstacles, props, nextPropId(), cx, cz + pzOff + 1.1f, cfg, rng)
 
-        // Ensure extra Great Hall wall torches on non-exit sections
-        val wallY = room.cellY - 1
-        if (wallY in 0 until gridH) {
-            val midTx = room.cellX + room.widthCells / 2
-            if (tiles[wallY * gridW + midTx] == TILE_WALL) {
-                braziers.add(BrazierLight(midTx + 0.5f, room.minY + 0.22f, rng.nextFloat() * 6.28f, 0f, 1f, 1.72f, true, false))
-            }
-        }
+        // Ensure extra Great Hall wall torch only on a verified full-height (2.5m) wall
+        tryAddRoomWallTorch(room, tiles, gridW, gridH, braziers, 1.72f, rng, preferNorth = true)
     }
 
     // =========================================================================
@@ -488,6 +544,9 @@ object CatacombRooms {
     // =========================================================================
     private fun populateOfficerOffice(
         room: CatacombRoomData,
+        tiles: ByteArray,
+        gridW: Int,
+        gridH: Int,
         obstacles: MutableList<ObstacleSim>,
         braziers: MutableList<BrazierLight>,
         nextObstacleId: () -> Int,
@@ -586,7 +645,7 @@ object CatacombRooms {
             ObstacleKind.CATACOMB_WARDROBE, wX, wZ, 0.34f, 0.62f, 2.05f
         )
 
-        braziers.add(BrazierLight(cx, room.minY + 0.25f, rng.nextFloat() * 6.28f, 0f, 1f, 1.66f, true, false))
+        tryAddRoomWallTorch(room, tiles, gridW, gridH, braziers, 1.66f, rng, preferNorth = true)
     }
 
     // =========================================================================

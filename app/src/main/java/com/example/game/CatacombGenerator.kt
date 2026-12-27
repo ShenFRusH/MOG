@@ -1320,10 +1320,13 @@ object CatacombGenerator {
                         obstacles.add(ObstacleSim(nextObsId(), ObstacleKind.CATACOMB_BUNK, (rx + 10.2f) * cs, (cy0 + 1.5f) * cs, 0.46f, 0.88f, 0.72f))
                     }
                 }
-                // Wall torches along prison corridor
-                for (p in 0 until pairCount step 2) {
-                    val tz = (ry + p * 4 + 1.5f) * cs
-                    braziers.add(BrazierLight((rx + 4.15f) * cs, tz, rng.nextFloat() * 6.28f, 1f, 0f, 1.68f, true, false))
+                // Wall torches only on solid full-height (2.5m) north/west walls adjoining prison corridor
+                val pStartY = ry + 1
+                val pEndY = ry + bh - 1
+                for (tzCell in pStartY..pEndY step 4) {
+                    if (tiles[tzCell * w + (rx + 3)] == TILE_WALL && !isCutawayWallTile(tiles, w, h, rx + 3, tzCell)) {
+                        braziers.add(BrazierLight((rx + 4.15f) * cs, (tzCell + 0.5f) * cs, rng.nextFloat() * 6.28f, 1f, 0f, 1.68f, true, false))
+                    }
                 }
             } else {
                 tiles[wallY * w + wallX] = TILE_FLOOR
@@ -1364,9 +1367,12 @@ object CatacombGenerator {
                         obstacles.add(ObstacleSim(nextObsId(), ObstacleKind.CATACOMB_BUNK, (cx0 + 1.5f) * cs, (ry + 10.2f) * cs, 0.88f, 0.46f, 0.72f))
                     }
                 }
-                for (p in 0 until pairCount step 2) {
-                    val tx = (rx + p * 4 + 1.5f) * cs
-                    braziers.add(BrazierLight(tx, (ry + 4.15f) * cs, rng.nextFloat() * 6.28f, 0f, 1f, 1.68f, true, false))
+                val pStartX = rx + 1
+                val pEndX = rx + bw - 1
+                for (txCell in pStartX..pEndX step 4) {
+                    if (tiles[(ry + 3) * w + txCell] == TILE_WALL && !isCutawayWallTile(tiles, w, h, txCell, ry + 3)) {
+                        braziers.add(BrazierLight((txCell + 0.5f) * cs, (ry + 4.15f) * cs, rng.nextFloat() * 6.28f, 0f, 1f, 1.68f, true, false))
+                    }
                 }
             }
 
@@ -1449,9 +1455,26 @@ object CatacombGenerator {
     ) {
         val spacing = ((cfg.generation.torchSpacingMinM + cfg.generation.torchSpacingMaxM) * 0.5f).coerceIn(6f, 12f)
         val minSpacingSq = (cfg.generation.torchSpacingMinM - 0.5f).let { it * it }
-        // Start room warm torches
-        braziers.add(BrazierLight((startCx - 1.25f) * cs, (startCy - 1.2f) * cs, rng.nextFloat() * 6.28f, 1f, 0f, 1.66f, true, false))
-        braziers.add(BrazierLight((startCx + 2.25f) * cs, (startCy - 1.2f) * cs, rng.nextFloat() * 6.28f, -1f, 0f, 1.66f, true, false))
+        // Start room warm torches: mount ONLY on verified full-height (2.5m) north/west walls
+        val startCandidates = arrayOf(
+            Triple(startCx - 2, startCy - 1, 1f to 0f),
+            Triple(startCx - 1, startCy - 2, 0f to 1f),
+            Triple(startCx + 1, startCy - 2, 0f to 1f),
+            Triple(startCx - 2, startCy + 1, 1f to 0f)
+        )
+        var startPlaced = 0
+        for ((wx, wy, norm) in startCandidates) {
+            if (startPlaced >= 2) break
+            if (wx !in 0 until w || wy !in 0 until h) continue
+            if (tiles[wy * w + wx] != TILE_WALL || isCutawayWallTile(tiles, w, h, wx, wy)) continue
+            val fx = wx + norm.first.toInt()
+            val fy = wy + norm.second.toInt()
+            if (fx !in 0 until w || fy !in 0 until h || tiles[fy * w + fx] != TILE_FLOOR) continue
+            val tx = (fx + 0.5f - norm.first * 0.38f) * cs
+            val tz = (fy + 0.5f - norm.second * 0.38f) * cs
+            braziers.add(BrazierLight(tx, tz, rng.nextFloat() * 6.28f, norm.first, norm.second, 1.66f, true, false))
+            startPlaced++
+        }
 
         var stepAccum = 0
         for (y in 3 until h - 3 step 2) {
@@ -1459,16 +1482,13 @@ object CatacombGenerator {
                 if (tags[y * w + x] != TAG_CORRIDOR) continue
                 stepAccum++
                 if (stepAccum % 3 != 0) continue
-                // Check if north/west/east wall directly borders this corridor cell
+                // Mount ONLY on full-height (2.5m) north/west walls so torches never float above 1.0m cutaway walls
                 val candidates = arrayOf(
                     Triple(x, y - 1, 0f to 1f),
-                    Triple(x - 1, y, 1f to 0f),
-                    Triple(x + 1, y, -1f to 0f),
-                    Triple(x, y + 1, 0f to -1f)
+                    Triple(x - 1, y, 1f to 0f)
                 )
                 for ((wx, wy, norm) in candidates) {
-                    if (tiles[wy * w + wx] != TILE_WALL) continue
-                    // Do not mount right next to another floor wall opening
+                    if (tiles[wy * w + wx] != TILE_WALL || isCutawayWallTile(tiles, w, h, wx, wy)) continue
                     val tx = (x + 0.5f - norm.first * 0.38f) * cs
                     val tz = (y + 0.5f - norm.second * 0.38f) * cs
                     var tooClose = false
@@ -1487,6 +1507,12 @@ object CatacombGenerator {
                 }
             }
         }
+    }
+
+    /** Matches DungeonFloor.isCutawayWall(): true when a wall is rendered at 1.0m height. */
+    private fun isCutawayWallTile(tiles: ByteArray, w: Int, h: Int, tx: Int, tz: Int): Boolean {
+        fun walk(x: Int, z: Int): Boolean = x in 0 until w && z in 0 until h && tiles[z * w + x] == TILE_FLOOR
+        return walk(tx - 1, tz) || walk(tx, tz - 1) || walk(tx - 1, tz - 1)
     }
 
     private fun bfsTileDistances(tiles: ByteArray, w: Int, h: Int, sx: Int, sy: Int): IntArray {

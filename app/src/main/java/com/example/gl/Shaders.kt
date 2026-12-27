@@ -531,17 +531,17 @@ float sampleLightWallOcclusion(vec2 fragXZ, vec2 normalXZ, vec2 lightXZ) {
     float travel = max(distXZ - 0.16, 0.0);
     float t = 0.08;
     float minVis = 1.0;
-    for (int s = 0; s < 14; s++) {
+    for (int s = 0; s < 10; s++) {
         if (t >= travel) return minVis;
         vec2 p = startXZ + dir * t;
         vec2 uv = (p - uWallMaskBounds.xy) * uWallMaskBounds.zw;
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
             float dWall = texture(uWallMaskTex, uv).r * uWallMaskMaxDist;
-            minVis = min(minVis, smoothstep(0.015, 0.065, dWall));
+            minVis = min(minVis, smoothstep(0.02, 0.12, dWall));
             if (minVis <= 0.005) return 0.0;
-            t += max(dWall * 0.85, 0.16);
+            t += max(dWall * 0.90, 0.20);
         } else {
-            t += 0.60;
+            t += 0.65;
         }
     }
     return minVis;
@@ -789,7 +789,7 @@ void main() {
                 // Apply directional shadow only to the actual shadow-casting brazier slot (never to held torch)
                 float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
                 float ptShadow = mix(1.0, shadow, casterAmt);
-                float wallOcc = sampleLightWallOcclusion(vWorldPos.xz, geomN.xz, uLightPos[i].xz);
+                float wallOcc = (att > 0.025) ? sampleLightWallOcclusion(vWorldPos.xz, geomN.xz, uLightPos[i].xz) : 0.0;
 
                 vec3 lColLin = uLightColor[i];
                 vec3 radiance = lColLin * lightScale * att * ptShadow * wallOcc;
@@ -824,7 +824,8 @@ void main() {
     vec3 F_ibl = fresnelSchlickRoughness(ndv, F0, roughness);
     vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
 
-    vec3 irradiance = ambLin * hemiTint * (0.90 + 0.10 * shadow) + vec3(0.022, 0.030, 0.048) * fillDiff + warmBounce;
+    float fillScale = clamp(uMoonIntensity * 3.0, 0.18, 1.0);
+    vec3 irradiance = ambLin * hemiTint * (0.90 + 0.10 * shadow) + vec3(0.022, 0.030, 0.048) * fillDiff * fillScale + warmBounce;
     vec3 R = reflect(-V, N);
     vec3 prefiltered = sampleDungeonEnv(R, roughness, ambLin);
     float specAtten = mix(1.0, 0.30, roughness * roughness);

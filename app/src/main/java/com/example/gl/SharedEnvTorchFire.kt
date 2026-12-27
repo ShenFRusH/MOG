@@ -165,6 +165,36 @@ object SharedEnvTorchFire {
         }
         return dst
     }
+
+    /**
+     * Stamps only the 3 vertical flame billboard quads (no ground splash) for visible lit torches
+     * beyond the dynamic point-light slot budget, reusing the precomputed single-torch template.
+     */
+    fun stampFlameOnlyInstance(
+        localTemplate: FloatArray,
+        flameOriginX: Float,
+        flameOriginY: Float,
+        flameOriginZ: Float,
+        weight: Float,
+        outBatchVerts: FloatArray,
+        outFloatOffset: Int
+    ): Int {
+        val w = weight.coerceIn(0f, 1f)
+        var dst = outFloatOffset
+        var src = 0
+        for (vi in 0 until FLAME_VERTS_COUNT) {
+            outBatchVerts[dst++] = localTemplate[src++] + flameOriginX
+            outBatchVerts[dst++] = localTemplate[src++] + flameOriginY
+            outBatchVerts[dst++] = localTemplate[src++] + flameOriginZ
+            outBatchVerts[dst++] = localTemplate[src++]
+            outBatchVerts[dst++] = localTemplate[src++]
+            outBatchVerts[dst++] = localTemplate[src++]
+            outBatchVerts[dst++] = localTemplate[src++]
+            outBatchVerts[dst++] = localTemplate[src++]
+            outBatchVerts[dst++] = localTemplate[src++] * w
+        }
+        return dst
+    }
 }
 
 /**

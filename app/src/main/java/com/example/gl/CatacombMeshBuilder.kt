@@ -344,7 +344,7 @@ object CatacombMeshBuilder {
             }
         }
 
-        val bakedMask = WallLightMaskBuilder.bakeCatacomb(floor, cat, WallLightMaskBuilder.DUNGEON_RESOLUTION)
+        val bakedMask = WallLightMaskBuilder.bakeCatacomb(floor, cat, WallLightMaskBuilder.LEVEL1_RESOLUTION)
         val cpuMs = (System.nanoTime() - t0) / 1_000_000f
         return PreparedCatacombCpuData(
             generationId = floor.generationId,

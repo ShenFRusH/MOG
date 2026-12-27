@@ -1,6 +1,6 @@
 package com.example.gl
 
-import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.Matrix
 import com.example.game.EnemyAiState
 import com.example.game.EnemySim

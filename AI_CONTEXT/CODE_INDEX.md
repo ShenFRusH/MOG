@@ -77,6 +77,14 @@
 - `object PerfMath` — `extractFrustumPlanes`, `isSphereInFrustum`, `shouldRebuildShadowMap`.
 
 ## `com.example.ui` & `com.example.viewmodel`
-- `GameViewModel`: manages `catacombConfig`, `catacombMapSnapshot`, `updateCatacombConfig`, `resetCatacombConfig`, `jumpToLevel2`, `regenerateLevel2`, `openCatacombMap`, `refreshCatacombMap`, `closeCatacombMap`, `runCatacomb500SeedStressTest`.
-- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified cleaned Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state + `CatacombMapDialog` top-down Canvas map).
-- `GameScreen.kt` & `MainActivity.kt`: Level 2 officer key HUD pill, Russian interaction prompts (`OpenCatacombDoor`, `UnlockCatacombExit`, `SearchWardrobe`, `SearchWeaponRack`, `OpenSafe`), Level 2 fade/end overlay, and `CatacombMapDialog` wiring.
+- `GameViewModel`: manages `catacombConfig`, `catacombMapSnapshot`, `locationLoadStateMachine`, `gles3UnsupportedReason`, `setGodMode`, `retryLocationLoad`, async `jumpToLevel2`/`regenerateLevel2`, `openCatacombMap`, `refreshCatacombMap`, `closeCatacombMap`, `runCatacomb500SeedStressTest`.
+- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified cleaned Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state, «Неуязвимость» Switch toggle bound to `DevTuningConfig.godMode`, + `CatacombMapDialog`).
+- `GameScreen.kt` & `MainActivity.kt`: Level 2 officer key HUD pill, Russian interaction prompts, async loading/retry overlay (`hud.loadStatus`), explicit OpenGL ES 3.0 unsupported overlay (`gles3UnsupportedReason`), debug GLES 3.0/peakMem/transition timing row, and `CatacombMapDialog` wiring.
+
+## Optimization & GLES 3.0 Additions (2026-12-27)
+- `com.example.gl.GlDiagnostics` / `GlResourceTracker` (`GlDiagnostics.kt`): `inspectContext()`, `hasExtension()`, `recordShaderLog()`, `recordFboStatus()`, `checkGlError()`, atomic resource counters.
+- `com.example.game.LocationLoadStateMachine` (`LocationLoadStateMachine.kt`): `beginRequest()`, `isCurrent()`, `enterGenerating()`, `recordGenerationDone()`, `enterBuilding()`, `recordBuildDone()`, `updateUploadProgress()`, `markReady()`, `canRetry()`, `markFailed()`, `cancelActive()`.
+- `CatacombMeshBuilder`: `prepareCpuData(floor, cat)`, `uploadPreparedChunk(chunk)` (frees CPU arrays immediately), synchronous `build(floor, cat)` wrapper.
+- `StaticBatchChunk.kt`: `prepareStaticBatchChunksCpu(...)`, `uploadStaticBatchChunk(prepared)`, synchronous `buildStaticBatchChunks(...)` wrapper.
+- `DungeonFloor.sampleVerticalAt(...)`: optional `obsBuckets`, `obsBaseYs`, `colGridW`, `colGridH`, `colInvCell` params for zero-alloc broad-phase filtering.
+- `DungeonSimulation`: `asyncLevelTransitionHandler`, `installGeneratedFloor(...)`, `applyHeroHpDamage(amount, lethal, deathCause)`, `ensureCatacombDoorCache(cat)`, hoisted `packIsBlockedFn`.

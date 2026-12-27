@@ -3,15 +3,16 @@
 ## Overview
 - **Project**: IronVow (`Железный Обет`, repo slug `ShenFRusH/MOG`) — offline 3D isometric dark-medieval action-RPG / roguelite for Android.
 - **App ID / Namespace**: `applicationId = "com.aistudio.ironvow.krmxqv"`, `namespace = "com.example"`.
-- **Tech Stack**: Kotlin (`2.4.21`), Jetpack Compose (BOM `2026.06.01`), OpenGL ES 2.0 (`GLSurfaceView`), Room (`2.7.0` with KSP), Moshi (`1.15.2` codegen), Coroutines (`1.10.2`), Robolectric + JUnit4 unit tests.
+- **Tech Stack**: Kotlin (`2.4.21`), Jetpack Compose (BOM `2026.06.01`), OpenGL ES 3.0 (`GLSurfaceView`, GLSL ES 3.00), Room (`2.7.0` with KSP), Moshi (`1.15.2` codegen), Coroutines (`1.10.2`), Robolectric + JUnit4 unit tests.
 - **Secondary Web Preview**: Root Vite + React + TypeScript app (`src/App.tsx`, `src/data/changelog.ts`) displaying release/audit notes. Does not affect the Android APK build.
 
 ## Directory Layout
 - `app/src/main/java/com/example/`
   - `MainActivity.kt` — single-activity Compose host, permissions, immersive edge-to-edge UI.
   - `game/` — **Pure Kotlin simulation & generation** (strictly zero `com.example.gl` or `android.opengl` imports):
-    - `DungeonSimulation.kt` — core 60 Hz fixed-step simulation, combat, physics/collision, spatial grids, group activation, enemy AI, A* navgrid, HUD snapshot emission.
-    - `SimEntities.kt` — `HeroSim`, `EnemySim`, `ObstacleSim`, `PropSim`, `ChestSim`, `DungeonFloor`, `Level1Data`, `GraveColliderSpec`, `overlapsRotatedBox()`.
+    - `DungeonSimulation.kt` — core 60 Hz fixed-step simulation, combat, centralized `applyHeroHpDamage` invulnerability gate, spatial grids, group activation, enemy AI, A* navgrid, async floor transition hook, HUD snapshot emission.
+    - `LocationLoadStateMachine.kt` — thread-safe state machine (`preparing -> generating -> building -> uploading -> ready | failed`) with epoch cancellation, `(floor, seed)` deduplication, bounded retry count, and timing telemetry.
+    - `SimEntities.kt` — `HeroSim`, `EnemySim`, `ObstacleSim`, `PropSim`, `ChestSim`, `DungeonFloor` (with optional spatial-bucketed `sampleVerticalAt`), `Level1Data`, `GraveColliderSpec`, `overlapsRotatedBox()`.
     - `PackBrain.kt` — 5 Hz wolf pack FSM (`REST -> ALERT -> SURROUND <-> ATTACK -> RETURN`), slot assignment, attack tokens, obstacle dodging.
     - `GroupSpawn.kt` — `GroupSpawn`, `GroupMemberSpawn`, `EnemySpatialGrid` (8 m neighbor buckets).
     - `Level1Config.kt` — `Level1Config` (zero-arg class avoiding >255-word JVM constructor limit), `LEVEL1_CONFIG` singleton, `Level1RuntimeDebugState`.
@@ -21,16 +22,17 @@
     - `CutawayController.kt` — camera-to-hero cone cutaway and building roof fade controller.
     - `MotionDatabase.kt`, `TrajectoryPredictor.kt`, `LocomotionProfile.kt`, `ArmCollisionSolver.kt` — motion matching locomotion and procedural arm collision avoidance.
     - `LootAndPerks.kt`, `InputState.kt`, `PerformanceControl.kt` — gear/stats/perks, input state, `QualityMode`, `FixedTimestepAccumulator`, `ThermalQualityController`.
-  - `gl/` — **OpenGL ES 2.0 renderer, procedural/OBJ meshes, shaders, profiling**:
-    - `IsometricGLRenderer.kt` — main `GLSurfaceView.Renderer` (fixed-step sim stepping, interpolation, frustum/distance culling, shadow map pass, terrain pass, lit PBR pass, cutaway/fog/unlit/overlay passes, Level 1 & Level 2 mesh switching).
-    - `Shaders.kt` — `LitProgram` (Cook-Torrance GGX PBR + normal/ORM + 2x2 PCF shadows + cone cutaway), `UnlitProgram`, `BatchedFlameProgram`, `TerrainProgram`, `GroundFogProgram`.
-    - `ShadowMap.kt` — 512x512 24-bit RGB packed depth shadow FBO (`ShadowProgram`, `DEFAULT_HALF_EXTENT = 7.2f`).
-    - `MeshBuilder.kt`, `CatacombMeshBuilder.kt`, `BatchedGlMesh.kt`, `BatchedMeshBuilder.kt`, `StaticBatchChunk.kt` — `GlMesh` (32 B vertex stride), `BatchedGlMesh` (44 B stride), `TerrainGlMesh` (48 B stride), `CemeteryMeshSet`, `CatacombMeshSet` (16x16 culled chunks, 1.0m/2.5m cutaway walls, exit shaft & physical stairs), `GreyboxMeshSet`.
+  - `gl/` — **OpenGL ES 3.0 renderer, procedural/OBJ meshes, shaders, diagnostics, profiling**:
+    - `GlDiagnostics.kt` — runtime ES 3.0 capability check (`glGetStringi`), shader/FBO/GL error logging, and `GlResourceTracker` atomic live GPU counters.
+    - `IsometricGLRenderer.kt` — main `GLSurfaceView.Renderer` (strict ES 3.0 gating, `envFlameVaoId`, async background Catacomb CPU mesh build + time-budgeted chunk upload, fixed-step sim stepping, interpolation, culling, shadow/terrain/lit/cutaway/fog/unlit/overlay passes).
+    - `Shaders.kt` — GLSL `#version 300 es` programs: `LitProgram`, `UnlitProgram`, `BatchedFlameProgram`, `TerrainProgram`, `GroundFogProgram`.
+    - `ShadowMap.kt` — 512x512 24-bit RGB packed depth shadow FBO (`#version 300 es` `ShadowProgram`, `GL_RGBA8` + `GL_DEPTH_COMPONENT24`, strict `EGL_OPENGL_ES3_BIT_KHR` config chooser).
+    - `MeshBuilder.kt`, `CatacombMeshBuilder.kt`, `BatchedGlMesh.kt`, `BatchedMeshBuilder.kt`, `StaticBatchChunk.kt` — GLES 3.0 VAO-backed meshes, single shared Level 1 terrain GPU buffer, split CPU-prep (`prepareCpuData` / `prepareStaticBatchChunksCpu`) and incremental GL upload (`uploadPreparedChunk` / `uploadStaticBatchChunk`).
     - `HeroMeshSet.kt`, `HeroRenderer.kt`, `HeroAnimator.kt`, `MotionMatchingAnimator.kt`, `HeroTextures.kt`, `GarrisonArmorMeshSet.kt`, `GarrisonArmorTextures.kt` — articulated hero meshes & animations.
-    - `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnvironmentPropRenderer.kt`, `WeaponTrailRenderer.kt` — NPC/wolf/prop/Catacomb obstacle meshes & renderers.
+    - `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnvironmentPropRenderer.kt`, `WeaponTrailRenderer.kt` — NPC/wolf/prop/Catacomb obstacle meshes & renderers (with VAO + `dispose()` on `WeaponTrailRenderer`).
     - `FenceMeshCache.kt`, `TreeMeshCache.kt`, `Level1SpatialGrid.kt`, `TerrainChunk.kt`, `TerrainChunkUtils.kt` — chunked spatial culling & instanced/merged geometry.
-    - `StaticFogMaskBuilder.kt`, `WallLightMaskBuilder.kt`, `SharedEnvTorchFire.kt`, `PbrMapGenerator.kt`, `ProceduralTextures.kt`, `AssetLoader.kt` — SDF fog collision & wall light occlusion masks (`bakeLevel1` & `bakeCatacomb`), batched torch fire, PBR texture synthesis & `.obj` loader.
-    - `PerfMath.kt`, `PerfProfiler.kt`, `DeviceTelemetry.kt` — zero-alloc frustum/shadow helpers, 7-stage frame profiler, thermal/ADPF/soak telemetry.
+    - `StaticFogMaskBuilder.kt`, `WallLightMaskBuilder.kt`, `SharedEnvTorchFire.kt`, `PbrMapGenerator.kt`, `ProceduralTextures.kt`, `AssetLoader.kt` — SDF fog collision (`GL_RGBA8`) & single-channel wall light masks (`GL_R8`/`GL_RED`), batched torch fire, PBR texture synthesis & `.obj` loader.
+    - `PerfMath.kt`, `PerfProfiler.kt`, `DeviceTelemetry.kt` — zero-alloc frustum/shadow helpers, 7-stage frame profiler with GLES 3.0/GPU resource/transition timings, `peakMemMb` thermal/ADPF/soak telemetry.
   - `data/` — `AppDatabase.kt`, `GameDao.kt`, `Entities.kt`, `GameRepository.kt`, `DevTuningRepository.kt`, `AppJson.kt`.
   - `audio/` — `SoundSynth.kt` (`SoundPool` pre-synthesized WAV effects with 38 ms cooldown, `AudioFocus`, `torch_fire_loop.ogg`).
   - `model/` — `GameModels.kt` (UI snapshots, `EnemyKind`, `WeaponKind`, `ArmorSetId`, `HudSnapshot`, `InteractPrompt`, `CatacombMapSnapshot`, `PerfMetricsSnapshot`, `Level1DebugSnapshot`), `DevTuningConfig.kt`.

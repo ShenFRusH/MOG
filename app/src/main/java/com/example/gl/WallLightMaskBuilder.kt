@@ -10,7 +10,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Baked 2D signed-distance wall occlusion texture (`GL_LUMINANCE`, 1 byte per texel)
+ * Baked 2D signed-distance wall occlusion texture (`GL_R8`/`GL_RED`, 1 byte per texel)
  * preventing torch point lights from bleeding through solid building walls, closed gates/doors,
  * stone pillars, tall boulders, and dungeon walls.
  *

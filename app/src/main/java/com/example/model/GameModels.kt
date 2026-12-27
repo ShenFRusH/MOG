@@ -655,6 +655,32 @@ data class CatacombMapSnapshot(
     val corridors: List<CatacombMapCorridorUi>
 )
 
+enum class LocationLoadPhase(val key: String, val labelRu: String) {
+    PREPARING("preparing", "Подготовка…"),
+    GENERATING("generating", "Генерация локации…"),
+    BUILDING("building", "Сборка геометрии…"),
+    UPLOADING("uploading", "Загрузка в GPU…"),
+    READY("ready", "Готово"),
+    FAILED("failed", "Ошибка загрузки")
+}
+
+data class LocationLoadStatus(
+    val phase: LocationLoadPhase = LocationLoadPhase.READY,
+    val progress: Float = 1f,
+    val targetFloor: Int = 1,
+    val attempt: Int = 1,
+    val maxAttempts: Int = 3,
+    val errorMessage: String? = null,
+    val genMs: Float = 0f,
+    val buildMs: Float = 0f,
+    val uploadMs: Float = 0f,
+    val totalMs: Float = 0f,
+    val retries: Int = 0
+) {
+    val isBlocking: Boolean
+        get() = phase != LocationLoadPhase.READY && phase != LocationLoadPhase.FAILED
+}
+
 data class PerfMetricsSnapshot(
     val fps: Int = 0,
     val frameAvgMs: Float = 0f,
@@ -692,12 +718,31 @@ data class PerfMetricsSnapshot(
     val thermalStatusCode: Int = 0,
     val thermalStatusLabel: String = "N/A",
     val usedMemMb: Float = 0f,
+    val peakMemMb: Float = 0f,
     val gcPerMin: Float = 0f,
     val targetFps: Int = 60,
     val simHz: Int = 60,
     val activeQualityMode: String = "max",
     val soakActive: Boolean = false,
-    val soakElapsedSec: Int = 0
+    val soakElapsedSec: Int = 0,
+    val glVersion: String = "N/A",
+    val glslVersion: String = "N/A",
+    val glVendor: String = "N/A",
+    val glRenderer: String = "N/A",
+    val glExtensionsCount: Int = 0,
+    val glFboStatus: String = "N/A",
+    val glErrorCount: Int = 0,
+    val activeMeshes: Int = 0,
+    val activeBuffers: Int = 0,
+    val activeVaos: Int = 0,
+    val activeTextures: Int = 0,
+    val activeVertices: Long = 0L,
+    val lastGenMs: Float = 0f,
+    val lastBuildMs: Float = 0f,
+    val lastUploadMs: Float = 0f,
+    val lastTransitionMs: Float = 0f,
+    val lastLoadRetries: Int = 0,
+    val loadPhaseKey: String = "ready"
 )
 
 data class Level1DebugSnapshot(
@@ -887,7 +932,8 @@ data class HudSnapshot(
     val jumpEnabled: Boolean = false,
     val dummyAttacksEnabled: Boolean = true,
     val level1Debug: Level1DebugSnapshot? = null,
-    val perfMetrics: PerfMetricsSnapshot? = null
+    val perfMetrics: PerfMetricsSnapshot? = null,
+    val loadStatus: LocationLoadStatus? = null
 )
 
 data class LevelUpOffer(

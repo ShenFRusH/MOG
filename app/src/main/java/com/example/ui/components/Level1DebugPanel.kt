@@ -39,6 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +111,8 @@ fun Level1DebugPanel(
     onRegenerateCatacomb: (Long?) -> Unit = { onRegenerateLevel1() },
     onJumpToLevel2: (Long?) -> Unit = {},
     onShowCatacombMap: () -> Unit = {},
+    godMode: Boolean = false,
+    onToggleGodMode: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -175,7 +179,9 @@ fun Level1DebugPanel(
                     onRegenerate = onRegenerateCatacomb,
                     onJumpToLevel2 = onJumpToLevel2,
                     onShowMap = onShowCatacombMap,
-                    onRunStressTest = onRunStressTest
+                    onRunStressTest = onRunStressTest,
+                    godMode = godMode,
+                    onToggleGodMode = onToggleGodMode
                 )
             }
         }
@@ -198,6 +204,8 @@ fun CatacombUnifiedDebugContent(
     onJumpToLevel2: (Long?) -> Unit,
     onShowMap: () -> Unit,
     onRunStressTest: () -> Unit,
+    godMode: Boolean = false,
+    onToggleGodMode: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var seedText by rememberSaveable(seed) { mutableStateOf(seed.toString()) }
@@ -327,6 +335,57 @@ fun CatacombUnifiedDebugContent(
                 tag = "debug_catacomb_reset",
                 onClick = onResetConfig
             )
+        }
+
+        // Player invulnerability toggle («Неуязвимость») — preserves combat feedback, blocks HP loss
+        Surface(
+            color = CharcoalIron.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(
+                1.dp,
+                if (godMode) PositiveGreen.copy(alpha = 0.85f) else BrassDim.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleGodMode(!godMode) }
+                .testTag("debug_god_mode_row")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Неуязвимость",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = if (godMode) PositiveGreen else ParchmentInk,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Без потери HP (удары, блок и реакции работают)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                        color = AshLinen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = godMode,
+                    onCheckedChange = onToggleGodMode,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = PositiveGreen,
+                        checkedTrackColor = PositiveGreen.copy(alpha = 0.35f),
+                        uncheckedThumbColor = AshLinen,
+                        uncheckedTrackColor = ObsidianVoid
+                    ),
+                    modifier = Modifier.testTag("debug_god_mode_switch")
+                )
+            }
         }
 
         if (!stressTestStatus.isNullOrBlank()) {

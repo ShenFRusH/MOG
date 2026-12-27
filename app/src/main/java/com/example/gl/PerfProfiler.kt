@@ -6,7 +6,7 @@ import android.util.Log
 import com.example.model.PerfMetricsSnapshot
 
 /**
- * Zero-allocation OpenGL ES 2.0 frame & stage profiler:
+ * Zero-allocation OpenGL ES 3.0 frame & stage profiler:
  * - Rolling 120-frame window for avg and P95 frame times
  * - Per-stage CPU timing (`System.nanoTime()`)
  * - Per-stage draw calls & triangle counts
@@ -60,12 +60,19 @@ class PerfProfiler {
     var thermalStatusCode: Int = 0
     var thermalStatusLabel: String = "N/A"
     var usedMemMb: Float = 0f
+    var peakMemMb: Float = 0f
     var gcPerMin: Float = 0f
     var targetFps: Int = 60
     var simHz: Int = 60
     var activeQualityMode: String = "max"
     var soakActive: Boolean = false
     var soakElapsedSec: Int = 0
+    var lastGenMs: Float = 0f
+    var lastBuildMs: Float = 0f
+    var lastUploadMs: Float = 0f
+    var lastTransitionMs: Float = 0f
+    var lastLoadRetries: Int = 0
+    var loadPhaseKey: String = "ready"
 
     private var lastGcCount: Long = -1L
     private var lastAllocBytes: Long = -1L
@@ -162,10 +169,17 @@ class PerfProfiler {
                 val totalTri = totalTriangles()
                 Log.i(
                     TAG,
-                    "FPS=%d/%d simHz=%d avg=%.2fms p95=%.2fms sim=%.2f(%d) hud=%.2f ren=%.2f wait=%.2f therm=%s mem=%.1fMB gc/m=%.1f DC=%d Tri=%d Vis=%d L=%d GC+%d alloc=%.1fKB/s | prep=%.2f sh=%.2f(%d) opq=%.2f(%d) act=%.2f(%d) trn=%.2f(%d) fog=%.2f(%d) ovl=%.2f(%d)".format(
+                    "FPS=%d/%d simHz=%d avg=%.2fms p95=%.2fms sim=%.2f(%d) hud=%.2f ren=%.2f wait=%.2f therm=%s mem=%.1f/%.1fMB gc/m=%.1f DC=%d Tri=%d Vis=%d L=%d GPU[m=%d b=%d v=%d t=%d vx=%d] load=%s(gen=%.0f bld=%.0f up=%.0f tot=%.0f r=%d) GL3=%s err=%d GC+%d alloc=%.1fKB/s | prep=%.2f sh=%.2f(%d) opq=%.2f(%d) act=%.2f(%d) trn=%.2f(%d) fog=%.2f(%d) ovl=%.2f(%d)".format(
                         currentFps, targetFps, simHz, avgFrameMs, p95FrameMs, simMs, simSteps, hudBuildMs, renderCpuMs, waitMs,
-                        thermalStatusLabel, usedMemMb, gcPerMin,
+                        thermalStatusLabel, usedMemMb, peakMemMb, gcPerMin,
                         totalDc, totalTri, visibleObjects, activeDynamicLights,
+                        GlResourceTracker.activeMeshes.get(),
+                        GlResourceTracker.activeBuffers.get(),
+                        GlResourceTracker.activeVaos.get(),
+                        GlResourceTracker.activeTextures.get(),
+                        GlResourceTracker.activeVertices.get(),
+                        loadPhaseKey, lastGenMs, lastBuildMs, lastUploadMs, lastTransitionMs, lastLoadRetries,
+                        GlDiagnostics.fboStatusLabel, GlDiagnostics.errorCount,
                         gcCountDeltaWindow, allocRateKBPerSec,
                         stageAvgMs[STAGE_PREP],
                         stageAvgMs[STAGE_SHADOW], stageDrawCalls[STAGE_SHADOW],
@@ -229,12 +243,31 @@ class PerfProfiler {
         thermalStatusCode = thermalStatusCode,
         thermalStatusLabel = thermalStatusLabel,
         usedMemMb = usedMemMb,
+        peakMemMb = peakMemMb,
         gcPerMin = gcPerMin,
         targetFps = targetFps,
         simHz = simHz,
         activeQualityMode = activeQualityMode,
         soakActive = soakActive,
-        soakElapsedSec = soakElapsedSec
+        soakElapsedSec = soakElapsedSec,
+        glVersion = GlDiagnostics.glVersion,
+        glslVersion = GlDiagnostics.glslVersion,
+        glVendor = GlDiagnostics.glVendor,
+        glRenderer = GlDiagnostics.glRenderer,
+        glExtensionsCount = GlDiagnostics.extensionCount,
+        glFboStatus = GlDiagnostics.fboStatusLabel,
+        glErrorCount = GlDiagnostics.errorCount,
+        activeMeshes = GlResourceTracker.activeMeshes.get(),
+        activeBuffers = GlResourceTracker.activeBuffers.get(),
+        activeVaos = GlResourceTracker.activeVaos.get(),
+        activeTextures = GlResourceTracker.activeTextures.get(),
+        activeVertices = GlResourceTracker.activeVertices.get(),
+        lastGenMs = lastGenMs,
+        lastBuildMs = lastBuildMs,
+        lastUploadMs = lastUploadMs,
+        lastTransitionMs = lastTransitionMs,
+        lastLoadRetries = lastLoadRetries,
+        loadPhaseKey = loadPhaseKey
     )
 
     private fun sampleGcStatsIfDue(nowMs: Long) {

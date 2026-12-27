@@ -4379,4 +4379,101 @@ class DungeonAndRpgTest {
         val endHud = sim.buildHudSnapshot { _, _, _ -> null }
         assertTrue("Reaching bottom of Catacomb Exit stairs must end Level 2", endHud.isLevel2Ended && endHud.level2FadeAlpha >= 0.99f)
     }
+
+    @Test
+    fun locationLoadStateMachineLifecycleDeduplicationCancellationAndRetry() {
+        val sm = com.example.game.LocationLoadStateMachine(maxAttempts = 3)
+        val e1 = sm.beginRequest(targetFloor = 2, seed = 42L, nowNs = 1_000_000L)
+        assertTrue("First request should return a valid epoch", e1 != null)
+        // Duplicate in-flight request must be deduplicated
+        val dup = sm.beginRequest(targetFloor = 2, seed = 42L, nowNs = 2_000_000L)
+        assertEquals("Duplicate request must return null", null, dup)
+
+        // Superseding request cancels old epoch
+        val e2 = sm.beginRequest(targetFloor = 2, seed = 99L, nowNs = 3_000_000L)
+        assertTrue("Superseding request must issue a new epoch", e2 != null && e2 != e1)
+        assertTrue("Old epoch must be invalidated", !sm.isCurrent(e1!!))
+        assertTrue("Stale transition must return false", !sm.enterGenerating(e1, 1))
+
+        assertTrue(sm.enterGenerating(e2!!, attempt = 1))
+        assertEquals(com.example.model.LocationLoadPhase.GENERATING, sm.currentStatus().phase)
+        assertTrue(sm.recordGenerationDone(e2, genMs = 12.5f))
+        assertEquals(com.example.model.LocationLoadPhase.BUILDING, sm.currentStatus().phase)
+        assertTrue(sm.recordBuildDone(e2, buildMs = 24.0f))
+        assertEquals(com.example.model.LocationLoadPhase.UPLOADING, sm.currentStatus().phase)
+        assertTrue(sm.updateUploadProgress(e2, 0.5f))
+        assertTrue(sm.markReady(e2, uploadMs = 9.0f, nowNs = 103_000_000L))
+        val ready = sm.currentStatus()
+        assertEquals(com.example.model.LocationLoadPhase.READY, ready.phase)
+        assertEquals(12.5f, ready.genMs, 0.01f)
+        assertEquals(24.0f, ready.buildMs, 0.01f)
+        assertEquals(9.0f, ready.uploadMs, 0.01f)
+        assertEquals(100.0f, ready.totalMs, 0.1f)
+
+        // Bounded retry exhaustion leads to explicit FAILED state
+        val e3 = sm.beginRequest(targetFloor = 2, seed = 123L, nowNs = 200_000_000L)!!
+        assertTrue(sm.canRetry(1))
+        assertTrue(sm.canRetry(2))
+        assertTrue(!sm.canRetry(3))
+        assertTrue(sm.markFailed(e3, "test error", attempt = 3))
+        val failed = sm.currentStatus()
+        assertEquals(com.example.model.LocationLoadPhase.FAILED, failed.phase)
+        assertEquals(2, failed.retries)
+        assertEquals("test error", failed.errorMessage)
+    }
+
+    @Test
+    fun godModeBlocksHpLossOnLightningWhilePreservingVisualFlash() {
+        val input = com.example.game.InputState()
+        val sim = com.example.game.DungeonSimulation(input)
+        sim.startNewRun(com.example.model.HeroOrigin.VANGUARD, emptyMap())
+        sim.dismissLevel1Note()
+        sim.updateTuning(sim.tuning.copy(godMode = true))
+        val initialHp = sim.hero.hp
+        sim.triggerLightningWarningNow()
+        repeat(160) {
+            sim.step(0.02f)
+        }
+        assertEquals("godMode must keep HP unchanged after direct lightning strike", initialHp, sim.hero.hp, 0.001f)
+        assertTrue("Run must not end on lightning strike in godMode", !sim.runEnded)
+    }
+
+    @Test
+    fun sampleVerticalAtSpatialBucketMatchesFullScanOnLevel1() {
+        val input = com.example.game.InputState()
+        val sim = com.example.game.DungeonSimulation(input)
+        sim.startNewRun(com.example.model.HeroOrigin.VANGUARD, emptyMap())
+        val floor = sim.floor
+        val gw = (kotlin.math.ceil(floor.width * floor.cellSizeMeters / 2f).toInt()).coerceAtLeast(1)
+        val gh = (kotlin.math.ceil(floor.height * floor.cellSizeMeters / 2f).toInt()).coerceAtLeast(1)
+        val buckets = Array(gw * gh) { ArrayList<Int>() }
+        val baseYs = FloatArray(floor.obstacles.size)
+        for (i in floor.obstacles.indices) {
+            val o = floor.obstacles[i]
+            baseYs[i] = if (floor.level1 != null) floor.terrainHeightAtSim(o.x, o.z) else o.baseY
+            val rad = kotlin.math.max(o.halfW, o.halfD) * 1.45f + 0.1f
+            val x0 = kotlin.math.floor((o.x - rad) * 0.5f).toInt().coerceIn(0, gw - 1)
+            val x1 = kotlin.math.floor((o.x + rad) * 0.5f).toInt().coerceIn(0, gw - 1)
+            val z0 = kotlin.math.floor((o.z - rad) * 0.5f).toInt().coerceIn(0, gh - 1)
+            val z1 = kotlin.math.floor((o.z + rad) * 0.5f).toInt().coerceIn(0, gh - 1)
+            for (cz in z0..z1) for (cx in x0..x1) buckets[cz * gw + cx].add(i)
+        }
+        val arrBuckets = Array(gw * gh) { buckets[it].toIntArray() }
+        val metaFull = FloatArray(6)
+        val metaFast = FloatArray(6)
+        val obs = floor.obstacles.firstOrNull { it.alive && it.subBoxes.isEmpty() }
+        val samplePts = listOfNotNull(
+            floor.spawnX to floor.spawnZ,
+            obs?.let { it.x to it.z },
+            obs?.let { (it.x + 0.5f) to (it.z + 0.3f) }
+        )
+        for ((px, pz) in samplePts) {
+            val yFull = floor.sampleVerticalAt(px, pz, 0f, 0.35f, 0.30f, metaFull)
+            val yFast = floor.sampleVerticalAt(px, pz, 0f, 0.35f, 0.30f, metaFast, arrBuckets, baseYs, gw, gh, 0.5f)
+            assertEquals("Height mismatch at ($px,$pz)", yFull, yFast, 1e-4f)
+            for (k in 0..5) {
+                assertEquals("Meta[$k] mismatch at ($px,$pz)", metaFull[k], metaFast[k], 1e-4f)
+            }
+        }
+    }
 }

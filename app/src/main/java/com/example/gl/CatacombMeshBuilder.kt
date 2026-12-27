@@ -1,6 +1,6 @@
 package com.example.gl
 
-import android.opengl.GLES20
+import android.opengl.GLES30
 import com.example.game.CatacombData
 import com.example.game.CatacombStairMeta
 import com.example.game.DungeonFloor
@@ -62,9 +62,59 @@ class CatacombMeshSet(
             chunks[i].dispose()
         }
         if (wallLightMaskTexId != 0) {
-            GLES20.glDeleteTextures(1, intArrayOf(wallLightMaskTexId), 0)
+            GlTextureHelper.deleteTexture(wallLightMaskTexId)
             wallLightMaskTexId = 0
         }
+    }
+}
+
+/**
+ * Pure-CPU chunk buffers + baked wall-light SDF produced on a background worker thread.
+ * Each chunk's arrays are nulled out as soon as its GPU VBOs are uploaded on the GL thread
+ * so peak heap drops promptly during transition.
+ */
+class PreparedCatacombChunkData(
+    val cx: Int,
+    val cz: Int,
+    val centerX: Float,
+    val centerZ: Float,
+    val boundingRadius: Float,
+    var floorData: FloatArray?,
+    var wallFullData: FloatArray?,
+    var wallLower1mData: FloatArray?,
+    var wallUpperCutData: FloatArray?,
+    var wallCapData: FloatArray?,
+    var staticStoneData: FloatArray?,
+    var staticWoodData: FloatArray?,
+    var staticIronData: FloatArray?,
+    var stairsData: FloatArray?
+) {
+    fun releaseCpuArrays() {
+        floorData = null
+        wallFullData = null
+        wallLower1mData = null
+        wallUpperCutData = null
+        wallCapData = null
+        staticStoneData = null
+        staticWoodData = null
+        staticIronData = null
+        stairsData = null
+    }
+}
+
+class PreparedCatacombCpuData(
+    val generationId: Long,
+    val chunks: ArrayList<PreparedCatacombChunkData>,
+    val chunkCols: Int,
+    val chunkRows: Int,
+    val chunkSizeCells: Int,
+    var bakedWallMask: BakedWallLightMask?,
+    val buildCpuMs: Float
+) {
+    fun releaseAll() {
+        for (i in chunks.indices) chunks[i].releaseCpuArrays()
+        chunks.clear()
+        bakedWallMask = null
     }
 }
 
@@ -73,9 +123,11 @@ class CatacombMeshSet(
  * - Separates non-cutaway 2.5m stone walls from camera-side cutaway walls split at `cameraSideWallHeight` (`1.0m` base + `1.0..2.5m` cuttable upper band).
  * - Batches indestructible interior furniture (`CATACOMB_PILLAR`, `CATACOMB_SHELF`, `CATACOMB_DESK`, `CATACOMB_CHAIR`, `CATACOMB_BUNK`, `CATACOMB_LATRINE`, `CATACOMB_RUBBLE_DEBRIS`, `CATACOMB_CELL_BARS`) into per-chunk meshes.
  * - Generates physical `0.20m x 0.25m` staircase meshes for both entrance (sealed upward) and exit (downward shaft).
+ * - Supports background CPU preparation ([prepareCpuData]) + time-budgeted GL-thread upload ([uploadPreparedChunk]).
  */
 object CatacombMeshBuilder {
-    fun build(floor: DungeonFloor, cat: CatacombData): CatacombMeshSet {
+    fun prepareCpuData(floor: DungeonFloor, cat: CatacombData): PreparedCatacombCpuData {
+        val t0 = System.nanoTime()
         val cs = cat.cellSize
         val chunkCells = 16
         val cols = ceil(floor.width.toFloat() / chunkCells).toInt().coerceAtLeast(1)
@@ -252,7 +304,7 @@ object CatacombMeshBuilder {
             }
         }
 
-        val chunkMeshes = ArrayList<CatacombChunkMesh>(chunkCount)
+        val preparedChunks = ArrayList<PreparedCatacombChunkData>(chunkCount)
         val halfSpan = chunkCells * cs * 0.5f
         val chunkRad = hypot(halfSpan, halfSpan)
         for (cz in 0 until rows) {
@@ -260,51 +312,90 @@ object CatacombMeshBuilder {
                 val ci = cz * cols + cx
                 val centerX = (cx * chunkCells + chunkCells * 0.5f) * cs
                 val centerZ = (cz * chunkCells + chunkCells * 0.5f) * cs
-                fun toMeshOrNull(acc: VertexAcc): GlMesh? {
+                fun toArrOrNull(acc: VertexAcc): FloatArray? {
                     val arr = acc.toArray()
-                    return if (arr.isEmpty()) null else GlMesh(arr)
+                    return if (arr.isEmpty()) null else arr
                 }
-                chunkMeshes.add(
-                    CatacombChunkMesh(
+                preparedChunks.add(
+                    PreparedCatacombChunkData(
                         cx = cx,
                         cz = cz,
                         centerX = centerX,
                         centerZ = centerZ,
                         boundingRadius = chunkRad,
-                        floorMesh = toMeshOrNull(floorAccs[ci]),
-                        wallFullMesh = toMeshOrNull(wallFullAccs[ci]),
-                        wallLower1mMesh = toMeshOrNull(wallLowerAccs[ci]),
-                        wallUpperCutMesh = toMeshOrNull(wallUpperAccs[ci]),
-                        wallCapMesh = toMeshOrNull(wallCapAccs[ci]),
-                        staticStoneMesh = toMeshOrNull(stoneAccs[ci]),
-                        staticWoodMesh = toMeshOrNull(woodAccs[ci]),
-                        staticIronMesh = toMeshOrNull(ironAccs[ci]),
-                        stairsMesh = toMeshOrNull(stairAccs[ci])
+                        floorData = toArrOrNull(floorAccs[ci]),
+                        wallFullData = toArrOrNull(wallFullAccs[ci]),
+                        wallLower1mData = toArrOrNull(wallLowerAccs[ci]),
+                        wallUpperCutData = toArrOrNull(wallUpperAccs[ci]),
+                        wallCapData = toArrOrNull(wallCapAccs[ci]),
+                        staticStoneData = toArrOrNull(stoneAccs[ci]),
+                        staticWoodData = toArrOrNull(woodAccs[ci]),
+                        staticIronData = toArrOrNull(ironAccs[ci]),
+                        stairsData = toArrOrNull(stairAccs[ci])
                     )
                 )
             }
         }
 
         val bakedMask = WallLightMaskBuilder.bakeCatacomb(floor, cat, WallLightMaskBuilder.LEVEL1_RESOLUTION)
-        val wallMaskTexId = GlTextureHelper.uploadLuminanceMask(
-            bakedMask.texels,
-            bakedMask.width,
-            bakedMask.height
-        )
-
-        return CatacombMeshSet(
-            chunks = chunkMeshes,
+        val cpuMs = (System.nanoTime() - t0) / 1_000_000f
+        return PreparedCatacombCpuData(
+            generationId = floor.generationId,
+            chunks = preparedChunks,
             chunkCols = cols,
             chunkRows = rows,
             chunkSizeCells = chunkCells,
+            bakedWallMask = bakedMask,
+            buildCpuMs = cpuMs
+        )
+    }
+
+    /** Uploads one prepared catacomb chunk to GLES 3.0 VBOs and frees its CPU arrays immediately. */
+    fun uploadPreparedChunk(chunk: PreparedCatacombChunkData): CatacombChunkMesh {
+        fun up(arr: FloatArray?): GlMesh? = if (arr == null || arr.isEmpty()) null else GlMesh(arr)
+        val mesh = CatacombChunkMesh(
+            cx = chunk.cx,
+            cz = chunk.cz,
+            centerX = chunk.centerX,
+            centerZ = chunk.centerZ,
+            boundingRadius = chunk.boundingRadius,
+            floorMesh = up(chunk.floorData),
+            wallFullMesh = up(chunk.wallFullData),
+            wallLower1mMesh = up(chunk.wallLower1mData),
+            wallUpperCutMesh = up(chunk.wallUpperCutData),
+            wallCapMesh = up(chunk.wallCapData),
+            staticStoneMesh = up(chunk.staticStoneData),
+            staticWoodMesh = up(chunk.staticWoodData),
+            staticIronMesh = up(chunk.staticIronData),
+            stairsMesh = up(chunk.stairsData)
+        )
+        chunk.releaseCpuArrays()
+        return mesh
+    }
+
+    /** Synchronous wrapper kept for direct callers/fallback paths. */
+    fun build(floor: DungeonFloor, cat: CatacombData): CatacombMeshSet {
+        val prepared = prepareCpuData(floor, cat)
+        val uploaded = ArrayList<CatacombChunkMesh>(prepared.chunks.size)
+        for (i in prepared.chunks.indices) {
+            uploaded.add(uploadPreparedChunk(prepared.chunks[i]))
+        }
+        val mask = prepared.bakedWallMask!!
+        val wallMaskTexId = GlTextureHelper.uploadLuminanceMask(mask.texels, mask.width, mask.height)
+        prepared.releaseAll()
+        return CatacombMeshSet(
+            chunks = uploaded,
+            chunkCols = prepared.chunkCols,
+            chunkRows = prepared.chunkRows,
+            chunkSizeCells = prepared.chunkSizeCells,
             wallLightMaskTexId = wallMaskTexId,
-            wallLightMaskOriginX = bakedMask.originX,
-            wallLightMaskOriginZ = bakedMask.originZ,
-            wallLightMaskInvSizeX = 1f / bakedMask.spanX,
-            wallLightMaskInvSizeZ = 1f / bakedMask.spanZ,
-            wallLightMaskWidth = bakedMask.width,
-            wallLightMaskHeight = bakedMask.height,
-            wallLightMaskMaxDist = bakedMask.maxDistMeters
+            wallLightMaskOriginX = mask.originX,
+            wallLightMaskOriginZ = mask.originZ,
+            wallLightMaskInvSizeX = 1f / mask.spanX,
+            wallLightMaskInvSizeZ = 1f / mask.spanZ,
+            wallLightMaskWidth = mask.width,
+            wallLightMaskHeight = mask.height,
+            wallLightMaskMaxDist = mask.maxDistMeters
         )
     }
 

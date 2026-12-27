@@ -9,7 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import android.opengl.GLES20
+import android.opengl.GLES30
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -62,7 +62,7 @@ class HeroTextures(private val lit: LitProgram) {
     fun dispose() {
         if (allTextureIds.isEmpty()) return
         val ids = IntArray(allTextureIds.size) { allTextureIds[it] }
-        GLES20.glDeleteTextures(ids.size, ids, 0)
+        GlTextureHelper.deleteTextures(ids)
         allTextureIds.clear()
     }
 

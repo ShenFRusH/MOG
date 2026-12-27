@@ -1,7 +1,7 @@
 package com.example.gl
 
 import android.graphics.Bitmap
-import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.GLUtils
 import android.util.Log
 import com.example.BuildConfig
@@ -387,15 +387,14 @@ internal object GlTextureHelper {
         private set
 
     @Volatile
-    var supportsDepthTexture: Boolean = false
+    var supportsDepthTexture: Boolean = true
         private set
 
     fun refreshAnisotropy() {
-        val exts = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
-        supportsDepthTexture = exts.contains("GL_OES_depth_texture") || exts.contains("GL_ANGLE_depth_texture")
-        if (exts.contains("GL_EXT_texture_filter_anisotropic")) {
+        supportsDepthTexture = true // Core in OpenGL ES 3.0
+        if (GlDiagnostics.hasAnisotropy) {
             val out = FloatArray(1)
-            GLES20.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, out, 0)
+            GLES30.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, out, 0)
             maxAnisotropy = out[0].coerceIn(1f, 4f)
         } else {
             maxAnisotropy = 1f
@@ -403,11 +402,24 @@ internal object GlTextureHelper {
     }
 
     fun checkGlError(tag: String) {
-        if (!BuildConfig.DEBUG) return
-        var err = GLES20.glGetError()
-        while (err != GLES20.GL_NO_ERROR) {
-            Log.e("IronVowGL", "GL error 0x${err.toString(16)} at $tag")
-            err = GLES20.glGetError()
+        GlDiagnostics.checkGlError(tag)
+    }
+
+    fun deleteTexture(texId: Int) {
+        if (texId != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(texId), 0)
+            GlResourceTracker.onTextureDisposed()
+        }
+    }
+
+    fun deleteTextures(ids: IntArray) {
+        var count = 0
+        for (id in ids) {
+            if (id != 0) count++
+        }
+        if (count > 0) {
+            GLES30.glDeleteTextures(ids.size, ids, 0)
+            repeat(count) { GlResourceTracker.onTextureDisposed() }
         }
     }
 
@@ -421,25 +433,26 @@ internal object GlTextureHelper {
         recycle: Boolean = true
     ): Int {
         val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
+        GLES30.glGenTextures(1, ids, 0)
         val id = ids[0]
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-        val wrap = if (repeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(
-            GLES20.GL_TEXTURE_2D,
-            GLES20.GL_TEXTURE_MIN_FILTER,
-            if (mipmap) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR
+        if (id != 0) GlResourceTracker.onTextureCreated()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        val wrap = if (repeat) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MIN_FILTER,
+            if (mipmap) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR
         )
         try {
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
             if (mipmap) {
-                GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+                GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
                 val aniso = maxAnisotropy
                 if (aniso > 1.01f) {
-                    GLES20.glTexParameterf(GLES20.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso)
+                    GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso)
                 }
             }
             checkGlError("upload2D")
@@ -451,31 +464,32 @@ internal object GlTextureHelper {
 
     fun uploadRgbaMask(texels: ByteArray, width: Int, height: Int): Int {
         val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
+        GLES30.glGenTextures(1, ids, 0)
         val id = ids[0]
         if (id == 0) return 0
+        GlResourceTracker.onTextureCreated()
         val buf = java.nio.ByteBuffer.allocateDirect(texels.size)
             .put(texels)
         buf.position(0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
-        GLES20.glTexImage2D(
-            GLES20.GL_TEXTURE_2D,
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D,
             0,
-            GLES20.GL_RGBA,
+            GLES30.GL_RGBA8,
             width,
             height,
             0,
-            GLES20.GL_RGBA,
-            GLES20.GL_UNSIGNED_BYTE,
+            GLES30.GL_RGBA,
+            GLES30.GL_UNSIGNED_BYTE,
             buf
         )
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         checkGlError("uploadRgbaMask")
         return id
     }
@@ -485,75 +499,78 @@ internal object GlTextureHelper {
         val buf = java.nio.ByteBuffer.allocateDirect(texels.size)
             .put(texels)
         buf.position(0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
-        GLES20.glTexSubImage2D(
-            GLES20.GL_TEXTURE_2D,
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexSubImage2D(
+            GLES30.GL_TEXTURE_2D,
             0,
             0,
             0,
             width,
             height,
-            GLES20.GL_RGBA,
-            GLES20.GL_UNSIGNED_BYTE,
+            GLES30.GL_RGBA,
+            GLES30.GL_UNSIGNED_BYTE,
             buf
         )
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         checkGlError("updateRgbaMask")
     }
 
+    /** Uploads a single-channel 8-bit unsigned normalized mask using GLES 3.0 `GL_R8`/`GL_RED`. */
     fun uploadLuminanceMask(texels: ByteArray, width: Int, height: Int): Int {
         val ids = IntArray(1)
-        GLES20.glGenTextures(1, ids, 0)
+        GLES30.glGenTextures(1, ids, 0)
         val id = ids[0]
         if (id == 0) return 0
+        GlResourceTracker.onTextureCreated()
         val buf = java.nio.ByteBuffer.allocateDirect(texels.size)
             .put(texels)
         buf.position(0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
-        GLES20.glTexImage2D(
-            GLES20.GL_TEXTURE_2D,
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D,
             0,
-            GLES20.GL_LUMINANCE,
+            GLES30.GL_R8,
             width,
             height,
             0,
-            GLES20.GL_LUMINANCE,
-            GLES20.GL_UNSIGNED_BYTE,
+            GLES30.GL_RED,
+            GLES30.GL_UNSIGNED_BYTE,
             buf
         )
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         checkGlError("uploadLuminanceMask")
         return id
     }
 
+    /** Updates a single-channel GLES 3.0 `GL_R8`/`GL_RED` mask texture in place. */
     fun updateLuminanceMask(texId: Int, texels: ByteArray, width: Int, height: Int) {
         if (texId == 0) return
         val buf = java.nio.ByteBuffer.allocateDirect(texels.size)
             .put(texels)
         buf.position(0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
-        GLES20.glTexSubImage2D(
-            GLES20.GL_TEXTURE_2D,
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexSubImage2D(
+            GLES30.GL_TEXTURE_2D,
             0,
             0,
             0,
             width,
             height,
-            GLES20.GL_LUMINANCE,
-            GLES20.GL_UNSIGNED_BYTE,
+            GLES30.GL_RED,
+            GLES30.GL_UNSIGNED_BYTE,
             buf
         )
-        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         checkGlError("updateLuminanceMask")
     }
 }

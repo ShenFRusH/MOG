@@ -24,6 +24,8 @@ import com.example.game.InputState
 import com.example.game.LEVEL1_CONFIG
 import com.example.game.Level1CemeteryGenerator
 import com.example.game.Level1RuntimeDebugState
+import com.example.game.LocationLoadStateMachine
+import com.example.game.DungeonGenerator
 import com.example.game.QualityMode
 import com.example.gl.SoakTestLogger
 import com.example.model.ActiveRunData
@@ -121,6 +123,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
 
     private var stressTestJob: Job? = null
 
+    val locationLoadStateMachine = LocationLoadStateMachine(maxAttempts = 3)
+    private var locationLoadJob: Job? = null
+    private var lastLevel2RequestSeed: Long? = null
+    private var lastLevel2RequestResetHero: Boolean = true
+    private var lastLevel2RequestHpBonus: Float = 0f
+    private var lastLevel2RequestEmitStairs: Boolean = false
+    private val _gles3UnsupportedReason = MutableStateFlow<String?>(null)
+    val gles3UnsupportedReason: StateFlow<String?> = _gles3UnsupportedReason.asStateFlow()
+
     private val _updateDialogOpen = MutableStateFlow(false)
     val updateDialogOpen: StateFlow<Boolean> = _updateDialogOpen.asStateFlow()
 
@@ -174,6 +185,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
 
     init {
         simulation.updateTuning(_devTuning.value)
+        simulation.asyncLevelTransitionHandler = { targetFloor, explicitSeed ->
+            if (targetFloor == 2) {
+                startAsyncLevel2Load(
+                    explicitSeed = explicitSeed,
+                    resetHeroStats = false,
+                    hpBonusFrac = 0.15f,
+                    emitAudioStairs = true,
+                    toastMsg = "Этаж 2 · Катакомбы"
+                )
+            } else {
+                false
+            }
+        }
         _hud.value = simulation.buildHudSnapshot { _, _, _ -> null }
         viewModelScope.launch {
             repository.settings.collect { s ->
@@ -410,6 +434,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         updateDevTuning(DevTuningConfig.DEFAULT)
     }
 
+    fun setGodMode(enabled: Boolean) {
+        updateDevTuning(_devTuning.value.copy(godMode = enabled))
+    }
+
+    fun onGles3Unsupported(reason: String) {
+        _gles3UnsupportedReason.value = reason.ifBlank {
+            "Устройство не поддерживает обязательный OpenGL ES 3.0"
+        }
+    }
+
     fun setDebugLevel1Enabled(enabled: Boolean) {
         if (!BuildConfig.DEBUG && enabled) return
         _debugLevel1Enabled.value = enabled
@@ -483,32 +517,119 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         simulation.updateCatacombConfig(def)
     }
 
+    private fun startAsyncLevel2Load(
+        explicitSeed: Long?,
+        resetHeroStats: Boolean,
+        hpBonusFrac: Float = 0f,
+        emitAudioStairs: Boolean = false,
+        toastMsg: String = "Этаж 2 · Катакомбы"
+    ): Boolean {
+        val cfg = _catacombConfig.value
+        val tuning = _devTuning.value
+        val targetSeed = explicitSeed ?: simulation.runSeed
+        val epoch = locationLoadStateMachine.beginRequest(targetFloor = 2, seed = targetSeed) ?: return false
+
+        lastLevel2RequestSeed = targetSeed
+        lastLevel2RequestResetHero = resetHeroStats
+        lastLevel2RequestHpBonus = hpBonusFrac
+        lastLevel2RequestEmitStairs = emitAudioStairs
+
+        locationLoadJob?.cancel()
+        simulation.paused = true
+        _hud.value = _hud.value.copy(loadStatus = locationLoadStateMachine.currentStatus())
+        if (_route.value != ScreenRoute.GAME) {
+            _route.value = ScreenRoute.GAME
+        }
+
+        locationLoadJob = viewModelScope.launch(Dispatchers.Default) {
+            var attempt = 1
+            while (true) {
+                if (!locationLoadStateMachine.isCurrent(epoch)) return@launch
+                val t0 = System.nanoTime()
+                try {
+                    locationLoadStateMachine.enterGenerating(epoch, attempt = attempt)
+                    _hud.value = _hud.value.copy(loadStatus = locationLoadStateMachine.currentStatus())
+                    val generated = DungeonGenerator.generate(2, targetSeed, tuning, cfg)
+                    if (!locationLoadStateMachine.isCurrent(epoch)) return@launch
+                    val genMs = (System.nanoTime() - t0) / 1_000_000f
+                    locationLoadStateMachine.recordGenerationDone(epoch, genMs)
+                    if (resetHeroStats) {
+                        synchronized(simulation.lock) {
+                            simulation.sandboxMode = false
+                            simulation.runSeed = targetSeed
+                            simulation.runEnded = false
+                            simulation.hero.hp = simulation.stats.maxHp.toFloat()
+                            simulation.hero.stamina = simulation.stats.maxStamina
+                            simulation.hero.flaskCharges = simulation.stats.maxFlasks
+                        }
+                    }
+                    simulation.installGeneratedFloor(
+                        newFloor = generated,
+                        toastMsg = toastMsg,
+                        resetHeroHpBonusFrac = hpBonusFrac,
+                        emitAudioStairs = emitAudioStairs,
+                        resumeSimulation = true
+                    )
+                    _hud.value = simulation.buildHudSnapshot(
+                        includeLevel1Debug = _debugLevel1Enabled.value
+                    ) { _, _, _ -> null }.copy(loadStatus = locationLoadStateMachine.currentStatus())
+                    if (_catacombMapSnapshot.value != null) {
+                        _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
+                    }
+                    return@launch
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    if (!locationLoadStateMachine.isCurrent(epoch)) return@launch
+                    if (locationLoadStateMachine.canRetry(attempt)) {
+                        attempt++
+                    } else {
+                        val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                        locationLoadStateMachine.markFailed(
+                            epoch,
+                            "Не удалось сгенерировать катакомбы: $msg",
+                            attempt = attempt
+                        )
+                        _hud.value = _hud.value.copy(loadStatus = locationLoadStateMachine.currentStatus())
+                        return@launch
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    fun retryLocationLoad() {
+        startAsyncLevel2Load(
+            explicitSeed = lastLevel2RequestSeed,
+            resetHeroStats = lastLevel2RequestResetHero,
+            hpBonusFrac = lastLevel2RequestHpBonus,
+            emitAudioStairs = lastLevel2RequestEmitStairs
+        )
+    }
+
     fun jumpToLevel2(seed: Long? = null) {
         _devMenuOpen.value = false
         _overlay.value = GameOverlay.None
         _stressTestStatus.value = null
-        simulation.jumpToLevel2(seed, _catacombConfig.value)
-        _hud.value = simulation.buildHudSnapshot(includeLevel1Debug = _debugLevel1Enabled.value) { _, _, _ -> null }
-        if (_catacombMapSnapshot.value != null) {
-            _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
-        }
-        if (_route.value != ScreenRoute.GAME) {
-            _route.value = ScreenRoute.GAME
-        }
+        startAsyncLevel2Load(
+            explicitSeed = seed,
+            resetHeroStats = true,
+            toastMsg = "Этаж 2 · Катакомбы"
+        )
     }
 
     fun regenerateLevel2(seed: Long? = null) {
         _overlay.value = GameOverlay.None
         _stressTestStatus.value = null
-        if (simulation.floor.floorNumber == 2) {
-            simulation.regenerateLevel2(seed, _catacombConfig.value)
-        } else {
-            simulation.jumpToLevel2(seed, _catacombConfig.value)
-        }
-        _hud.value = simulation.buildHudSnapshot(includeLevel1Debug = _debugLevel1Enabled.value) { _, _, _ -> null }
-        if (_catacombMapSnapshot.value != null) {
-            _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
-        }
+        val targetSeed = seed ?: kotlin.random.Random(
+            simulation.runSeed xor System.nanoTime() xor 0x517CC1B727220A95L
+        ).nextLong()
+        startAsyncLevel2Load(
+            explicitSeed = targetSeed,
+            resetHeroStats = true,
+            toastMsg = "Катакомбы перегенерированы"
+        )
     }
 
     fun openCatacombMap() {
@@ -1000,6 +1121,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
 
     override fun onCleared() {
         super.onCleared()
+        locationLoadJob?.cancel()
+        locationLoadStateMachine.cancelActive()
         updateJob?.cancel()
         soundSynth.release()
     }

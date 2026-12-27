@@ -237,6 +237,26 @@ class DungeonSimulation(
     private var colChestBaseY: FloatArray = FloatArray(0)
     private val colHalfExtentsScratch = FloatArray(2)
 
+    /** Optional hook allowing UI/ViewModel to generate floors asynchronously instead of stalling the GL thread. */
+    @Volatile var asyncLevelTransitionHandler: ((targetFloor: Int, explicitSeed: Long?) -> Boolean)? = null
+
+    // Hoisted predicate to avoid per-step lambda allocations during PackBrain updates
+    private val packIsBlockedFn: (Float, Float, Float) -> Boolean = { px, pz, r -> !canStand(px, pz, r) }
+
+    // Cached Catacomb door lookups for fog reveal & line-of-sight raymarching
+    private var cachedCatDoorGenId: Long = Long.MIN_VALUE
+    private var cachedCatDoorStateVer: Int = -1
+    private val cachedCatDoorById: HashMap<Int, CatacombDoorData> = HashMap()
+    private var cachedClosedSolidDoors: Array<CatacombDoorData> = emptyArray()
+    private var cachedClosedDoorsMinX: Float = 0f
+    private var cachedClosedDoorsMaxX: Float = 0f
+    private var cachedClosedDoorsMinZ: Float = 0f
+    private var cachedClosedDoorsMaxZ: Float = 0f
+    private var lastFogHeroCellX: Int = Int.MIN_VALUE
+    private var lastFogHeroCellZ: Int = Int.MIN_VALUE
+    private var lastFogSettled: Boolean = false
+    private var lastFogDoorVer: Int = -1
+
     // Step-based floor locomotion, 3-phase dash & 3-phase jump settings (v1.2.17)
     @Volatile var stepMoveEnabled: Boolean = LEVEL1_CONFIG.stepMoveEnabled
     @Volatile var stepLengthM: Float = LEVEL1_CONFIG.stepLengthM
@@ -849,8 +869,43 @@ class DungeonSimulation(
         }
     }
 
+    fun installGeneratedFloor(
+        newFloor: DungeonFloor,
+        toastMsg: String? = null,
+        resetHeroHpBonusFrac: Float = 0f,
+        emitAudioStairs: Boolean = false,
+        resumeSimulation: Boolean = true
+    ) {
+        var snapshot: ActiveRunData? = null
+        synchronized(lock) {
+            if (resetHeroHpBonusFrac > 0f) {
+                hero.hp = (hero.hp + stats.maxHp * resetHeroHpBonusFrac).coerceAtMost(stats.maxHp.toFloat())
+            }
+            applyLoadedFloorInternal(newFloor)
+            if (toastMsg != null) {
+                toastMessage = toastMsg
+                toastTimer = 2.6f
+            }
+            if (resumeSimulation) {
+                paused = false
+            }
+            input.clearAll()
+            snapshot = exportSnapshot()
+        }
+        if (emitAudioStairs) {
+            listener?.onAudio(AudioEvent.STAIRS)
+            listener?.onHaptic(true)
+        }
+        snapshot?.let { listener?.onFloorChanged(it) }
+    }
+
     private fun loadFloorInternal(floorNum: Int) {
-        floor = DungeonGenerator.generate(floorNum, runSeed, tuning, catacombConfig)
+        val generated = DungeonGenerator.generate(floorNum, runSeed, tuning, catacombConfig)
+        applyLoadedFloorInternal(generated)
+    }
+
+    private fun applyLoadedFloorInternal(generatedFloor: DungeonFloor) {
+        floor = generatedFloor
         lootDrops.clear()
         projectiles.clear()
         particles.clear()
@@ -970,6 +1025,14 @@ class DungeonSimulation(
         cachedPassableGenId = Long.MIN_VALUE
         cachedAliveDestructibles = -1
         cachedCatacombStateVersion = -1
+        cachedCatDoorGenId = Long.MIN_VALUE
+        cachedCatDoorStateVer = -1
+        cachedCatDoorById.clear()
+        cachedClosedSolidDoors = emptyArray()
+        lastFogHeroCellX = Int.MIN_VALUE
+        lastFogHeroCellZ = Int.MIN_VALUE
+        lastFogSettled = false
+        lastFogDoorVer = -1
         cachedNavGenId = Long.MIN_VALUE
         cachedNavAliveDestructibles = -1
         cachedNavAliveProps = -1
@@ -1903,13 +1966,19 @@ class DungeonSimulation(
                 if (hero.level1StairsTriggered) {
                     hero.level1FadeAlpha = (hero.level1FadeAlpha + dt / 0.85f).coerceAtMost(1f)
                     if (hero.level1FadeAlpha >= 1f) {
-                        hero.hp = (hero.hp + stats.maxHp * 0.15f).coerceAtMost(stats.maxHp.toFloat())
-                        loadFloorInternal(2)
-                        toastMessage = "Этаж 2 · Катакомбы"
-                        toastTimer = 2.8f
-                        audioQueue.add(AudioEvent.STAIRS)
-                        hapticHeavy = true
-                        floorChangedSnapshot = exportSnapshot()
+                        val handler = asyncLevelTransitionHandler
+                        if (handler != null && handler(2, null)) {
+                            paused = true
+                            input.clearAll()
+                        } else {
+                            hero.hp = (hero.hp + stats.maxHp * 0.15f).coerceAtMost(stats.maxHp.toFloat())
+                            loadFloorInternal(2)
+                            toastMessage = "Этаж 2 · Катакомбы"
+                            toastTimer = 2.8f
+                            audioQueue.add(AudioEvent.STAIRS)
+                            hapticHeavy = true
+                            floorChangedSnapshot = exportSnapshot()
+                        }
                     }
                 }
             } else if (floor.catacomb != null) {
@@ -4097,7 +4166,6 @@ class DungeonSimulation(
         // 3. Update centralized wolf PackBrains (5 Hz decisions inside PackBrain.update)
         val packCfg = currentPackTuning()
         if (packBrains.isNotEmpty()) {
-            val blockedFn: (Float, Float, Float) -> Boolean = { px, pz, r -> !canStand(px, pz, r) }
             val iter = packBrains.entries.iterator()
             while (iter.hasNext()) {
                 val entry = iter.next()
@@ -4118,7 +4186,7 @@ class DungeonSimulation(
                     heroZ = hero.z,
                     heroYaw = hero.yaw,
                     cfg = packCfg,
-                    isBlocked = blockedFn,
+                    isBlocked = packIsBlockedFn,
                     rng = rng,
                     onBark = { audioQueue.add(AudioEvent.HOUND_BARK) }
                 )
@@ -4970,6 +5038,23 @@ class DungeonSimulation(
         return if (hitByShape) damageHero((e.damage * dmgMult).roundToInt(), e.x, e.z, audioQueue, e) else false
     }
 
+    /**
+     * Centralized HP subtraction gate for the hero.
+     * When `tuning.godMode` is active, returns `0f` and leaves `hero.hp` strictly unchanged
+     * so all combat feedback (hit detection, parry/block, knockback, sparks, audio, stagger)
+     * continues to execute identically.
+     */
+    private fun applyHeroHpDamage(amount: Float, lethal: Boolean = false, deathCause: String? = null): Float {
+        if (tuning.godMode || runEnded) return 0f
+        val applied = if (lethal) hero.hp.coerceAtLeast(0f) else amount.coerceAtLeast(0f)
+        if (applied <= 0f) return 0f
+        hero.hp = (hero.hp - applied).coerceAtLeast(0f)
+        if (hero.hp <= 0f && deathCause != null) {
+            overrideDeathCause = deathCause
+        }
+        return applied
+    }
+
     private fun damageHero(
         raw: Int,
         srcX: Float,
@@ -4977,7 +5062,7 @@ class DungeonSimulation(
         audioQueue: MutableList<AudioEvent>,
         attacker: EnemySim? = null
     ): Boolean {
-        if (tuning.godMode || runEnded) return false
+        if (runEnded) return false
         if (hero.invulnTimer > 0f || hero.dashPhase != DashPhase.NONE) {
             if ((hero.dashInvulnTimer > 0f || hero.dashPhase != DashPhase.NONE) && stats.measuredStep && hero.evasiveCooldown <= 0f) {
                 hero.evasiveBuffTimer = 2.0f
@@ -5002,7 +5087,7 @@ class DungeonSimulation(
             else -> baseDmg.roundToInt().coerceAtLeast(1)
         }
 
-        hero.hp -= dmg
+        val appliedDmg = applyHeroHpDamage(dmg.toFloat()).roundToInt()
         hero.invulnTimer = tuning.hitInvulnSec
         hero.hitFlash = if (isPerfectParry) 0.2f else 1f
         damageFlashAlpha = when {
@@ -5041,7 +5126,7 @@ class DungeonSimulation(
             }
             hero.parryFlashTimer = 0.28f
             spawnText(hero.x, 1.72f, hero.z, "ПАРИРОВАНИЕ!", FloatingTextKind.STATUS, 1.15f)
-            if (dmg > 0) spawnText(hero.x, 1.44f, hero.z, "-$dmg", FloatingTextKind.PLAYER_HIT, 0.92f)
+            if (appliedDmg > 0) spawnText(hero.x, 1.44f, hero.z, "-$appliedDmg", FloatingTextKind.PLAYER_HIT, 0.92f)
             spawnSparks(hero.x - (dx / d) * 0.22f, 1.05f, hero.z - (dz / d) * 0.22f, -dx / d, -dz / d, 12, 6.2f)
             audioQueue.add(AudioEvent.ANVIL)
             if (attacker != null && attacker.hp > 0f && !attacker.kind.isBoss) {
@@ -5057,11 +5142,11 @@ class DungeonSimulation(
         } else if (isRegularBlock) {
             hero.parryFlashTimer = 0.14f
             spawnText(hero.x, 1.66f, hero.z, "БЛОК", FloatingTextKind.STATUS, 0.95f)
-            spawnText(hero.x, 1.42f, hero.z, "-$dmg", FloatingTextKind.PLAYER_HIT, 1.00f)
+            spawnText(hero.x, 1.42f, hero.z, if (appliedDmg > 0) "-$appliedDmg" else "0", FloatingTextKind.PLAYER_HIT, 1.00f)
             spawnSparks(hero.x - (dx / d) * 0.22f, 1.02f, hero.z - (dz / d) * 0.22f, -dx / d, -dz / d, 6, 4.6f)
             audioQueue.add(AudioEvent.HIT_ARMOR)
         } else {
-            spawnText(hero.x, 1.5f, hero.z, "-$dmg", FloatingTextKind.PLAYER_HIT, 1.15f)
+            spawnText(hero.x, 1.5f, hero.z, if (appliedDmg > 0) "-$appliedDmg" else "0", FloatingTextKind.PLAYER_HIT, 1.15f)
             spawnBloodSpray(hero.x, 1.0f, hero.z, dx / d, dz / d, 5, 3.0f)
             spawnSparks(hero.x, 1.05f, hero.z, -dx / d, -dz / d, 4, 4.4f)
             audioQueue.add(AudioEvent.PLAYER_HURT)
@@ -5148,40 +5233,68 @@ class DungeonSimulation(
             val cs = floor.cellSizeMeters
             val ptx = kotlin.math.floor(p.x / cs).toInt()
             val ptz = kotlin.math.floor(p.z / cs).toInt()
+            ensureCollisionSpatialGrid()
+            val gw = colGridW
+            val gh = colGridH
+            val bx0 = kotlin.math.floor((p.x - 0.35f) * colInvCell).toInt().coerceIn(0, gw - 1)
+            val bx1 = kotlin.math.floor((p.x + 0.35f) * colInvCell).toInt().coerceIn(0, gw - 1)
+            val bz0 = kotlin.math.floor((p.z - 0.35f) * colInvCell).toInt().coerceIn(0, gh - 1)
+            val bz1 = kotlin.math.floor((p.z + 0.35f) * colInvCell).toInt().coerceIn(0, gh - 1)
             var brazierHit = false
             val braziers = floor.braziers
-            for (bi in braziers.indices) {
-                val b = braziers[bi]
-                if (b.mountY <= 1.05f) {
-                    val bdx = p.x - b.x
-                    val bdz = p.z - b.z
-                    if (bdx * bdx + bdz * bdz <= 0.09f) {
-                        brazierHit = true
-                        break
+            val bBuckets = colBrazierBuckets
+            outerB@ for (cz in bz0..bz1) {
+                val rowOff = cz * gw
+                for (cx in bx0..bx1) {
+                    val bucket = bBuckets[rowOff + cx]
+                    for (k in bucket.indices) {
+                        val b = braziers[bucket[k]]
+                        if (b.mountY <= 1.05f) {
+                            val bdx = p.x - b.x
+                            val bdz = p.z - b.z
+                            if (bdx * bdx + bdz * bdz <= 0.09f) {
+                                brazierHit = true
+                                break@outerB
+                            }
+                        }
                     }
                 }
             }
             var hitObstacle: ObstacleSim? = null
             if (!brazierHit) {
                 val obstacles = floor.obstacles
-                for (oi in obstacles.indices) {
-                    val o = obstacles[oi]
-                    if (o.effectiveHeight >= 0.55f && o.overlapsCircle(p.x, p.z, 0.12f)) {
-                        hitObstacle = o
-                        break
+                val oBuckets = colObsBuckets
+                outerO@ for (cz in bz0..bz1) {
+                    val rowOff = cz * gw
+                    for (cx in bx0..bx1) {
+                        val bucket = oBuckets[rowOff + cx]
+                        for (k in bucket.indices) {
+                            val o = obstacles[bucket[k]]
+                            if (o.alive && o.effectiveHeight >= 0.55f && o.overlapsCircle(p.x, p.z, 0.12f)) {
+                                hitObstacle = o
+                                break@outerO
+                            }
+                        }
                     }
                 }
             }
             var hitChest = false
             if (!brazierHit && hitObstacle == null) {
                 val chests = floor.chests
+                val cBuckets = colChestBuckets
                 val chw = LEVEL1_CONFIG.chestHalfWidth
                 val chd = LEVEL1_CONFIG.chestHalfDepth
-                for (ci in chests.indices) {
-                    val c = chests[ci]
-                    if (overlapsRotatedBox(p.x, p.z, 0.12f, c.x, c.z, c.yaw, chw, chd)) {
-                        hitChest = true
-                        break
+                outerC@ for (cz in bz0..bz1) {
+                    val rowOff = cz * gw
+                    for (cx in bx0..bx1) {
+                        val bucket = cBuckets[rowOff + cx]
+                        for (k in bucket.indices) {
+                            val c = chests[bucket[k]]
+                            if (overlapsRotatedBox(p.x, p.z, 0.12f, c.x, c.z, c.yaw, chw, chd)) {
+                                hitChest = true
+                                break@outerC
+                            }
+                        }
                     }
                 }
             }
@@ -5350,10 +5463,9 @@ class DungeonSimulation(
                 spawnSparks(lightningX, gy + 0.6f, lightningZ, 0f, 1f, 18, 6.0f)
                 spawnDustPuff(lightningX, gy + 0.25f, lightningZ, 10, 0.55f, 1.8f, 0.72f, 0.78f, 0.86f, 0.34f, 0.44f)
                 val dist = hypot(hero.x - lightningX, hero.z - lightningZ)
-                if (dist <= lightningRadiusM && !tuning.godMode) {
-                    hero.hp = 0f
+                if (dist <= lightningRadiusM) {
                     damageFlashAlpha = 1.0f
-                    overrideDeathCause = "Сражён ударом молнии"
+                    applyHeroHpDamage(hero.hp, lethal = true, deathCause = "Сражён ударом молнии")
                 }
                 return true
             }
@@ -5643,7 +5755,20 @@ class DungeonSimulation(
         radius: Float,
         maxClimb: Float
     ): Float {
-        val bestY = floor.sampleVerticalAt(wx, wz, refY, radius, maxClimb, supportMetaScratch)
+        ensureCollisionSpatialGrid()
+        val bestY = floor.sampleVerticalAt(
+            wx = wx,
+            wz = wz,
+            refY = refY,
+            radius = radius,
+            maxClimb = maxClimb,
+            outMeta = supportMetaScratch,
+            obsBuckets = colObsBuckets,
+            obsBaseYs = colObsBaseY,
+            colGridW = colGridW,
+            colGridH = colGridH,
+            colInvCell = colInvCell
+        )
         tmpSupportOnStairs = supportMetaScratch[0] > 0.5f
         tmpSupportSlopeDeg = supportMetaScratch[1]
         tmpSupportStairAlongX = supportMetaScratch[3] > 0.5f
@@ -7873,8 +7998,48 @@ class DungeonSimulation(
         }
     }
 
+    private fun ensureCatacombDoorCache(cat: CatacombData) {
+        if (cachedCatDoorGenId == floor.generationId && cachedCatDoorStateVer == cat.stateVersion) return
+        cachedCatDoorGenId = floor.generationId
+        cachedCatDoorStateVer = cat.stateVersion
+        cachedCatDoorById.clear()
+        val closedList = ArrayList<CatacombDoorData>(cat.doors.size)
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minZ = Float.MAX_VALUE
+        var maxZ = -Float.MAX_VALUE
+        for (i in cat.doors.indices) {
+            val d = cat.doors[i]
+            cachedCatDoorById[d.id] = d
+            if (!d.opened && !d.broken && d.kind != CatacombDoorKind.PRISON_BAR_GATE) {
+                closedList.add(d)
+                val dx0 = d.worldX - d.halfW - 0.08f
+                val dx1 = d.worldX + d.halfW + 0.08f
+                val dz0 = d.worldZ - d.halfD - 0.08f
+                val dz1 = d.worldZ + d.halfD + 0.08f
+                if (dx0 < minX) minX = dx0
+                if (dx1 > maxX) maxX = dx1
+                if (dz0 < minZ) minZ = dz0
+                if (dz1 > maxZ) maxZ = dz1
+            }
+        }
+        cachedClosedSolidDoors = if (closedList.isEmpty()) emptyArray() else closedList.toTypedArray()
+        cachedClosedDoorsMinX = minX
+        cachedClosedDoorsMaxX = maxX
+        cachedClosedDoorsMinZ = minZ
+        cachedClosedDoorsMaxZ = maxZ
+    }
+
     private fun updateCatacombFog(dt: Float, instant: Boolean) {
         val cat = floor.catacomb ?: return
+        ensureCatacombDoorCache(cat)
+        val cs = floor.cellSizeMeters
+        val hxCell = kotlin.math.floor(hero.x / cs).toInt()
+        val hzCell = kotlin.math.floor(hero.z / cs).toInt()
+        if (!instant && lastFogSettled && hxCell == lastFogHeroCellX && hzCell == lastFogHeroCellZ && lastFogDoorVer == cat.stateVersion) {
+            return
+        }
+        var allSettled = true
         for (i in cat.rooms.indices) {
             val r = cat.rooms[i]
             if (!r.revealed) {
@@ -7882,15 +8047,11 @@ class DungeonSimulation(
                     hero.z >= r.minY + 0.15f && hero.z <= r.maxY - 0.15f
                 var doorOpened = false
                 for (di in r.doorIds.indices) {
-                    val did = r.doorIds[di]
-                    for (dj in cat.doors.indices) {
-                        val d = cat.doors[dj]
-                        if (d.id == did && (d.opened || d.broken)) {
-                            doorOpened = true
-                            break
-                        }
+                    val d = cachedCatDoorById[r.doorIds[di]]
+                    if (d != null && (d.opened || d.broken)) {
+                        doorOpened = true
+                        break
                     }
-                    if (doorOpened) break
                 }
                 if (inRoom || doorOpened) {
                     r.revealed = true
@@ -7904,12 +8065,20 @@ class DungeonSimulation(
             }
             if (instant) {
                 r.fogAlpha = targetAlpha
-            } else {
+            } else if (r.fogAlpha != targetAlpha) {
                 val rate = if (targetAlpha < r.fogAlpha) 5.5f else 3.5f
                 r.fogAlpha += (targetAlpha - r.fogAlpha) * (rate * dt).coerceAtMost(1f)
-                if (abs(targetAlpha - r.fogAlpha) < 0.01f) r.fogAlpha = targetAlpha
+                if (abs(targetAlpha - r.fogAlpha) < 0.01f) {
+                    r.fogAlpha = targetAlpha
+                } else {
+                    allSettled = false
+                }
             }
         }
+        lastFogHeroCellX = hxCell
+        lastFogHeroCellZ = hzCell
+        lastFogDoorVer = cat.stateVersion
+        lastFogSettled = allSettled
     }
 
     private fun hasCatacombSight(x0: Float, z0: Float, x1: Float, z1: Float): Boolean {
@@ -7917,21 +8086,29 @@ class DungeonSimulation(
         val cs = floor.cellSizeMeters
         val dist = hypot(x1 - x0, z1 - z0)
         if (dist <= 0.1f) return true
+        ensureCatacombDoorCache(cat)
+        val closedDoors = cachedClosedSolidDoors
+        val checkDoors = closedDoors.isNotEmpty() &&
+            maxOf(x0, x1) >= cachedClosedDoorsMinX && minOf(x0, x1) <= cachedClosedDoorsMaxX &&
+            maxOf(z0, z1) >= cachedClosedDoorsMinZ && minOf(z0, z1) <= cachedClosedDoorsMaxZ
         val steps = (dist / 0.35f).toInt().coerceIn(1, 64)
+        val dx = x1 - x0
+        val dz = z1 - z0
         for (s in 1 until steps) {
             val t = s.toFloat() / steps
-            val sx = x0 + (x1 - x0) * t
-            val sz = z0 + (z1 - z0) * t
+            val sx = x0 + dx * t
+            val sz = z0 + dz * t
             val tx = kotlin.math.floor(sx / cs).toInt()
             val tz = kotlin.math.floor(sz / cs).toInt()
             if (!floor.isWalkable(tx, tz)) return false
-            for (di in cat.doors.indices) {
-                val d = cat.doors[di]
-                if (d.opened || d.broken || d.kind == CatacombDoorKind.PRISON_BAR_GATE) continue
-                if (sx >= d.worldX - d.halfW - 0.08f && sx <= d.worldX + d.halfW + 0.08f &&
-                    sz >= d.worldZ - d.halfD - 0.08f && sz <= d.worldZ + d.halfD + 0.08f
-                ) {
-                    return false
+            if (checkDoors) {
+                for (di in closedDoors.indices) {
+                    val d = closedDoors[di]
+                    if (sx >= d.worldX - d.halfW - 0.08f && sx <= d.worldX + d.halfW + 0.08f &&
+                        sz >= d.worldZ - d.halfD - 0.08f && sz <= d.worldZ + d.halfD + 0.08f
+                    ) {
+                        return false
+                    }
                 }
             }
         }

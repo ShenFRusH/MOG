@@ -1213,7 +1213,12 @@ class DungeonFloor(
         refY: Float,
         radius: Float,
         maxClimb: Float,
-        outMeta: FloatArray? = null
+        outMeta: FloatArray? = null,
+        obsBuckets: Array<IntArray>? = null,
+        obsBaseYs: FloatArray? = null,
+        colGridW: Int = 0,
+        colGridH: Int = 0,
+        colInvCell: Float = 0.5f
     ): Float {
         var bestY = terrainHeightAtSim(wx, wz)
         var bestStairs = false
@@ -1316,21 +1321,58 @@ class DungeonFloor(
 
         val isL1 = level1 != null
         val obs = obstacles
-        for (i in obs.indices) {
-            val o = obs[i]
-            if (!o.alive || o.subBoxes.isNotEmpty()) continue
-            if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
-            val obsTopY = (if (isL1) terrainHeightAtSim(o.x, o.z) else o.baseY) + o.effectiveHeight
-            if (o.overlapsCircle(wx, wz, radius * 0.22f)) {
-                if (obsTopY > refY + maxClimb) {
-                    if (o.overlapsCircle(wx, wz, 0f)) {
-                        blockedByHighLedge = true
-                        if (obsTopY > highestOverY) highestOverY = obsTopY
+        if (obsBuckets != null && colGridW > 0 && colGridH > 0 && obsBuckets.size >= colGridW * colGridH) {
+            val qRad = radius * 0.22f + 0.05f
+            val qx0 = kotlin.math.floor((wx - qRad) * colInvCell).toInt().coerceIn(0, colGridW - 1)
+            val qx1 = kotlin.math.floor((wx + qRad) * colInvCell).toInt().coerceIn(0, colGridW - 1)
+            val qz0 = kotlin.math.floor((wz - qRad) * colInvCell).toInt().coerceIn(0, colGridH - 1)
+            val qz1 = kotlin.math.floor((wz + qRad) * colInvCell).toInt().coerceIn(0, colGridH - 1)
+            val r22 = radius * 0.22f
+            for (cz in qz0..qz1) {
+                val rowOff = cz * colGridW
+                for (cx in qx0..qx1) {
+                    val bucket = obsBuckets[rowOff + cx]
+                    for (bi in bucket.indices) {
+                        val oi = bucket[bi]
+                        if (oi < 0 || oi >= obs.size) continue
+                        val o = obs[oi]
+                        if (!o.alive || o.subBoxes.isNotEmpty()) continue
+                        if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
+                        val baseY = if (obsBaseYs != null && oi < obsBaseYs.size) obsBaseYs[oi] else if (isL1) terrainHeightAtSim(o.x, o.z) else o.baseY
+                        val obsTopY = baseY + o.effectiveHeight
+                        if (o.overlapsCircle(wx, wz, r22)) {
+                            if (obsTopY > refY + maxClimb) {
+                                if (o.overlapsCircle(wx, wz, 0f)) {
+                                    blockedByHighLedge = true
+                                    if (obsTopY > highestOverY) highestOverY = obsTopY
+                                }
+                            } else if (obsTopY > bestY) {
+                                bestY = obsTopY
+                                bestStairs = false
+                                bestSlope = 0f
+                            }
+                        }
                     }
-                } else if (obsTopY > bestY) {
-                    bestY = obsTopY
-                    bestStairs = false
-                    bestSlope = 0f
+                }
+            }
+        } else {
+            val r22 = radius * 0.22f
+            for (i in obs.indices) {
+                val o = obs[i]
+                if (!o.alive || o.subBoxes.isNotEmpty()) continue
+                if (o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE || o.kind == ObstacleKind.TREE_TRUNK) continue
+                val obsTopY = (if (isL1) terrainHeightAtSim(o.x, o.z) else o.baseY) + o.effectiveHeight
+                if (o.overlapsCircle(wx, wz, r22)) {
+                    if (obsTopY > refY + maxClimb) {
+                        if (o.overlapsCircle(wx, wz, 0f)) {
+                            blockedByHighLedge = true
+                            if (obsTopY > highestOverY) highestOverY = obsTopY
+                        }
+                    } else if (obsTopY > bestY) {
+                        bestY = obsTopY
+                        bestStairs = false
+                        bestSlope = 0f
+                    }
                 }
             }
         }

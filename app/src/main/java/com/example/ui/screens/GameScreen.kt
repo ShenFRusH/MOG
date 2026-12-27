@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,6 +79,7 @@ import com.example.game.CATACOMB_DEFAULT_CONFIG
 import com.example.game.CatacombDebugConfig
 import com.example.game.DungeonSimulation
 import com.example.game.Level1RuntimeDebugState
+import com.example.game.LocationLoadStateMachine
 import com.example.game.QualityMode
 import com.example.gl.HeroPreviewController
 import com.example.gl.IsometricGameView
@@ -88,6 +90,7 @@ import com.example.model.GameOverlay
 import com.example.model.HeroOrigin
 import com.example.model.HudSnapshot
 import com.example.model.InteractPrompt
+import com.example.model.LocationLoadPhase
 import com.example.model.PerfMetricsSnapshot
 import com.example.model.PerkId
 import com.example.model.StatAttribute
@@ -178,7 +181,13 @@ fun GameScreen(
     onShowCatacombMap: () -> Unit = {},
     onCloseCatacombMap: () -> Unit = {},
     onRefreshCatacombMap: () -> Unit = {},
-    onRestartLevel2: () -> Unit = {}
+    onRestartLevel2: () -> Unit = {},
+    godMode: Boolean = false,
+    onToggleGodMode: (Boolean) -> Unit = {},
+    loadStateMachine: LocationLoadStateMachine = remember { LocationLoadStateMachine() },
+    onRetryLocationLoad: () -> Unit = {},
+    gles3UnsupportedReason: String? = null,
+    onGles3Unsupported: (String) -> Unit = {}
 ) {
     BackHandler(enabled = overlay is GameOverlay.None) {
         onOpenPause()
@@ -203,7 +212,7 @@ fun GameScreen(
             onDispose { heroPreview.active = false }
         }
 
-        // Full-bleed real-time 3D OpenGL ES surface
+        // Full-bleed real-time 3D OpenGL ES 3.0 surface
         IsometricGameView(
             simulation = simulation,
             onHudSnapshot = onHudSnapshot,
@@ -213,6 +222,8 @@ fun GameScreen(
             level1DebugState = level1DebugState,
             qualityMode = qualityMode,
             soakTestLogger = soakTestLogger,
+            loadStateMachine = loadStateMachine,
+            onGles3Unsupported = onGles3Unsupported,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -607,6 +618,24 @@ fun GameScreen(
                                         color = AshLinen,
                                         fontSize = 10.sp
                                     )
+                                    Text(
+                                        text = "GL3: ${pm.glVersion.take(20)} | peak:${pm.peakMemMb}МБ | M:${pm.activeMeshes} V:${pm.activeVaos} B:${pm.activeBuffers} T:${pm.activeTextures}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AshLinen,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (pm.lastTransitionMs > 0f || pm.lastGenMs > 0f) {
+                                        Text(
+                                            text = "Переход: ген ${"%.0f".format(pm.lastGenMs)}мс · билд ${"%.0f".format(pm.lastBuildMs)}мс · GPU ${"%.0f".format(pm.lastUploadMs)}мс · всего ${"%.0f".format(pm.lastTransitionMs)}мс",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrassBright,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     if (pm.soakActive) {
                                         Text(
                                             text = stringResource(R.string.perf_hud_soak, pm.soakElapsedSec),
@@ -943,6 +972,8 @@ fun GameScreen(
                         onRegenerateCatacomb = onRegenerateCatacomb,
                         onJumpToLevel2 = onJumpToLevel2,
                         onShowCatacombMap = onShowCatacombMap,
+                        godMode = godMode,
+                        onToggleGodMode = onToggleGodMode,
                         modifier = if (isCompactPortrait) {
                             Modifier
                                 .align(Alignment.BottomStart)
@@ -1188,6 +1219,131 @@ fun GameScreen(
                 onDismiss = onCloseCatacombMap,
                 onRefresh = onRefreshCatacombMap
             )
+        }
+
+        // Async location transition loading / error overlay
+        val loadSt = hud.loadStatus
+        if (loadSt != null && (loadSt.isBlocking || loadSt.phase == LocationLoadPhase.FAILED)) {
+            val phaseLabel = when (loadSt.phase) {
+                LocationLoadPhase.PREPARING -> "Подготовка локации…"
+                LocationLoadPhase.GENERATING -> "Генерация подземелья…"
+                LocationLoadPhase.BUILDING -> "Сборка геометрии и света…"
+                LocationLoadPhase.UPLOADING -> "Загрузка в видеопамять…"
+                LocationLoadPhase.FAILED -> "Ошибка загрузки локации"
+                LocationLoadPhase.READY -> ""
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ObsidianVoid.copy(alpha = 0.94f))
+                    .safeDrawingPadding()
+                    .padding(24.dp)
+                    .testTag("location_load_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                GothicPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 380.dp),
+                    borderColor = if (loadSt.phase == LocationLoadPhase.FAILED) CrimsonBright else AntiqueBrass
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = if (loadSt.targetFloor == 2) "Катакомбы" else "Этаж ${loadSt.targetFloor}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = BrassBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = phaseLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ParchmentInk,
+                            textAlign = TextAlign.Center
+                        )
+                        if (loadSt.phase == LocationLoadPhase.FAILED) {
+                            Text(
+                                text = loadSt.errorMessage ?: "Не удалось загрузить данные уровня.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AshLinen,
+                                textAlign = TextAlign.Center
+                            )
+                            IronPrimaryButton(
+                                text = "Повторить",
+                                onClick = onRetryLocationLoad,
+                                icon = Icons.Filled.Refresh,
+                                modifier = Modifier.fillMaxWidth(),
+                                tag = "location_load_retry_button"
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { loadSt.progress.coerceIn(0.05f, 1f) },
+                                color = TorchEmber,
+                                trackColor = CharcoalIron,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                            )
+                            Text(
+                                text = "${(loadSt.progress * 100f).roundToInt().coerceIn(0, 100)}%" +
+                                    if (loadSt.attempt > 1) " · попытка ${loadSt.attempt}/${loadSt.maxAttempts}" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AshLinen
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Explicit OpenGL ES 3.0 requirement overlay (no silent ES 2.0 fallback)
+        if (!gles3UnsupportedReason.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ObsidianVoid)
+                    .safeDrawingPadding()
+                    .padding(24.dp)
+                    .testTag("gles3_unsupported_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                GothicPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp),
+                    borderColor = CrimsonBright
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Неподдерживаемое устройство",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = CrimsonBright,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = gles3UnsupportedReason,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ParchmentInk,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Для запуска игры необходим графический процессор с поддержкой OpenGL ES 3.0 или новее.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AshLinen,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
         }
     }
 }

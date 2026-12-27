@@ -1,6 +1,6 @@
 package com.example.gl
 
-import android.opengl.GLES20
+import android.opengl.GLES30
 import com.example.game.CryptData
 import com.example.game.DungeonFloor
 import com.example.game.LEVEL1_CONFIG
@@ -19,68 +19,154 @@ import kotlin.math.sin
 
 /**
  * Interleaved vertex buffer: pos(3), normal(3), uv(2) = 8 floats = 32 bytes.
+ * Uses OpenGL ES 3.0 VAOs lazily cached per shader program (GL thread only)
+ * with deterministic cleanup in [dispose].
  */
 class GlMesh(data: FloatArray) {
     val vertexCount: Int = data.size / 8
     var vboId: Int
         private set
+    private var litVaoId: Int = 0
+    private var litVaoProgram: Int = 0
+    private var unlitVaoId: Int = 0
+    private var unlitVaoProgram: Int = 0
+    private var shadowVaoId: Int = 0
+    private var shadowVaoProgram: Int = 0
     private val deleteBuf = IntArray(1)
 
     init {
-        val ids = IntArray(1)
-        GLES20.glGenBuffers(1, ids, 0)
-        vboId = ids[0]
         if (vertexCount > 0) {
+            val ids = IntArray(1)
+            GLES30.glGenBuffers(1, ids, 0)
+            vboId = ids[0]
             val buf = ByteBuffer.allocateDirect(data.size * 4)
                 .order(ByteOrder.nativeOrder())
                 .asFloatBuffer()
                 .put(data)
             buf.position(0)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.size * 4, buf, GLES20.GL_STATIC_DRAW)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_STATIC_DRAW)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            GlResourceTracker.onMeshCreated(vertexCount, hasVao = false)
+        } else {
+            vboId = 0
         }
     }
 
     fun drawLit(prog: LitProgram) {
-        if (vertexCount == 0) return
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glEnableVertexAttribArray(prog.aPos)
-        GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 32, 0)
-        GLES20.glEnableVertexAttribArray(prog.aNormal)
-        GLES20.glVertexAttribPointer(prog.aNormal, 3, GLES20.GL_FLOAT, false, 32, 12)
-        GLES20.glEnableVertexAttribArray(prog.aUv)
-        GLES20.glVertexAttribPointer(prog.aUv, 2, GLES20.GL_FLOAT, false, 32, 24)
+        if (vertexCount == 0 || vboId == 0) return
+        if (litVaoId == 0 || litVaoProgram != prog.programId) {
+            if (litVaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                litVaoId = deleteBuf[0]
+                if (litVaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            litVaoProgram = prog.programId
+            GLES30.glBindVertexArray(litVaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            if (prog.aPos >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aPos)
+                GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, 32, 0)
+            }
+            if (prog.aNormal >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aNormal)
+                GLES30.glVertexAttribPointer(prog.aNormal, 3, GLES30.GL_FLOAT, false, 32, 12)
+            }
+            if (prog.aUv >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aUv)
+                GLES30.glVertexAttribPointer(prog.aUv, 2, GLES30.GL_FLOAT, false, 32, 24)
+            }
+            if (prog.aColor >= 0) {
+                GLES30.glDisableVertexAttribArray(prog.aColor)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindVertexArray(litVaoId)
+        }
         if (prog.aColor >= 0 && !prog.aColorConstReady) {
-            GLES20.glDisableVertexAttribArray(prog.aColor)
-            GLES20.glVertexAttrib3f(prog.aColor, 1f, 1f, 1f)
+            GLES30.glVertexAttrib3f(prog.aColor, 1f, 1f, 1f)
             prog.aColorConstReady = true
         }
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
     }
 
     fun drawUnlit(prog: UnlitProgram) {
-        if (vertexCount == 0) return
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glEnableVertexAttribArray(prog.aPos)
-        GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 32, 0)
-        GLES20.glEnableVertexAttribArray(prog.aUv)
-        GLES20.glVertexAttribPointer(prog.aUv, 2, GLES20.GL_FLOAT, false, 32, 24)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        if (vertexCount == 0 || vboId == 0) return
+        if (unlitVaoId == 0 || unlitVaoProgram != prog.programId) {
+            if (unlitVaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                unlitVaoId = deleteBuf[0]
+                if (unlitVaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            unlitVaoProgram = prog.programId
+            GLES30.glBindVertexArray(unlitVaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            if (prog.aPos >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aPos)
+                GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, 32, 0)
+            }
+            if (prog.aUv >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aUv)
+                GLES30.glVertexAttribPointer(prog.aUv, 2, GLES30.GL_FLOAT, false, 32, 24)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindVertexArray(unlitVaoId)
+        }
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
     }
 
     fun drawShadow(prog: ShadowProgram) {
-        if (vertexCount == 0) return
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glEnableVertexAttribArray(prog.aPos)
-        GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 32, 0)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        if (vertexCount == 0 || vboId == 0) return
+        if (shadowVaoId == 0 || shadowVaoProgram != prog.programId) {
+            if (shadowVaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                shadowVaoId = deleteBuf[0]
+                if (shadowVaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            shadowVaoProgram = prog.programId
+            GLES30.glBindVertexArray(shadowVaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            if (prog.aPos >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aPos)
+                GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, 32, 0)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindVertexArray(shadowVaoId)
+        }
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
     }
 
     fun dispose() {
+        if (litVaoId != 0) {
+            deleteBuf[0] = litVaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            litVaoId = 0
+            litVaoProgram = 0
+        }
+        if (unlitVaoId != 0) {
+            deleteBuf[0] = unlitVaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            unlitVaoId = 0
+            unlitVaoProgram = 0
+        }
+        if (shadowVaoId != 0) {
+            deleteBuf[0] = shadowVaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            shadowVaoId = 0
+            shadowVaoProgram = 0
+        }
         if (vboId != 0) {
             deleteBuf[0] = vboId
-            GLES20.glDeleteBuffers(1, deleteBuf, 0)
+            GLES30.glDeleteBuffers(1, deleteBuf, 0)
+            GlResourceTracker.onMeshDisposed(vertexCount, hadVao = false)
             vboId = 0
         }
     }
@@ -102,7 +188,7 @@ class GreyboxMeshSet(
         wallMesh.dispose()
         capMesh.dispose()
         if (wallLightMaskTexId != 0) {
-            GLES20.glDeleteTextures(1, intArrayOf(wallLightMaskTexId), 0)
+            GlTextureHelper.deleteTexture(wallLightMaskTexId)
             wallLightMaskTexId = 0
         }
     }
@@ -110,72 +196,144 @@ class GreyboxMeshSet(
 
 /**
  * Interleaved terrain vertex buffer: pos(3), normal(3), uv(2), splatWeights(4) = 12 floats = 48 bytes.
- * Supports smooth 4-texture blending (mud_01, autumn_grass_01, fallen_leaves_01, wet mud_02).
+ * Supports smooth 4-texture blending with OpenGL ES 3.0 VAOs and resource tracking.
  */
 class TerrainGlMesh(data: FloatArray) {
     val vertexCount: Int = data.size / 12
     var vboId: Int
         private set
+    private var terrainVaoId: Int = 0
+    private var terrainVaoProgram: Int = 0
+    private var shadowVaoId: Int = 0
+    private var shadowVaoProgram: Int = 0
+    private var posOnlyVaoId: Int = 0
+    private var posOnlyAttrib: Int = -1
     private val deleteBuf = IntArray(1)
 
     init {
-        val ids = IntArray(1)
-        GLES20.glGenBuffers(1, ids, 0)
-        vboId = ids[0]
         if (vertexCount > 0) {
+            val ids = IntArray(1)
+            GLES30.glGenBuffers(1, ids, 0)
+            vboId = ids[0]
             val buf = ByteBuffer.allocateDirect(data.size * 4)
                 .order(ByteOrder.nativeOrder())
                 .asFloatBuffer()
                 .put(data)
             buf.position(0)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.size * 4, buf, GLES20.GL_STATIC_DRAW)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_STATIC_DRAW)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            GlResourceTracker.onMeshCreated(vertexCount, hasVao = false)
+        } else {
+            vboId = 0
         }
     }
 
     fun drawTerrain(prog: TerrainProgram) {
-        if (vertexCount == 0) return
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        if (prog.aPos >= 0) {
-            GLES20.glEnableVertexAttribArray(prog.aPos)
-            GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 48, 0)
+        if (vertexCount == 0 || vboId == 0) return
+        if (terrainVaoId == 0 || terrainVaoProgram != prog.programId) {
+            if (terrainVaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                terrainVaoId = deleteBuf[0]
+                if (terrainVaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            terrainVaoProgram = prog.programId
+            GLES30.glBindVertexArray(terrainVaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            if (prog.aPos >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aPos)
+                GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, 48, 0)
+            }
+            if (prog.aNormal >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aNormal)
+                GLES30.glVertexAttribPointer(prog.aNormal, 3, GLES30.GL_FLOAT, false, 48, 12)
+            }
+            if (prog.aUv >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aUv)
+                GLES30.glVertexAttribPointer(prog.aUv, 2, GLES30.GL_FLOAT, false, 48, 24)
+            }
+            if (prog.aWeights >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aWeights)
+                GLES30.glVertexAttribPointer(prog.aWeights, 4, GLES30.GL_FLOAT, false, 48, 32)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindVertexArray(terrainVaoId)
         }
-        if (prog.aNormal >= 0) {
-            GLES20.glEnableVertexAttribArray(prog.aNormal)
-            GLES20.glVertexAttribPointer(prog.aNormal, 3, GLES20.GL_FLOAT, false, 48, 12)
-        }
-        if (prog.aUv >= 0) {
-            GLES20.glEnableVertexAttribArray(prog.aUv)
-            GLES20.glVertexAttribPointer(prog.aUv, 2, GLES20.GL_FLOAT, false, 48, 24)
-        }
-        if (prog.aWeights >= 0) {
-            GLES20.glEnableVertexAttribArray(prog.aWeights)
-            GLES20.glVertexAttribPointer(prog.aWeights, 4, GLES20.GL_FLOAT, false, 48, 32)
-        }
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
     }
 
     fun drawShadow(prog: ShadowProgram) {
-        if (vertexCount == 0) return
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glEnableVertexAttribArray(prog.aPos)
-        GLES20.glVertexAttribPointer(prog.aPos, 3, GLES20.GL_FLOAT, false, 48, 0)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        if (vertexCount == 0 || vboId == 0) return
+        if (shadowVaoId == 0 || shadowVaoProgram != prog.programId) {
+            if (shadowVaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                shadowVaoId = deleteBuf[0]
+                if (shadowVaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            shadowVaoProgram = prog.programId
+            GLES30.glBindVertexArray(shadowVaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            if (prog.aPos >= 0) {
+                GLES30.glEnableVertexAttribArray(prog.aPos)
+                GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, 48, 0)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindVertexArray(shadowVaoId)
+        }
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
     }
 
     fun drawPositionsOnly(aPos: Int) {
-        if (vertexCount == 0) return
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glEnableVertexAttribArray(aPos)
-        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 48, 0)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+        if (vertexCount == 0 || vboId == 0 || aPos < 0) return
+        if (posOnlyVaoId == 0 || posOnlyAttrib != aPos) {
+            if (posOnlyVaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                posOnlyVaoId = deleteBuf[0]
+                if (posOnlyVaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            posOnlyAttrib = aPos
+            GLES30.glBindVertexArray(posOnlyVaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            GLES30.glEnableVertexAttribArray(aPos)
+            GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 48, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindVertexArray(posOnlyVaoId)
+        }
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
     }
 
     fun dispose() {
+        if (terrainVaoId != 0) {
+            deleteBuf[0] = terrainVaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            terrainVaoId = 0
+            terrainVaoProgram = 0
+        }
+        if (shadowVaoId != 0) {
+            deleteBuf[0] = shadowVaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            shadowVaoId = 0
+            shadowVaoProgram = 0
+        }
+        if (posOnlyVaoId != 0) {
+            deleteBuf[0] = posOnlyVaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            posOnlyVaoId = 0
+            posOnlyAttrib = -1
+        }
         if (vboId != 0) {
             deleteBuf[0] = vboId
-            GLES20.glDeleteBuffers(1, deleteBuf, 0)
+            GLES30.glDeleteBuffers(1, deleteBuf, 0)
+            GlResourceTracker.onMeshDisposed(vertexCount, hadVao = false)
             vboId = 0
         }
     }
@@ -224,7 +382,9 @@ class CemeteryMeshSet(
 ) {
     fun dispose() {
         terrainMesh.dispose()
-        for (ch in terrainChunks) ch.dispose()
+        for (ch in terrainChunks) {
+            if (ch.mesh !== terrainMesh) ch.dispose()
+        }
         for (sb in staticBatches) sb.dispose()
         fenceCache.dispose()
         treeCache.dispose()
@@ -244,11 +404,11 @@ class CemeteryMeshSet(
         storeRoofMesh.dispose()
         stepsMesh.dispose()
         if (fogMaskTexId != 0) {
-            GLES20.glDeleteTextures(1, intArrayOf(fogMaskTexId), 0)
+            GlTextureHelper.deleteTexture(fogMaskTexId)
             fogMaskTexId = 0
         }
         if (wallLightMaskTexId != 0) {
-            GLES20.glDeleteTextures(1, intArrayOf(wallLightMaskTexId), 0)
+            GlTextureHelper.deleteTexture(wallLightMaskTexId)
             wallLightMaskTexId = 0
         }
     }
@@ -587,11 +747,12 @@ object MeshBuilder {
             totalFlatTris += emitFlatQuad(terrain, minX, maxX, minY, maxY)
         }
         val flatArray = terrain.toArray()
+        val sharedTerrainMesh = TerrainGlMesh(flatArray)
         val halfW = (maxX - minX) * 0.5f
         val halfH = (maxY - minY) * 0.5f
         val terrainChunks = listOf(
             TerrainChunk(
-                mesh = TerrainGlMesh(flatArray),
+                mesh = sharedTerrainMesh,
                 centerX = (minX + maxX) * 0.5f,
                 centerZ = (minY + maxY) * 0.5f,
                 boundingRadius = hypot(halfW, halfH),
@@ -675,7 +836,7 @@ object MeshBuilder {
         )
 
         return CemeteryMeshSet(
-            terrainMesh = TerrainGlMesh(terrain.toArray()),
+            terrainMesh = sharedTerrainMesh,
             terrainChunks = terrainChunks,
             spatialGrid = spatialGrid,
             staticBatches = staticBatches,

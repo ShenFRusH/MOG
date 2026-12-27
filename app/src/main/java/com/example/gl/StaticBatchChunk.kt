@@ -35,6 +35,57 @@ class StaticBatchChunk(
     }
 }
 
+class PreparedStaticBatchDraw(
+    var vertexData: FloatArray?,
+    val texId: Int,
+    val spec: Float,
+    val isCuttable: Boolean,
+    val isFence: Boolean,
+    val alphaCutoff: Float,
+    val isTree: Boolean = false
+)
+
+class PreparedStaticBatchChunk(
+    val centerX: Float,
+    val centerZ: Float,
+    val boundingRadius: Float,
+    val draws: ArrayList<PreparedStaticBatchDraw>
+) {
+    fun releaseCpuArrays() {
+        for (i in draws.indices) draws[i].vertexData = null
+        draws.clear()
+    }
+}
+
+fun uploadStaticBatchChunk(prepared: PreparedStaticBatchChunk): StaticBatchChunk {
+    val uploaded = ArrayList<StaticBatchDraw>(prepared.draws.size)
+    for (i in prepared.draws.indices) {
+        val d = prepared.draws[i]
+        val arr = d.vertexData
+        if (arr != null && arr.isNotEmpty()) {
+            uploaded.add(
+                StaticBatchDraw(
+                    mesh = BatchedGlMesh(arr),
+                    texId = d.texId,
+                    spec = d.spec,
+                    isCuttable = d.isCuttable,
+                    isFence = d.isFence,
+                    alphaCutoff = d.alphaCutoff,
+                    isTree = d.isTree
+                )
+            )
+            d.vertexData = null
+        }
+    }
+    prepared.releaseCpuArrays()
+    return StaticBatchChunk(
+        centerX = prepared.centerX,
+        centerZ = prepared.centerZ,
+        boundingRadius = prepared.boundingRadius,
+        draws = uploaded
+    )
+}
+
 /**
  * Pure-Kotlin predicate deciding which Level 1 obstacles can be statically batched into
  * immutable world-space chunks.
@@ -86,14 +137,14 @@ private data class BatchBucketKey(
     val isTree: Boolean
 )
 
-internal fun buildStaticBatchChunks(
+internal fun prepareStaticBatchChunksCpu(
     l1: Level1Data,
     floor: DungeonFloor,
     textures: TextureAtlas,
     grid: Level1SpatialGrid,
     rawSliceCollector: MutableList<TriangleMeshSliceSource>? = null
-): List<StaticBatchChunk> {
-    val chunks = ArrayList<StaticBatchChunk>(grid.chunkCount)
+): ArrayList<PreparedStaticBatchChunk> {
+    val chunks = ArrayList<PreparedStaticBatchChunk>(grid.chunkCount)
     val t = BatchTransform()
 
     for (cy in 0 until grid.chunkRows) {
@@ -294,14 +345,14 @@ internal fun buildStaticBatchChunks(
                 appendBareBushGeometry(accBush, t, np.scale, np.variant)
             }
 
-            val draws = ArrayList<StaticBatchDraw>(buckets.size)
+            val draws = ArrayList<PreparedStaticBatchDraw>(buckets.size)
             for ((key, acc) in buckets) {
                 if (acc.floatCount == 0) continue
                 val meshArr = acc.toArray()
                 rawSliceCollector?.add(TriangleMeshSliceSource(meshArr, stride = 11))
                 draws.add(
-                    StaticBatchDraw(
-                        mesh = BatchedGlMesh(meshArr),
+                    PreparedStaticBatchDraw(
+                        vertexData = meshArr,
                         texId = key.texId,
                         spec = key.specTenths / 10f,
                         isCuttable = key.isCuttable,
@@ -312,7 +363,7 @@ internal fun buildStaticBatchChunks(
                 )
             }
             draws.sortWith(
-                compareBy<StaticBatchDraw>(
+                compareBy<PreparedStaticBatchDraw>(
                     { it.isCuttable },
                     { it.alphaCutoff > 0.001f },
                     { it.texId },
@@ -320,7 +371,7 @@ internal fun buildStaticBatchChunks(
                 )
             )
             chunks.add(
-                StaticBatchChunk(
+                PreparedStaticBatchChunk(
                     centerX = grid.chunkCenterX(cx),
                     centerZ = grid.chunkCenterZ(cy),
                     boundingRadius = grid.chunkBoundingRadius,
@@ -330,4 +381,19 @@ internal fun buildStaticBatchChunks(
         }
     }
     return chunks
+}
+
+fun buildStaticBatchChunks(
+    l1: Level1Data,
+    floor: DungeonFloor,
+    textures: TextureAtlas,
+    grid: Level1SpatialGrid,
+    rawSliceCollector: MutableList<TriangleMeshSliceSource>? = null
+): List<StaticBatchChunk> {
+    val prepared = prepareStaticBatchChunksCpu(l1, floor, textures, grid, rawSliceCollector)
+    val out = ArrayList<StaticBatchChunk>(prepared.size)
+    for (i in prepared.indices) {
+        out.add(uploadStaticBatchChunk(prepared[i]))
+    }
+    return out
 }

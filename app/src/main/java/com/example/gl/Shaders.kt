@@ -1,12 +1,12 @@
 package com.example.gl
 
 import android.graphics.Color
-import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.Matrix
 
 /**
- * OpenGL ES 2.0 Cook-Torrance GGX PBR shader with:
- * - Screen-space cotangent-frame tangent-space normal mapping (`GL_OES_standard_derivatives`)
+ * OpenGL ES 3.0 Cook-Torrance GGX PBR shader (GLSL ES 300 es) with:
+ * - Screen-space cotangent-frame tangent-space normal mapping (core `dFdx`/`dFdy`)
  * - Packed ORM maps (R = AO, G = Roughness, B = Metallic) with rust/brass/gap profiles
  * - Procedural dark-medieval dungeon IBL reflections
  * - World-space macro noise & dampness breakup on stone surfaces
@@ -111,66 +111,66 @@ class LitProgram {
     }
 
     init {
-        val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
-        val fs = compileGlShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SRC)
-        programId = linkGlProgram(vs, fs)
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "LitVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, FRAGMENT_SRC, "LitFS")
+        programId = linkGlProgram(vs, fs, "LitProgram")
 
-        aPos = GLES20.glGetAttribLocation(programId, "aPos")
-        aNormal = GLES20.glGetAttribLocation(programId, "aNormal")
-        aUv = GLES20.glGetAttribLocation(programId, "aUv")
-        aColor = GLES20.glGetAttribLocation(programId, "aColor")
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        aNormal = GLES30.glGetAttribLocation(programId, "aNormal")
+        aUv = GLES30.glGetAttribLocation(programId, "aUv")
+        aColor = GLES30.glGetAttribLocation(programId, "aColor")
 
-        uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
-        uModel = GLES20.glGetUniformLocation(programId, "uModel")
-        uLightSpace = GLES20.glGetUniformLocation(programId, "uLightSpace")
-        uTex = GLES20.glGetUniformLocation(programId, "uTex")
-        uNormalMap = GLES20.glGetUniformLocation(programId, "uNormalMap")
-        uOrmMap = GLES20.glGetUniformLocation(programId, "uOrmMap")
-        uShadowMap = GLES20.glGetUniformLocation(programId, "uShadowMap")
-        uTint = GLES20.glGetUniformLocation(programId, "uTint")
-        uAmbient = GLES20.glGetUniformLocation(programId, "uAmbient")
-        uFogColor = GLES20.glGetUniformLocation(programId, "uFogColor")
-        uCameraPos = GLES20.glGetUniformLocation(programId, "uCameraPos")
-        uHeroPos = GLES20.glGetUniformLocation(programId, "uHeroPos")
-        uKeyLightDir = GLES20.glGetUniformLocation(programId, "uKeyLightDir")
-        uShadowDir = GLES20.glGetUniformLocation(programId, "uShadowDir")
-        uShadowCasterSlot = GLES20.glGetUniformLocation(programId, "uShadowCasterSlot")
-        uShadowCasterWeight = GLES20.glGetUniformLocation(programId, "uShadowCasterWeight")
-        uLightPos = GLES20.glGetUniformLocation(programId, "uLightPos")
-        uLightColor = GLES20.glGetUniformLocation(programId, "uLightColor")
-        uLightRadius = GLES20.glGetUniformLocation(programId, "uLightRadius")
-        uLightCount = GLES20.glGetUniformLocation(programId, "uLightCount")
-        uLightShaderOpt = GLES20.glGetUniformLocation(programId, "uLightShaderOpt")
-        uNormalMapsEnabled = GLES20.glGetUniformLocation(programId, "uNormalMapsEnabled")
-        uSpecStrength = GLES20.glGetUniformLocation(programId, "uSpecStrength")
-        uHitFlash = GLES20.glGetUniformLocation(programId, "uHitFlash")
-        uFogStart = GLES20.glGetUniformLocation(programId, "uFogStart")
-        uFogEnd = GLES20.glGetUniformLocation(programId, "uFogEnd")
-        uNormalScale = GLES20.glGetUniformLocation(programId, "uNormalScale")
-        uUseOrmMap = GLES20.glGetUniformLocation(programId, "uUseOrmMap")
-        uMacroNoise = GLES20.glGetUniformLocation(programId, "uMacroNoise")
-        uShadowStrength = GLES20.glGetUniformLocation(programId, "uShadowStrength")
-        uShadowTexelSize = GLES20.glGetUniformLocation(programId, "uShadowTexelSize")
-        uAlphaCutoff = GLES20.glGetUniformLocation(programId, "uAlphaCutoff")
-        uMoonIntensity = GLES20.glGetUniformLocation(programId, "uMoonIntensity")
-        uExposure = GLES20.glGetUniformLocation(programId, "uExposure")
-        uMinBrightness = GLES20.glGetUniformLocation(programId, "uMinBrightness")
-        uOpacity = GLES20.glGetUniformLocation(programId, "uOpacity")
-        uCutMode = GLES20.glGetUniformLocation(programId, "uCutMode")
-        uCutBlend = GLES20.glGetUniformLocation(programId, "uCutBlend")
-        uCutTargetPos = GLES20.glGetUniformLocation(programId, "uCutTargetPos")
-        uCutParams = GLES20.glGetUniformLocation(programId, "uCutParams")
-        uCutDebugZone = GLES20.glGetUniformLocation(programId, "uCutDebugZone")
-        uCutBoxCount = GLES20.glGetUniformLocation(programId, "uCutBoxCount")
-        uCutBoxRect0 = GLES20.glGetUniformLocation(programId, "uCutBoxRect0")
-        uCutBoxRect1 = GLES20.glGetUniformLocation(programId, "uCutBoxRect1")
-        uCutBoxRect2 = GLES20.glGetUniformLocation(programId, "uCutBoxRect2")
-        uCutBoxRect3 = GLES20.glGetUniformLocation(programId, "uCutBoxRect3")
-        uCutBoxBlend = GLES20.glGetUniformLocation(programId, "uCutBoxBlend")
-        uWallMaskTex = GLES20.glGetUniformLocation(programId, "uWallMaskTex")
-        uWallMaskBounds = GLES20.glGetUniformLocation(programId, "uWallMaskBounds")
-        uWallMaskMaxDist = GLES20.glGetUniformLocation(programId, "uWallMaskMaxDist")
-        uWallMaskEnabled = GLES20.glGetUniformLocation(programId, "uWallMaskEnabled")
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uModel = GLES30.glGetUniformLocation(programId, "uModel")
+        uLightSpace = GLES30.glGetUniformLocation(programId, "uLightSpace")
+        uTex = GLES30.glGetUniformLocation(programId, "uTex")
+        uNormalMap = GLES30.glGetUniformLocation(programId, "uNormalMap")
+        uOrmMap = GLES30.glGetUniformLocation(programId, "uOrmMap")
+        uShadowMap = GLES30.glGetUniformLocation(programId, "uShadowMap")
+        uTint = GLES30.glGetUniformLocation(programId, "uTint")
+        uAmbient = GLES30.glGetUniformLocation(programId, "uAmbient")
+        uFogColor = GLES30.glGetUniformLocation(programId, "uFogColor")
+        uCameraPos = GLES30.glGetUniformLocation(programId, "uCameraPos")
+        uHeroPos = GLES30.glGetUniformLocation(programId, "uHeroPos")
+        uKeyLightDir = GLES30.glGetUniformLocation(programId, "uKeyLightDir")
+        uShadowDir = GLES30.glGetUniformLocation(programId, "uShadowDir")
+        uShadowCasterSlot = GLES30.glGetUniformLocation(programId, "uShadowCasterSlot")
+        uShadowCasterWeight = GLES30.glGetUniformLocation(programId, "uShadowCasterWeight")
+        uLightPos = GLES30.glGetUniformLocation(programId, "uLightPos")
+        uLightColor = GLES30.glGetUniformLocation(programId, "uLightColor")
+        uLightRadius = GLES30.glGetUniformLocation(programId, "uLightRadius")
+        uLightCount = GLES30.glGetUniformLocation(programId, "uLightCount")
+        uLightShaderOpt = GLES30.glGetUniformLocation(programId, "uLightShaderOpt")
+        uNormalMapsEnabled = GLES30.glGetUniformLocation(programId, "uNormalMapsEnabled")
+        uSpecStrength = GLES30.glGetUniformLocation(programId, "uSpecStrength")
+        uHitFlash = GLES30.glGetUniformLocation(programId, "uHitFlash")
+        uFogStart = GLES30.glGetUniformLocation(programId, "uFogStart")
+        uFogEnd = GLES30.glGetUniformLocation(programId, "uFogEnd")
+        uNormalScale = GLES30.glGetUniformLocation(programId, "uNormalScale")
+        uUseOrmMap = GLES30.glGetUniformLocation(programId, "uUseOrmMap")
+        uMacroNoise = GLES30.glGetUniformLocation(programId, "uMacroNoise")
+        uShadowStrength = GLES30.glGetUniformLocation(programId, "uShadowStrength")
+        uShadowTexelSize = GLES30.glGetUniformLocation(programId, "uShadowTexelSize")
+        uAlphaCutoff = GLES30.glGetUniformLocation(programId, "uAlphaCutoff")
+        uMoonIntensity = GLES30.glGetUniformLocation(programId, "uMoonIntensity")
+        uExposure = GLES30.glGetUniformLocation(programId, "uExposure")
+        uMinBrightness = GLES30.glGetUniformLocation(programId, "uMinBrightness")
+        uOpacity = GLES30.glGetUniformLocation(programId, "uOpacity")
+        uCutMode = GLES30.glGetUniformLocation(programId, "uCutMode")
+        uCutBlend = GLES30.glGetUniformLocation(programId, "uCutBlend")
+        uCutTargetPos = GLES30.glGetUniformLocation(programId, "uCutTargetPos")
+        uCutParams = GLES30.glGetUniformLocation(programId, "uCutParams")
+        uCutDebugZone = GLES30.glGetUniformLocation(programId, "uCutDebugZone")
+        uCutBoxCount = GLES30.glGetUniformLocation(programId, "uCutBoxCount")
+        uCutBoxRect0 = GLES30.glGetUniformLocation(programId, "uCutBoxRect0")
+        uCutBoxRect1 = GLES30.glGetUniformLocation(programId, "uCutBoxRect1")
+        uCutBoxRect2 = GLES30.glGetUniformLocation(programId, "uCutBoxRect2")
+        uCutBoxRect3 = GLES30.glGetUniformLocation(programId, "uCutBoxRect3")
+        uCutBoxBlend = GLES30.glGetUniformLocation(programId, "uCutBoxBlend")
+        uWallMaskTex = GLES30.glGetUniformLocation(programId, "uWallMaskTex")
+        uWallMaskBounds = GLES30.glGetUniformLocation(programId, "uWallMaskBounds")
+        uWallMaskMaxDist = GLES30.glGetUniformLocation(programId, "uWallMaskMaxDist")
+        uWallMaskEnabled = GLES30.glGetUniformLocation(programId, "uWallMaskEnabled")
 
         defaultFlatNormalId = GlTextureHelper.upload2D(
             GlTextureHelper.createSolidBitmap(1, Color.rgb(128, 128, 255)),
@@ -219,12 +219,12 @@ class LitProgram {
         lastCutMode = 0
         lastCutBlend = 0f
         lastCutBoxCount = 0
-        GLES20.glUniform1f(uCutMode, 0f)
-        GLES20.glUniform1f(uCutBlend, 0f)
-        GLES20.glUniform1i(uCutBoxCount, 0)
-        GLES20.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
-        GLES20.glUniform1f(uCutDebugZone, 0f)
-        GLES20.glUniform1f(uWallMaskEnabled, 0f)
+        GLES30.glUniform1f(uCutMode, 0f)
+        GLES30.glUniform1f(uCutBlend, 0f)
+        GLES30.glUniform1i(uCutBoxCount, 0)
+        GLES30.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
+        GLES30.glUniform1f(uCutDebugZone, 0f)
+        GLES30.glUniform1f(uWallMaskEnabled, 0f)
     }
 
     fun setCutCone(
@@ -237,25 +237,25 @@ class LitProgram {
         targetZ: Float,
         debugZone: Boolean
     ) {
-        GLES20.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
-        GLES20.glUniform4f(
+        GLES30.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
+        GLES30.glUniform4f(
             uCutParams,
             heroRadiusM.coerceAtLeast(0f),
             screenRadiusM.coerceAtLeast(0f),
             rimM.coerceAtLeast(0f),
             behindGuardM.coerceAtLeast(0f)
         )
-        GLES20.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
+        GLES30.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
     }
 
     /** mode: 0 = off, 1 = solid cone cutaway (with back-face void seal), 2 = clip-only cone (thin iron fences). */
     fun setCutMode(mode: Int, blend: Float = 1f) {
         if (lastCutMode != mode) {
-            GLES20.glUniform1f(uCutMode, mode.toFloat())
+            GLES30.glUniform1f(uCutMode, mode.toFloat())
             lastCutMode = mode
         }
         if (mode > 0 && blend != lastCutBlend) {
-            GLES20.glUniform1f(uCutBlend, blend.coerceIn(0f, 1f))
+            GLES30.glUniform1f(uCutBlend, blend.coerceIn(0f, 1f))
             lastCutBlend = blend
         }
     }
@@ -263,14 +263,14 @@ class LitProgram {
     fun setCutBoxes(count: Int, rects: FloatArray? = null, blends: FloatArray? = null) {
         val safeCount = count.coerceIn(0, 4)
         if (safeCount == 0 && lastCutBoxCount == 0) return
-        GLES20.glUniform1i(uCutBoxCount, safeCount)
+        GLES30.glUniform1i(uCutBoxCount, safeCount)
         lastCutBoxCount = safeCount
         if (safeCount > 0 && rects != null && blends != null) {
-            GLES20.glUniform4f(uCutBoxRect0, rects[0], rects[1], rects[2], rects[3])
-            if (safeCount > 1) GLES20.glUniform4f(uCutBoxRect1, rects[4], rects[5], rects[6], rects[7])
-            if (safeCount > 2) GLES20.glUniform4f(uCutBoxRect2, rects[8], rects[9], rects[10], rects[11])
-            if (safeCount > 3) GLES20.glUniform4f(uCutBoxRect3, rects[12], rects[13], rects[14], rects[15])
-            GLES20.glUniform4f(
+            GLES30.glUniform4f(uCutBoxRect0, rects[0], rects[1], rects[2], rects[3])
+            if (safeCount > 1) GLES30.glUniform4f(uCutBoxRect1, rects[4], rects[5], rects[6], rects[7])
+            if (safeCount > 2) GLES30.glUniform4f(uCutBoxRect2, rects[8], rects[9], rects[10], rects[11])
+            if (safeCount > 3) GLES30.glUniform4f(uCutBoxRect3, rects[12], rects[13], rects[14], rects[15])
+            GLES30.glUniform4f(
                 uCutBoxBlend,
                 blends[0],
                 if (safeCount > 1) blends[1] else 0f,
@@ -290,16 +290,16 @@ class LitProgram {
         enabled: Boolean
     ) {
         if (!enabled || texId <= 0) {
-            GLES20.glUniform1f(uWallMaskEnabled, 0f)
+            GLES30.glUniform1f(uWallMaskEnabled, 0f)
             return
         }
-        GLES20.glUniform1i(uWallMaskTex, 4)
-        GLES20.glUniform4f(uWallMaskBounds, originX, originZ, invSpanX, invSpanZ)
-        GLES20.glUniform1f(uWallMaskMaxDist, maxDistMeters)
-        GLES20.glUniform1f(uWallMaskEnabled, 1f)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES30.glUniform1i(uWallMaskTex, 4)
+        GLES30.glUniform4f(uWallMaskBounds, originX, originZ, invSpanX, invSpanZ)
+        GLES30.glUniform1f(uWallMaskMaxDist, maxDistMeters)
+        GLES30.glUniform1f(uWallMaskEnabled, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
     fun draw(
@@ -318,7 +318,7 @@ class LitProgram {
         val sp = activeShadowProgram
         if (sp != null) {
             Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
-            GLES20.glUniformMatrix4fv(sp.uMvp, 1, false, scratchMvp, 0)
+            GLES30.glUniformMatrix4fv(sp.uMvp, 1, false, scratchMvp, 0)
             mesh.drawShadow(sp)
             shadowDrawCalls++
             shadowTriangleCount += mesh.vertexCount / 3
@@ -328,13 +328,13 @@ class LitProgram {
         bindMaterial(texId)
 
         Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
-        GLES20.glUniform3f(uTint, r, g, b)
-        GLES20.glUniform1f(uSpecStrength, spec)
-        GLES20.glUniform1f(uHitFlash, flash)
-        GLES20.glUniform1f(uAlphaCutoff, alphaCutoff)
-        GLES20.glUniform1f(uOpacity, opacity)
+        GLES30.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
+        GLES30.glUniform3f(uTint, r, g, b)
+        GLES30.glUniform1f(uSpecStrength, spec)
+        GLES30.glUniform1f(uHitFlash, flash)
+        GLES30.glUniform1f(uAlphaCutoff, alphaCutoff)
+        GLES30.glUniform1f(uOpacity, opacity)
         mesh.drawLit(this)
         drawCalls++
         triangleCount += mesh.vertexCount / 3
@@ -357,7 +357,7 @@ class LitProgram {
         val sp = activeShadowProgram
         if (sp != null) {
             Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
-            GLES20.glUniformMatrix4fv(sp.uMvp, 1, false, scratchMvp, 0)
+            GLES30.glUniformMatrix4fv(sp.uMvp, 1, false, scratchMvp, 0)
             mesh.drawShadow(sp)
             shadowDrawCalls++
             shadowTriangleCount += mesh.vertexCount / 3
@@ -367,13 +367,13 @@ class LitProgram {
         bindMaterial(texId)
 
         Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
-        GLES20.glUniform3f(uTint, r, g, b)
-        GLES20.glUniform1f(uSpecStrength, spec)
-        GLES20.glUniform1f(uHitFlash, flash)
-        GLES20.glUniform1f(uAlphaCutoff, alphaCutoff)
-        GLES20.glUniform1f(uOpacity, opacity)
+        GLES30.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
+        GLES30.glUniform3f(uTint, r, g, b)
+        GLES30.glUniform1f(uSpecStrength, spec)
+        GLES30.glUniform1f(uHitFlash, flash)
+        GLES30.glUniform1f(uAlphaCutoff, alphaCutoff)
+        GLES30.glUniform1f(uOpacity, opacity)
         mesh.drawLit(this)
         drawCalls++
         triangleCount += mesh.vertexCount / 3
@@ -388,34 +388,34 @@ class LitProgram {
             val hasOrm = hasEntry && useOrm[texId]
             val macro = hasEntry && useMacro[texId]
 
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, nId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, oId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, nId)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, oId)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
-            GLES20.glUniform1f(uNormalScale, nScale)
-            GLES20.glUniform1f(uUseOrmMap, if (hasOrm) 1f else 0f)
-            GLES20.glUniform1f(uMacroNoise, if (macro) 1f else 0f)
+            GLES30.glUniform1f(uNormalScale, nScale)
+            GLES30.glUniform1f(uUseOrmMap, if (hasOrm) 1f else 0f)
+            GLES30.glUniform1f(uMacroNoise, if (macro) 1f else 0f)
             lastBoundAlbedo = texId
         }
     }
 
     fun dispose() {
         val ids = intArrayOf(defaultFlatNormalId, defaultOrmId)
-        GLES20.glDeleteTextures(ids.size, ids, 0)
-        if (programId != 0) GLES20.glDeleteProgram(programId)
+        GlTextureHelper.deleteTextures(ids)
+        if (programId != 0) GLES30.glDeleteProgram(programId)
     }
 
     companion object {
         const val MAX_LIGHTS = 8
-        private const val VERTEX_SRC = """
-            attribute vec3 aPos;
-            attribute vec3 aNormal;
-            attribute vec2 aUv;
-            attribute vec3 aColor;
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
+            in vec3 aNormal;
+            in vec2 aUv;
+            in vec3 aColor;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uLightSpace;
@@ -427,12 +427,12 @@ class LitProgram {
             uniform vec4 uCutBoxRect2;
             uniform vec4 uCutBoxRect3;
             uniform vec4 uCutBoxBlend;
-            varying vec3 vWorldPos;
-            varying vec3 vNormal;
-            varying vec2 vUv;
-            varying vec3 vColor;
-            varying vec4 vLightSpacePos;
-            varying float vCutBlend;
+            out vec3 vWorldPos;
+            out vec3 vNormal;
+            out vec2 vUv;
+            out vec3 vColor;
+            out vec4 vLightSpacePos;
+            out float vCutBlend;
             void main() {
                 vec4 wp = uModel * vec4(aPos, 1.0);
                 vec3 wn = (uModel * vec4(aNormal, 0.0)).xyz;
@@ -461,9 +461,7 @@ class LitProgram {
             }
         """
 
-        // `#extension` must appear before any precision qualifier or declaration in GLSL ES 1.00.
-        private const val FRAGMENT_SRC = "#extension GL_OES_standard_derivatives : enable\n" +
-            """
+        internal const val FRAGMENT_SRC = """#version 300 es
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -515,12 +513,13 @@ uniform vec4 uWallMaskBounds;
 uniform float uWallMaskMaxDist;
 uniform float uWallMaskEnabled;
 
-varying vec3 vWorldPos;
-varying vec3 vNormal;
-varying vec2 vUv;
-varying vec3 vColor;
-varying vec4 vLightSpacePos;
-varying float vCutBlend;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUv;
+in vec3 vColor;
+in vec4 vLightSpacePos;
+in float vCutBlend;
+out vec4 fragColor;
 
 float sampleLightWallOcclusion(vec2 fragXZ, vec2 normalXZ, vec2 lightXZ) {
     if (uWallMaskEnabled < 0.5) return 1.0;
@@ -537,7 +536,7 @@ float sampleLightWallOcclusion(vec2 fragXZ, vec2 normalXZ, vec2 lightXZ) {
         vec2 p = startXZ + dir * t;
         vec2 uv = (p - uWallMaskBounds.xy) * uWallMaskBounds.zw;
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-            float dWall = texture2D(uWallMaskTex, uv).r * uWallMaskMaxDist;
+            float dWall = texture(uWallMaskTex, uv).r * uWallMaskMaxDist;
             minVis = min(minVis, smoothstep(0.015, 0.065, dWall));
             if (minVis <= 0.005) return 0.0;
             t += max(dWall * 0.85, 0.16);
@@ -566,7 +565,6 @@ float valueNoise(vec2 p) {
 }
 
 vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 mapN) {
-#ifdef GL_OES_standard_derivatives
     vec3 dp1 = dFdx(p);
     vec3 dp2 = dFdy(p);
     vec2 duv1 = dFdx(uv);
@@ -579,9 +577,6 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 mapN) {
     mat3 TBN = mat3(T * invmax, B * invmax, N);
     vec3 pn = TBN * mapN;
     return pn / max(length(pn), 0.0001);
-#else
-    return N;
-#endif
 }
 
 float distributionGGX(float ndh, float roughness) {
@@ -629,10 +624,10 @@ float sampleShadow(float ndlShadow) {
     float current = proj.z - bias;
     float o = uShadowTexelSize * 0.85;
     float litSum = 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o, -o)).rgb)) ? 1.0 : 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o, -o)).rgb)) ? 1.0 : 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o,  o)).rgb)) ? 1.0 : 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o,  o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2(-o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2( o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2(-o,  o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2( o,  o)).rgb)) ? 1.0 : 0.0;
     float pcf = litSum * 0.25;
     float fade = 1.0 - smoothstep(0.76, 0.98, edge);
     float shadow = mix(1.0 - uShadowStrength, 1.0, pcf);
@@ -691,7 +686,7 @@ void main() {
     } else if (uCutMode > 0.5 && uCutMode < 1.5 && !gl_FrontFacing) {
         discard;
     }
-    vec4 texel = texture2D(uTex, vUv);
+    vec4 texel = texture(uTex, vUv);
     if (uAlphaCutoff > 0.001 && texel.a < uAlphaCutoff) discard;
     if (cutBackCore) {
         vec3 coreCol = vec3(0.068, 0.072, 0.084) * (0.65 + 0.35 * texel.rgb) * (vec3(0.75) + uAmbient * 2.0) * uExposure;
@@ -703,7 +698,7 @@ void main() {
         if (uCutDebugZone > 0.5) {
             coreCol = mix(coreCol, vec3(0.98, 0.24, 0.14), 0.65);
         }
-        gl_FragColor = vec4(coreCol, uOpacity);
+        fragColor = vec4(coreCol, uOpacity);
         return;
     }
     vec3 albedoSrgb = clamp(texel.rgb * uTint * vColor, 0.0, 1.0);
@@ -714,7 +709,7 @@ void main() {
     float camDistSq = dot(toCam, toCam);
     vec3 N = geomN;
     if (uNormalMapsEnabled > 0.5 && uNormalScale > 0.001 && camDistSq < 400.0) {
-        vec3 mapN = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
+        vec3 mapN = texture(uNormalMap, vUv).xyz * 2.0 - 1.0;
         mapN.xy *= uNormalScale;
         N = perturbNormal(geomN, vWorldPos, vUv, normalize(mapN));
     }
@@ -723,7 +718,7 @@ void main() {
     float roughness = 0.78;
     float metallic = 0.0;
     if (uUseOrmMap > 0.5) {
-        vec3 orm = texture2D(uOrmMap, vUv).rgb;
+        vec3 orm = texture(uOrmMap, vUv).rgb;
         texAo = orm.r;
         roughness = clamp(orm.g, 0.08, 0.98);
         metallic = clamp(orm.b, 0.0, 1.0);
@@ -859,7 +854,7 @@ void main() {
     }
     color = mix(color, uFogColor, fogFactor);
 
-    gl_FragColor = vec4(color, uOpacity);
+    fragColor = vec4(color, uOpacity);
 }
 """
     }
@@ -885,30 +880,30 @@ class UnlitProgram {
     private var lastCutBlend: Float = 0f
 
     init {
-        val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
-        val fs = compileGlShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SRC)
-        programId = linkGlProgram(vs, fs)
-        aPos = GLES20.glGetAttribLocation(programId, "aPos")
-        aUv = GLES20.glGetAttribLocation(programId, "aUv")
-        uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
-        uModel = GLES20.glGetUniformLocation(programId, "uModel")
-        uTex = GLES20.glGetUniformLocation(programId, "uTex")
-        uColor = GLES20.glGetUniformLocation(programId, "uColor")
-        uCameraPos = GLES20.glGetUniformLocation(programId, "uCameraPos")
-        uCutMode = GLES20.glGetUniformLocation(programId, "uCutMode")
-        uCutBlend = GLES20.glGetUniformLocation(programId, "uCutBlend")
-        uCutTargetPos = GLES20.glGetUniformLocation(programId, "uCutTargetPos")
-        uCutParams = GLES20.glGetUniformLocation(programId, "uCutParams")
-        uCutDebugZone = GLES20.glGetUniformLocation(programId, "uCutDebugZone")
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "UnlitVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, FRAGMENT_SRC, "UnlitFS")
+        programId = linkGlProgram(vs, fs, "UnlitProgram")
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        aUv = GLES30.glGetAttribLocation(programId, "aUv")
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uModel = GLES30.glGetUniformLocation(programId, "uModel")
+        uTex = GLES30.glGetUniformLocation(programId, "uTex")
+        uColor = GLES30.glGetUniformLocation(programId, "uColor")
+        uCameraPos = GLES30.glGetUniformLocation(programId, "uCameraPos")
+        uCutMode = GLES30.glGetUniformLocation(programId, "uCutMode")
+        uCutBlend = GLES30.glGetUniformLocation(programId, "uCutBlend")
+        uCutTargetPos = GLES30.glGetUniformLocation(programId, "uCutTargetPos")
+        uCutParams = GLES30.glGetUniformLocation(programId, "uCutParams")
+        uCutDebugZone = GLES30.glGetUniformLocation(programId, "uCutDebugZone")
     }
 
     fun resetFrameState() {
         lastCutMode = 0
         lastCutBlend = 0f
-        GLES20.glUniform1f(uCutMode, 0f)
-        GLES20.glUniform1f(uCutBlend, 0f)
-        GLES20.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
-        GLES20.glUniform1f(uCutDebugZone, 0f)
+        GLES30.glUniform1f(uCutMode, 0f)
+        GLES30.glUniform1f(uCutBlend, 0f)
+        GLES30.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
+        GLES30.glUniform1f(uCutDebugZone, 0f)
     }
 
     fun setCutCone(
@@ -924,44 +919,44 @@ class UnlitProgram {
         targetZ: Float,
         debugZone: Boolean
     ) {
-        GLES20.glUniform3f(uCameraPos, camX, camY, camZ)
-        GLES20.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
-        GLES20.glUniform4f(
+        GLES30.glUniform3f(uCameraPos, camX, camY, camZ)
+        GLES30.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
+        GLES30.glUniform4f(
             uCutParams,
             heroRadiusM.coerceAtLeast(0f),
             screenRadiusM.coerceAtLeast(0f),
             rimM.coerceAtLeast(0f),
             behindGuardM.coerceAtLeast(0f)
         )
-        GLES20.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
+        GLES30.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
     }
 
     /** mode: 0 = off, 1 = solid cone cutaway (with back-face seal), 2 = clip-only cone. */
     fun setCutMode(mode: Int, blend: Float = 1f) {
         if (lastCutMode != mode) {
-            GLES20.glUniform1f(uCutMode, mode.toFloat())
+            GLES30.glUniform1f(uCutMode, mode.toFloat())
             lastCutMode = mode
         }
         val clamped = blend.coerceIn(0f, 1f)
         if (mode > 0 && clamped != lastCutBlend) {
-            GLES20.glUniform1f(uCutBlend, clamped)
+            GLES30.glUniform1f(uCutBlend, clamped)
             lastCutBlend = clamped
         }
     }
 
     fun dispose() {
-        if (programId != 0) GLES20.glDeleteProgram(programId)
+        if (programId != 0) GLES30.glDeleteProgram(programId)
     }
 
     companion object {
-        private const val VERTEX_SRC = """
-            attribute vec3 aPos;
-            attribute vec2 aUv;
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
+            in vec2 aUv;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform float uCutMode;
-            varying vec2 vUv;
-            varying vec3 vWorldPos;
+            out vec2 vUv;
+            out vec3 vWorldPos;
             void main() {
                 vUv = aUv;
                 if (uCutMode > 0.5) {
@@ -973,7 +968,7 @@ class UnlitProgram {
             }
         """
 
-        private const val FRAGMENT_SRC = """
+        internal const val FRAGMENT_SRC = """#version 300 es
             #ifdef GL_FRAGMENT_PRECISION_HIGH
             precision highp float;
             #else
@@ -987,10 +982,11 @@ class UnlitProgram {
             uniform vec3 uCutTargetPos;
             uniform vec4 uCutParams;
             uniform float uCutDebugZone;
-            varying vec2 vUv;
-            varying vec3 vWorldPos;
+            in vec2 vUv;
+            in vec3 vWorldPos;
+            out vec4 fragColor;
             void main() {
-                vec4 t = texture2D(uTex, vUv);
+                vec4 t = texture(uTex, vUv);
                 vec3 col = t.rgb * uColor.rgb;
                 float outAlpha = t.a * uColor.a;
                 if (uCutMode > 0.5 && uCutBlend > 0.002 && (uCutParams.x > 0.01 || uCutParams.y > 0.01)) {
@@ -1030,7 +1026,7 @@ class UnlitProgram {
                 } else if (uCutMode > 0.5 && uCutMode < 1.5 && !gl_FrontFacing) {
                     discard;
                 }
-                gl_FragColor = vec4(col, outAlpha);
+                fragColor = vec4(col, outAlpha);
             }
         """
     }
@@ -1045,28 +1041,28 @@ class BatchedFlameProgram {
     val uTex: Int
 
     init {
-        val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
-        val fs = compileGlShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SRC)
-        programId = linkGlProgram(vs, fs)
-        aPos = GLES20.glGetAttribLocation(programId, "aPos")
-        aUv = GLES20.glGetAttribLocation(programId, "aUv")
-        aColor = GLES20.glGetAttribLocation(programId, "aColor")
-        uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
-        uTex = GLES20.glGetUniformLocation(programId, "uTex")
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "FlameVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, FRAGMENT_SRC, "FlameFS")
+        programId = linkGlProgram(vs, fs, "BatchedFlameProgram")
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        aUv = GLES30.glGetAttribLocation(programId, "aUv")
+        aColor = GLES30.glGetAttribLocation(programId, "aColor")
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uTex = GLES30.glGetUniformLocation(programId, "uTex")
     }
 
     fun dispose() {
-        if (programId != 0) GLES20.glDeleteProgram(programId)
+        if (programId != 0) GLES30.glDeleteProgram(programId)
     }
 
     companion object {
-        private const val VERTEX_SRC = """
-            attribute vec3 aPos;
-            attribute vec2 aUv;
-            attribute vec4 aColor;
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
+            in vec2 aUv;
+            in vec4 aColor;
             uniform mat4 uMvp;
-            varying vec2 vUv;
-            varying vec4 vColor;
+            out vec2 vUv;
+            out vec4 vColor;
             void main() {
                 vUv = aUv;
                 vColor = aColor;
@@ -1074,14 +1070,15 @@ class BatchedFlameProgram {
             }
         """
 
-        private const val FRAGMENT_SRC = """
+        internal const val FRAGMENT_SRC = """#version 300 es
             precision mediump float;
             uniform sampler2D uTex;
-            varying vec2 vUv;
-            varying vec4 vColor;
+            in vec2 vUv;
+            in vec4 vColor;
+            out vec4 fragColor;
             void main() {
-                vec4 t = texture2D(uTex, vUv);
-                gl_FragColor = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
+                vec4 t = texture(uTex, vUv);
+                fragColor = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
             }
         """
     }
@@ -1138,77 +1135,77 @@ class TerrainProgram {
     val uWallMaskEnabled: Int
 
     init {
-        val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
-        val fs = compileGlShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SRC)
-        programId = linkGlProgram(vs, fs)
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "TerrainVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, FRAGMENT_SRC, "TerrainFS")
+        programId = linkGlProgram(vs, fs, "TerrainProgram")
 
-        aPos = GLES20.glGetAttribLocation(programId, "aPos")
-        aNormal = GLES20.glGetAttribLocation(programId, "aNormal")
-        aUv = GLES20.glGetAttribLocation(programId, "aUv")
-        aWeights = GLES20.glGetAttribLocation(programId, "aWeights")
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        aNormal = GLES30.glGetAttribLocation(programId, "aNormal")
+        aUv = GLES30.glGetAttribLocation(programId, "aUv")
+        aWeights = GLES30.glGetAttribLocation(programId, "aWeights")
 
-        uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
-        uModel = GLES20.glGetUniformLocation(programId, "uModel")
-        uLightSpace = GLES20.glGetUniformLocation(programId, "uLightSpace")
-        uMudTex = GLES20.glGetUniformLocation(programId, "uMudTex")
-        uGrassTex = GLES20.glGetUniformLocation(programId, "uGrassTex")
-        uLeavesTex = GLES20.glGetUniformLocation(programId, "uLeavesTex")
-        uMud2Tex = GLES20.glGetUniformLocation(programId, "uMud2Tex")
-        uMudNorm = GLES20.glGetUniformLocation(programId, "uMudNorm")
-        uGrassNorm = GLES20.glGetUniformLocation(programId, "uGrassNorm")
-        uLeavesNorm = GLES20.glGetUniformLocation(programId, "uLeavesNorm")
-        uShadowMap = GLES20.glGetUniformLocation(programId, "uShadowMap")
-        uAmbient = GLES20.glGetUniformLocation(programId, "uAmbient")
-        uFogColor = GLES20.glGetUniformLocation(programId, "uFogColor")
-        uCameraPos = GLES20.glGetUniformLocation(programId, "uCameraPos")
-        uHeroPos = GLES20.glGetUniformLocation(programId, "uHeroPos")
-        uKeyLightDir = GLES20.glGetUniformLocation(programId, "uKeyLightDir")
-        uShadowDir = GLES20.glGetUniformLocation(programId, "uShadowDir")
-        uShadowCasterSlot = GLES20.glGetUniformLocation(programId, "uShadowCasterSlot")
-        uShadowCasterWeight = GLES20.glGetUniformLocation(programId, "uShadowCasterWeight")
-        uLightPos = GLES20.glGetUniformLocation(programId, "uLightPos")
-        uLightColor = GLES20.glGetUniformLocation(programId, "uLightColor")
-        uLightRadius = GLES20.glGetUniformLocation(programId, "uLightRadius")
-        uLightCount = GLES20.glGetUniformLocation(programId, "uLightCount")
-        uLightShaderOpt = GLES20.glGetUniformLocation(programId, "uLightShaderOpt")
-        uNormalMapsEnabled = GLES20.glGetUniformLocation(programId, "uNormalMapsEnabled")
-        uFogStart = GLES20.glGetUniformLocation(programId, "uFogStart")
-        uFogEnd = GLES20.glGetUniformLocation(programId, "uFogEnd")
-        uShadowStrength = GLES20.glGetUniformLocation(programId, "uShadowStrength")
-        uShadowTexelSize = GLES20.glGetUniformLocation(programId, "uShadowTexelSize")
-        uMoonIntensity = GLES20.glGetUniformLocation(programId, "uMoonIntensity")
-        uExposure = GLES20.glGetUniformLocation(programId, "uExposure")
-        uMinBrightness = GLES20.glGetUniformLocation(programId, "uMinBrightness")
-        uGroundDetail = GLES20.glGetUniformLocation(programId, "uGroundDetail")
-        uFogGroundDensity = GLES20.glGetUniformLocation(programId, "uFogGroundDensity")
-        uGroundMistStrength = GLES20.glGetUniformLocation(programId, "uGroundMistStrength")
-        uHeroClearRadius = GLES20.glGetUniformLocation(programId, "uHeroClearRadius")
-        uFogDriftSpeed = GLES20.glGetUniformLocation(programId, "uFogDriftSpeed")
-        uTime = GLES20.glGetUniformLocation(programId, "uTime")
-        uWallMaskTex = GLES20.glGetUniformLocation(programId, "uWallMaskTex")
-        uWallMaskBounds = GLES20.glGetUniformLocation(programId, "uWallMaskBounds")
-        uWallMaskMaxDist = GLES20.glGetUniformLocation(programId, "uWallMaskMaxDist")
-        uWallMaskEnabled = GLES20.glGetUniformLocation(programId, "uWallMaskEnabled")
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uModel = GLES30.glGetUniformLocation(programId, "uModel")
+        uLightSpace = GLES30.glGetUniformLocation(programId, "uLightSpace")
+        uMudTex = GLES30.glGetUniformLocation(programId, "uMudTex")
+        uGrassTex = GLES30.glGetUniformLocation(programId, "uGrassTex")
+        uLeavesTex = GLES30.glGetUniformLocation(programId, "uLeavesTex")
+        uMud2Tex = GLES30.glGetUniformLocation(programId, "uMud2Tex")
+        uMudNorm = GLES30.glGetUniformLocation(programId, "uMudNorm")
+        uGrassNorm = GLES30.glGetUniformLocation(programId, "uGrassNorm")
+        uLeavesNorm = GLES30.glGetUniformLocation(programId, "uLeavesNorm")
+        uShadowMap = GLES30.glGetUniformLocation(programId, "uShadowMap")
+        uAmbient = GLES30.glGetUniformLocation(programId, "uAmbient")
+        uFogColor = GLES30.glGetUniformLocation(programId, "uFogColor")
+        uCameraPos = GLES30.glGetUniformLocation(programId, "uCameraPos")
+        uHeroPos = GLES30.glGetUniformLocation(programId, "uHeroPos")
+        uKeyLightDir = GLES30.glGetUniformLocation(programId, "uKeyLightDir")
+        uShadowDir = GLES30.glGetUniformLocation(programId, "uShadowDir")
+        uShadowCasterSlot = GLES30.glGetUniformLocation(programId, "uShadowCasterSlot")
+        uShadowCasterWeight = GLES30.glGetUniformLocation(programId, "uShadowCasterWeight")
+        uLightPos = GLES30.glGetUniformLocation(programId, "uLightPos")
+        uLightColor = GLES30.glGetUniformLocation(programId, "uLightColor")
+        uLightRadius = GLES30.glGetUniformLocation(programId, "uLightRadius")
+        uLightCount = GLES30.glGetUniformLocation(programId, "uLightCount")
+        uLightShaderOpt = GLES30.glGetUniformLocation(programId, "uLightShaderOpt")
+        uNormalMapsEnabled = GLES30.glGetUniformLocation(programId, "uNormalMapsEnabled")
+        uFogStart = GLES30.glGetUniformLocation(programId, "uFogStart")
+        uFogEnd = GLES30.glGetUniformLocation(programId, "uFogEnd")
+        uShadowStrength = GLES30.glGetUniformLocation(programId, "uShadowStrength")
+        uShadowTexelSize = GLES30.glGetUniformLocation(programId, "uShadowTexelSize")
+        uMoonIntensity = GLES30.glGetUniformLocation(programId, "uMoonIntensity")
+        uExposure = GLES30.glGetUniformLocation(programId, "uExposure")
+        uMinBrightness = GLES30.glGetUniformLocation(programId, "uMinBrightness")
+        uGroundDetail = GLES30.glGetUniformLocation(programId, "uGroundDetail")
+        uFogGroundDensity = GLES30.glGetUniformLocation(programId, "uFogGroundDensity")
+        uGroundMistStrength = GLES30.glGetUniformLocation(programId, "uGroundMistStrength")
+        uHeroClearRadius = GLES30.glGetUniformLocation(programId, "uHeroClearRadius")
+        uFogDriftSpeed = GLES30.glGetUniformLocation(programId, "uFogDriftSpeed")
+        uTime = GLES30.glGetUniformLocation(programId, "uTime")
+        uWallMaskTex = GLES30.glGetUniformLocation(programId, "uWallMaskTex")
+        uWallMaskBounds = GLES30.glGetUniformLocation(programId, "uWallMaskBounds")
+        uWallMaskMaxDist = GLES30.glGetUniformLocation(programId, "uWallMaskMaxDist")
+        uWallMaskEnabled = GLES30.glGetUniformLocation(programId, "uWallMaskEnabled")
     }
 
     fun dispose() {
-        if (programId != 0) GLES20.glDeleteProgram(programId)
+        if (programId != 0) GLES30.glDeleteProgram(programId)
     }
 
     companion object {
-        private const val VERTEX_SRC = """
-            attribute vec3 aPos;
-            attribute vec3 aNormal;
-            attribute vec2 aUv;
-            attribute vec4 aWeights;
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
+            in vec3 aNormal;
+            in vec2 aUv;
+            in vec4 aWeights;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uLightSpace;
-            varying vec3 vWorldPos;
-            varying vec3 vNormal;
-            varying vec2 vUv;
-            varying vec4 vWeights;
-            varying vec4 vLightSpacePos;
+            out vec3 vWorldPos;
+            out vec3 vNormal;
+            out vec2 vUv;
+            out vec4 vWeights;
+            out vec4 vLightSpacePos;
             void main() {
                 vec4 wp = uModel * vec4(aPos, 1.0);
                 vWorldPos = wp.xyz;
@@ -1221,7 +1218,7 @@ class TerrainProgram {
             }
         """
 
-        private const val FRAGMENT_SRC = """
+        internal const val FRAGMENT_SRC = """#version 300 es
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -1257,9 +1254,10 @@ uniform vec4 uWallMaskBounds;
 uniform float uWallMaskMaxDist;
 uniform float uWallMaskEnabled;
 
-varying vec3 vWorldPos;
-varying vec2 vUv;
-varying vec4 vLightSpacePos;
+in vec3 vWorldPos;
+in vec2 vUv;
+in vec4 vLightSpacePos;
+out vec4 fragColor;
 
 float sampleTerrainWallOcclusion(vec2 fragXZ, vec2 lightXZ) {
     if (uWallMaskEnabled < 0.5) return 1.0;
@@ -1276,7 +1274,7 @@ float sampleTerrainWallOcclusion(vec2 fragXZ, vec2 lightXZ) {
         vec2 p = startXZ + dir * t;
         vec2 uv = (p - uWallMaskBounds.xy) * uWallMaskBounds.zw;
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-            float dWall = texture2D(uWallMaskTex, uv).r * uWallMaskMaxDist;
+            float dWall = texture(uWallMaskTex, uv).r * uWallMaskMaxDist;
             minVis = min(minVis, smoothstep(0.015, 0.065, dWall));
             if (minVis <= 0.005) return 0.0;
             t += max(dWall * 0.85, 0.16);
@@ -1302,10 +1300,10 @@ float sampleShadow(float ndlShadow) {
     float current = proj.z - bias;
     float o = uShadowTexelSize * 0.85;
     float litSum = 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o, -o)).rgb)) ? 1.0 : 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o, -o)).rgb)) ? 1.0 : 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2(-o,  o)).rgb)) ? 1.0 : 0.0;
-    litSum += (current <= unpackDepth(texture2D(uShadowMap, proj.xy + vec2( o,  o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2(-o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2( o, -o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2(-o,  o)).rgb)) ? 1.0 : 0.0;
+    litSum += (current <= unpackDepth(texture(uShadowMap, proj.xy + vec2( o,  o)).rgb)) ? 1.0 : 0.0;
     float pcf = litSum * 0.25;
     float fade = 1.0 - smoothstep(0.76, 0.98, edge);
     float shadow = mix(1.0 - uShadowStrength, 1.0, pcf);
@@ -1318,7 +1316,7 @@ vec3 acesFilm(vec3 x) {
 
 void main() {
     // Ultra-cheap flat static floor: single repeating texture anchored to origin (0, 0)
-    vec3 albedoSrgb = texture2D(uMudTex, vUv).rgb;
+    vec3 albedoSrgb = texture(uMudTex, vUv).rgb;
     vec3 albedo = albedoSrgb * albedoSrgb;
 
     vec3 keyL = normalize(uKeyLightDir);
@@ -1359,7 +1357,7 @@ void main() {
     float fogFactor = clamp((heroDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
     fogFactor = fogFactor * fogFactor * (3.0 - 2.0 * fogFactor);
     color = mix(color, uFogColor, fogFactor);
-    gl_FragColor = vec4(color, 1.0);
+    fragColor = vec4(color, 1.0);
 }
 """
     }
@@ -1387,35 +1385,35 @@ class GroundFogProgram {
     val uStaticMaskTex: Int
 
     init {
-        val vs = compileGlShader(GLES20.GL_VERTEX_SHADER, VERTEX_SRC)
-        val fs = compileGlShader(GLES20.GL_FRAGMENT_SHADER, FRAGMENT_SRC)
-        programId = linkGlProgram(vs, fs)
-        aPos = GLES20.glGetAttribLocation(programId, "aPos")
-        uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
-        uLayerOffsetY = GLES20.glGetUniformLocation(programId, "uLayerOffsetY")
-        uFogBasic = GLES20.glGetUniformLocation(programId, "uFogBasic")
-        uFogTintY = GLES20.glGetUniformLocation(programId, "uFogTintY")
-        uHeroPos = GLES20.glGetUniformLocation(programId, "uHeroPos")
-        uHeroCutParams = GLES20.glGetUniformLocation(programId, "uHeroCutParams")
-        uMaskBounds = GLES20.glGetUniformLocation(programId, "uMaskBounds")
-        uSliceHeights = GLES20.glGetUniformLocation(programId, "uSliceHeights")
-        uCutParams = GLES20.glGetUniformLocation(programId, "uCutParams")
-        uTrailParams = GLES20.glGetUniformLocation(programId, "uTrailParams")
-        uHeroTrail = GLES20.glGetUniformLocation(programId, "uHeroTrail")
-        uNoiseTex = GLES20.glGetUniformLocation(programId, "uNoiseTex")
-        uStaticMaskTex = GLES20.glGetUniformLocation(programId, "uStaticMaskTex")
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "GroundFogVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, FRAGMENT_SRC, "GroundFogFS")
+        programId = linkGlProgram(vs, fs, "GroundFogProgram")
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uLayerOffsetY = GLES30.glGetUniformLocation(programId, "uLayerOffsetY")
+        uFogBasic = GLES30.glGetUniformLocation(programId, "uFogBasic")
+        uFogTintY = GLES30.glGetUniformLocation(programId, "uFogTintY")
+        uHeroPos = GLES30.glGetUniformLocation(programId, "uHeroPos")
+        uHeroCutParams = GLES30.glGetUniformLocation(programId, "uHeroCutParams")
+        uMaskBounds = GLES30.glGetUniformLocation(programId, "uMaskBounds")
+        uSliceHeights = GLES30.glGetUniformLocation(programId, "uSliceHeights")
+        uCutParams = GLES30.glGetUniformLocation(programId, "uCutParams")
+        uTrailParams = GLES30.glGetUniformLocation(programId, "uTrailParams")
+        uHeroTrail = GLES30.glGetUniformLocation(programId, "uHeroTrail")
+        uNoiseTex = GLES30.glGetUniformLocation(programId, "uNoiseTex")
+        uStaticMaskTex = GLES30.glGetUniformLocation(programId, "uStaticMaskTex")
     }
 
     fun dispose() {
-        if (programId != 0) GLES20.glDeleteProgram(programId)
+        if (programId != 0) GLES30.glDeleteProgram(programId)
     }
 
     companion object {
-        private const val VERTEX_SRC = """
-            attribute vec3 aPos;
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
             uniform mat4 uMvp;
             uniform float uLayerOffsetY;
-            varying vec3 vWorldPos;
+            out vec3 vWorldPos;
             void main() {
                 vec3 wp = vec3(aPos.x, aPos.y + uLayerOffsetY, aPos.z);
                 vWorldPos = wp;
@@ -1423,7 +1421,7 @@ class GroundFogProgram {
             }
         """
 
-        private const val FRAGMENT_SRC = """
+        internal const val FRAGMENT_SRC = """#version 300 es
             #ifdef GL_FRAGMENT_PRECISION_HIGH
             precision highp float;
             #else
@@ -1440,7 +1438,8 @@ class GroundFogProgram {
             uniform vec4 uHeroTrail[7];
             uniform sampler2D uNoiseTex;
             uniform sampler2D uStaticMaskTex;
-            varying vec3 vWorldPos;
+            in vec3 vWorldPos;
+            out vec4 fragColor;
 
             float capsuleCutFactor(vec2 p, vec3 segA, vec3 segB, float radiusM, float softM, float minVis, float noiseTerm) {
                 vec2 ab = segB.xy - segA.xy;
@@ -1461,7 +1460,7 @@ class GroundFogProgram {
             void main() {
                 vec2 p1 = vWorldPos.xz * 0.0264;
                 vec2 p2 = vWorldPos.xz * 0.0594 + vec2(0.0814, -0.1166);
-                float n = texture2D(uNoiseTex, p1).r * 0.62 + texture2D(uNoiseTex, p2).r * 0.38;
+                float n = texture(uNoiseTex, p1).r * 0.62 + texture(uNoiseTex, p2).r * 0.38;
                 float wispy = smoothstep(0.12, 0.70, n);
                 float dist = length(vWorldPos.xz - uHeroPos.xz);
 
@@ -1504,7 +1503,7 @@ class GroundFogProgram {
                 float signedDistM = 2.5;
                 if (uHeroCutParams.w > 0.5) {
                     vec2 maskUv = clamp((vWorldPos.xz - uMaskBounds.xy) * uMaskBounds.zw, vec2(0.0), vec2(1.0));
-                    vec3 slices = texture2D(uStaticMaskTex, maskUv).rgb;
+                    vec3 slices = texture(uStaticMaskTex, maskUv).rgb;
                     float fogY = uFogTintY.w;
                     float tLowMid = clamp((fogY - uSliceHeights.x) / max(uSliceHeights.y - uSliceHeights.x, 0.001), 0.0, 1.0);
                     float tMidHigh = clamp((fogY - uSliceHeights.y) / max(uSliceHeights.z - uSliceHeights.y, 0.001), 0.0, 1.0);
@@ -1530,44 +1529,52 @@ class GroundFogProgram {
                         dbgCol = mix(vec3(0.95, 0.72, 0.18), vec3(0.18, 0.88, 0.76), band);
                         dbgAlpha = max(dbgAlpha, 0.42);
                     }
-                    gl_FragColor = vec4(dbgCol, dbgAlpha);
+                    fragColor = vec4(dbgCol, dbgAlpha);
                     return;
                 }
 
                 float alpha = clamp(wispy * uFogBasic.x * farFade * playerCut * staticCut, 0.0, uFogBasic.y);
-                gl_FragColor = vec4(uFogTintY.rgb, alpha);
+                fragColor = vec4(uFogTintY.rgb, alpha);
             }
         """
     }
 }
 
-internal fun compileGlShader(type: Int, src: String): Int {
-    val shader = GLES20.glCreateShader(type)
-    GLES20.glShaderSource(shader, src)
-    GLES20.glCompileShader(shader)
+internal fun compileGlShader(type: Int, src: String, label: String = "shader"): Int {
+    val shader = GLES30.glCreateShader(type)
+    GLES30.glShaderSource(shader, src)
+    GLES30.glCompileShader(shader)
     val status = IntArray(1)
-    GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+    GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+    val log = GLES30.glGetShaderInfoLog(shader)
     if (status[0] == 0) {
-        val log = GLES20.glGetShaderInfoLog(shader)
-        GLES20.glDeleteShader(shader)
-        throw RuntimeException("Shader compile error: $log")
+        GlDiagnostics.recordShaderLog(label, log, isError = true)
+        GLES30.glDeleteShader(shader)
+        throw RuntimeException("Shader compile error [$label]: $log")
+    }
+    if (log.isNotBlank()) {
+        GlDiagnostics.recordShaderLog(label, log, isError = false)
     }
     return shader
 }
 
-internal fun linkGlProgram(vs: Int, fs: Int): Int {
-    val program = GLES20.glCreateProgram()
-    GLES20.glAttachShader(program, vs)
-    GLES20.glAttachShader(program, fs)
-    GLES20.glLinkProgram(program)
+internal fun linkGlProgram(vs: Int, fs: Int, label: String = "program"): Int {
+    val program = GLES30.glCreateProgram()
+    GLES30.glAttachShader(program, vs)
+    GLES30.glAttachShader(program, fs)
+    GLES30.glLinkProgram(program)
     val status = IntArray(1)
-    GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+    GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, status, 0)
+    val log = GLES30.glGetProgramInfoLog(program)
     if (status[0] == 0) {
-        val log = GLES20.glGetProgramInfoLog(program)
-        GLES20.glDeleteProgram(program)
-        throw RuntimeException("Program link error: $log")
+        GlDiagnostics.recordShaderLog(label, log, isError = true)
+        GLES30.glDeleteProgram(program)
+        throw RuntimeException("Program link error [$label]: $log")
     }
-    GLES20.glDeleteShader(vs)
-    GLES20.glDeleteShader(fs)
+    if (log.isNotBlank()) {
+        GlDiagnostics.recordShaderLog(label, log, isError = false)
+    }
+    GLES30.glDeleteShader(vs)
+    GLES30.glDeleteShader(fs)
     return program
 }

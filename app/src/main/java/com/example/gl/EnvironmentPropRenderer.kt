@@ -1,6 +1,6 @@
 package com.example.gl
 
-import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.Matrix
 import com.example.game.BrazierLight
 import com.example.game.ChestSim
@@ -93,9 +93,9 @@ internal class EnvironmentPropRenderer(
         if (rollDeg != 0f) Matrix.rotateM(model, 0, rollDeg, 0f, 0f, 1f)
         Matrix.scaleM(model, 0, sx, sy, sz)
         Matrix.multiplyMM(mvp, 0, vpMatrix, 0, model, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvp, 0)
-        GLES20.glUniform4f(unlit.uColor, r, g, b, a)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvp, 0)
+        GLES30.glUniform4f(unlit.uColor, r, g, b, a)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
         mesh.drawUnlit(unlit)
     }
 

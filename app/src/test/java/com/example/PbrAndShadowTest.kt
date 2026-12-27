@@ -195,4 +195,60 @@ class PbrAndShadowTest {
             assertEquals("out[13] not snapped for ($cx,$cy,$cz)", round(ty), ty, 1e-3f)
         }
     }
+
+    @Test
+    fun allShadersAreGlslEs300Compliant() {
+        val programs = listOf(
+            "LitVS" to com.example.gl.LitProgram.VERTEX_SRC,
+            "LitFS" to com.example.gl.LitProgram.FRAGMENT_SRC,
+            "UnlitVS" to com.example.gl.UnlitProgram.VERTEX_SRC,
+            "UnlitFS" to com.example.gl.UnlitProgram.FRAGMENT_SRC,
+            "FlameVS" to com.example.gl.BatchedFlameProgram.VERTEX_SRC,
+            "FlameFS" to com.example.gl.BatchedFlameProgram.FRAGMENT_SRC,
+            "TerrainVS" to com.example.gl.TerrainProgram.VERTEX_SRC,
+            "TerrainFS" to com.example.gl.TerrainProgram.FRAGMENT_SRC,
+            "GroundFogVS" to com.example.gl.GroundFogProgram.VERTEX_SRC,
+            "GroundFogFS" to com.example.gl.GroundFogProgram.FRAGMENT_SRC,
+            "ShadowVS" to com.example.gl.ShadowProgram.VERTEX_SRC,
+            "ShadowFS" to com.example.gl.ShadowProgram.FRAGMENT_SRC
+        )
+        val forbiddenTokens = listOf("texture2D(", "gl_FragColor", "GL_OES_standard_derivatives")
+        val forbiddenLineStarts = listOf("attribute ", "varying ")
+        for ((name, src) in programs) {
+            assertTrue("$name must start with #version 300 es", src.trimStart().startsWith("#version 300 es"))
+            for (tok in forbiddenTokens) {
+                assertTrue("$name contains legacy ES 2.0 token '$tok'", !src.contains(tok))
+            }
+            for (line in src.lineSequence()) {
+                val trimmed = line.trimStart()
+                for (prefix in forbiddenLineStarts) {
+                    assertTrue("$name contains legacy ES 2.0 qualifier '$prefix' in: $trimmed", !trimmed.startsWith(prefix))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun eglConfigChooserStrictlyRequiresOpenGlEs3() {
+        for (preferred in listOf(0, 4)) {
+            val specs = com.example.gl.MsaaEglConfigChooser.buildCandidateSpecs(preferred)
+            assertTrue("Expected candidate specs for preferred=$preferred", specs.isNotEmpty())
+            for ((idx, spec) in specs.withIndex()) {
+                var foundRenderable = false
+                var i = 0
+                while (i + 1 < spec.size && spec[i] != javax.microedition.khronos.egl.EGL10.EGL_NONE) {
+                    if (spec[i] == javax.microedition.khronos.egl.EGL10.EGL_RENDERABLE_TYPE) {
+                        foundRenderable = true
+                        assertEquals(
+                            "Spec #$idx (preferred=$preferred) must strictly require EGL_OPENGL_ES3_BIT_KHR",
+                            com.example.gl.MsaaEglConfigChooser.EGL_OPENGL_ES3_BIT_KHR,
+                            spec[i + 1]
+                        )
+                    }
+                    i += 2
+                }
+                assertTrue("Spec #$idx (preferred=$preferred) missing EGL_RENDERABLE_TYPE", foundRenderable)
+            }
+        }
+    }
 }

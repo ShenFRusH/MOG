@@ -167,6 +167,7 @@ const MATH_SYMBOLS = [
 
 const COMMON_EXPLICIT_IMPORTS = {
   GLES20: 'android.opengl.GLES20',
+  GLES30: 'android.opengl.GLES30',
   Matrix: 'android.opengl.Matrix',
   Log: 'android.util.Log',
   SystemClock: 'android.os.SystemClock',

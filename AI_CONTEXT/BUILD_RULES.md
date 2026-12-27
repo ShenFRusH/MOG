@@ -14,7 +14,7 @@
 - Keystore files / `.gitignore` persistent signing setup (`debug.keystore.base64` / `debug.keystore`).
 
 ## AndroidManifest & Assets Requirements
-- OpenGL ES 2.0 required (`android:glEsVersion="0x00020000"`).
+- OpenGL ES 3.0 required (`android:glEsVersion="0x00030000"`, `android:required="true"`).
 - Permissions: `VIBRATE`, `INTERNET`, `REQUEST_INSTALL_PACKAGES` (with `FileProvider` `update_file_paths`).
 - Single portrait `MainActivity` (`configChanges` handles orientation/screenSize/keyboardHidden).
 - New Kotlin files under `app/src/main/java/com/example/...` are automatically picked up by the standard `:app` Android source set; packages must match folder paths.

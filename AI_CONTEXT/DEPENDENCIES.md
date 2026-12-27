@@ -27,6 +27,7 @@ Enforced by `scripts/check-kotlin.mjs` (section 7a):
    - `EnemyRenderer` depends on `EnemyMeshSet`, `HeroMeshSet`, `HeroTextures`, `TextureAtlas`, and `LitProgram`.
    - `EnvironmentPropRenderer` renders Level 1 props/grave shovels and Level 2 dynamic Catacomb furniture/doors/safes.
 5. **UI Layer (`ui/`)**:
-   - `GameScreen` observes throttled `HudSnapshot` state and forwards joystick/button `InputState` and `CatacombMapSnapshot` dialog actions to `DungeonSimulation`/`GameViewModel`.
-   - `Level1DebugPanel` & `DevMenuSheet` share `CatacombUnifiedDebugContent` (`CatacombDebugConfig` controls) and launch `CatacombMapDialog`.
+   - `GameViewModel` coordinates `LocationLoadStateMachine` (`preparing -> generating -> building -> uploading -> ready | failed`) with `DungeonSimulation.asyncLevelTransitionHandler` / `installGeneratedFloor()` and `IsometricGLRenderer` async chunk uploads.
+   - `IsometricGLRenderer` uses `GlDiagnostics` + `GlResourceTracker` strictly on GLES 3.0 (`EGL_OPENGL_ES3_BIT_KHR`); surfaces `onGles3Unsupported` cleanly without ES 2.0 fallback.
+   - `Level1DebugPanel` & `DevMenuSheet` share `CatacombUnifiedDebugContent` (`CatacombDebugConfig` controls + «Неуязвимость» toggle bound to `DevTuningConfig.godMode`) and launch `CatacombMapDialog`.
    - UI strings belong in `app/src/main/res/values/strings.xml` (verified by `check-kotlin.mjs` for all `R.string.*` references).

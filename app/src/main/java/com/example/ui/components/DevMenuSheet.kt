@@ -200,6 +200,8 @@ fun DevTuningOverlay(
                             },
                             onShowMap = onShowCatacombMap,
                             onRunStressTest = onRunCatacombStressTest,
+                            godMode = config.godMode,
+                            onToggleGodMode = { enabled -> onUpdate(config.copy(godMode = enabled)) },
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 12.dp, vertical = 8.dp)

@@ -1,6 +1,6 @@
 package com.example.gl
 
-import android.opengl.GLES20
+import android.opengl.GLES30
 import com.example.model.WeaponKind
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -123,20 +123,40 @@ class WeaponTrailRenderer {
         .allocateDirect(MAX_VERTS * FLOATS_PER_VERT * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
-    private val vboId: Int
+    private var vboId: Int
+    private var vaoId: Int = 0
+    private var vaoProgramId: Int = 0
+    private val deleteBuf = IntArray(1)
 
     init {
         val ids = IntArray(1)
-        GLES20.glGenBuffers(1, ids, 0)
+        GLES30.glGenBuffers(1, ids, 0)
         vboId = ids[0]
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glBufferData(
-            GLES20.GL_ARRAY_BUFFER,
+        if (vboId != 0) GlResourceTracker.onBufferCreated()
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
             MAX_VERTS * FLOATS_PER_VERT * 4,
             null,
-            GLES20.GL_DYNAMIC_DRAW
+            GLES30.GL_DYNAMIC_DRAW
         )
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    fun dispose() {
+        if (vaoId != 0) {
+            deleteBuf[0] = vaoId
+            GLES30.glDeleteVertexArrays(1, deleteBuf, 0)
+            GlResourceTracker.onVaoDisposed()
+            vaoId = 0
+            vaoProgramId = 0
+        }
+        if (vboId != 0) {
+            deleteBuf[0] = vboId
+            GLES30.glDeleteBuffers(1, deleteBuf, 0)
+            GlResourceTracker.onBufferDisposed()
+            vboId = 0
+        }
     }
 
     fun clear() {
@@ -303,7 +323,7 @@ class WeaponTrailRenderer {
         }
         if (vertCount < 4) return
 
-        uploadAndDraw(unlit, vpMatrix, texId, GLES20.GL_TRIANGLE_STRIP, cursor, vertCount, r, g, b, a)
+        uploadAndDraw(unlit, vpMatrix, texId, GLES30.GL_TRIANGLE_STRIP, cursor, vertCount, r, g, b, a)
     }
 
     private fun emitThrustWake(
@@ -359,7 +379,7 @@ class WeaponTrailRenderer {
         putQuad(rx, ry, rz)
         putQuad(ux, uy, uz)
 
-        uploadAndDraw(unlit, vpMatrix, texId, GLES20.GL_TRIANGLES, c, 12, 0.88f, 0.90f, 0.94f, alpha)
+        uploadAndDraw(unlit, vpMatrix, texId, GLES30.GL_TRIANGLES, c, 12, 0.88f, 0.90f, 0.94f, alpha)
     }
 
     private fun uploadAndDraw(
@@ -371,22 +391,43 @@ class WeaponTrailRenderer {
         vertexCount: Int,
         r: Float, g: Float, b: Float, a: Float
     ) {
+        if (vboId == 0) return
         vertexBuffer.position(0)
         vertexBuffer.put(scratch, 0, floatCount)
         vertexBuffer.position(0)
 
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, vpMatrix, 0)
-        GLES20.glUniform4f(unlit.uColor, r, g, b, a.coerceIn(0f, 0.85f))
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, floatCount * 4, vertexBuffer)
-        GLES20.glEnableVertexAttribArray(unlit.aPos)
-        GLES20.glVertexAttribPointer(unlit.aPos, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 0)
-        GLES20.glEnableVertexAttribArray(unlit.aUv)
-        GLES20.glVertexAttribPointer(unlit.aUv, 2, GLES20.GL_FLOAT, false, STRIDE_BYTES, 12)
-        GLES20.glDrawArrays(mode, 0, vertexCount)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, vpMatrix, 0)
+        GLES30.glUniform4f(unlit.uColor, r, g, b, a.coerceIn(0f, 0.85f))
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, floatCount * 4, vertexBuffer)
+
+        if (vaoId == 0 || vaoProgramId != unlit.programId) {
+            if (vaoId == 0) {
+                GLES30.glGenVertexArrays(1, deleteBuf, 0)
+                vaoId = deleteBuf[0]
+                if (vaoId != 0) GlResourceTracker.onVaoCreated()
+            }
+            vaoProgramId = unlit.programId
+            GLES30.glBindVertexArray(vaoId)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            if (unlit.aPos >= 0) {
+                GLES30.glEnableVertexAttribArray(unlit.aPos)
+                GLES30.glVertexAttribPointer(unlit.aPos, 3, GLES30.GL_FLOAT, false, STRIDE_BYTES, 0)
+            }
+            if (unlit.aUv >= 0) {
+                GLES30.glEnableVertexAttribArray(unlit.aUv)
+                GLES30.glVertexAttribPointer(unlit.aUv, 2, GLES30.GL_FLOAT, false, STRIDE_BYTES, 12)
+            }
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            GLES30.glBindVertexArray(vaoId)
+        }
+        GLES30.glDrawArrays(mode, 0, vertexCount)
+        GLES30.glBindVertexArray(0)
         lastDrawCalls++
-        lastTriangles += if (mode == GLES20.GL_TRIANGLE_STRIP) (vertexCount - 2).coerceAtLeast(0) else vertexCount / 3
+        lastTriangles += if (mode == GLES30.GL_TRIANGLE_STRIP) (vertexCount - 2).coerceAtLeast(0) else vertexCount / 3
     }
 
     private fun trailLifetime(kind: WeaponKind, isHeavy: Boolean, isSpin: Boolean): Float = when (kind) {

@@ -1,5 +1,19 @@
 # Technical Changelog
 
+## 2026-12-27 — Full OpenGL ES 3.0 Migration, Async Loading, Optimization & Invulnerability Toggle
+### Summary
+Migrated the entire Android OpenGL renderer from ES 2.0 to strict OpenGL ES 3.0 (`GLSL #version 300 es`, zero `GLES20` remaining, zero silent ES 2.0 fallback), decoupled Level 2 Catacomb generation/mesh-building/GPU uploads into an async epoch-cancelled state machine with `4.5 ms/frame` chunked uploads, eliminated duplicate terrain GPU copy, migrated single-channel masks to `GL_R8`, optimized collision/projectile/fog/sight/pack hot paths, centralized `godMode` HP gating while preserving combat reactions, and added a «Неуязвимость» toggle in the debug menu.
+
+### Key Files Modified / Added
+- Added: `GlDiagnostics.kt`, `LocationLoadStateMachine.kt`, `AI_CONTEXT/TECH_NOTES_RU.md`.
+- Migrated to GLES 3.0: `AndroidManifest.xml`, `ShadowMap.kt`, `Shaders.kt`, `PbrMapGenerator.kt`, `BatchedGlMesh.kt`, `MeshBuilder.kt`, `CatacombMeshBuilder.kt`, `StaticBatchChunk.kt`, `WeaponTrailRenderer.kt`, `EnvironmentPropRenderer.kt`, `EnemyRenderer.kt`, `HeroRenderer.kt`, `ProceduralTextures.kt`, `HeroTextures.kt`, `WallLightMaskBuilder.kt`, `IsometricGLRenderer.kt`, `scripts/check-kotlin.mjs`.
+- Async loading / optimization / godMode / telemetry / UI: `GameModels.kt`, `DeviceTelemetry.kt`, `PerfProfiler.kt`, `SimEntities.kt`, `DungeonSimulation.kt`, `GameViewModel.kt`, `Level1DebugPanel.kt`, `DevMenuSheet.kt`, `MainActivity.kt`, `GameScreen.kt`.
+- Tests: `PbrAndShadowTest.kt` (GLSL ES 3.00 & strict EGL ES 3.0 config tests), `DungeonAndRpgTest.kt` (`LocationLoadStateMachine`, `godMode` lightning survival, `sampleVerticalAt` spatial parity).
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`), `:app:testDebugUnitTest`, hardware GLES 3.0 execution, and real-device 60 FPS measurements: Not run locally (no JDK/Android SDK/device in container).
+
 ## 2026-12-27 — Fix CI Run #78 `:app:compileDebugKotlin` Failures
 ### Summary
 Resolved all Kotlin compiler errors reported in GitHub Actions Run `#78` (commit `76d592c8aca29eb2f3fee8ffc6e03f07a4500cde`) and added corresponding static preflight guards to `scripts/check-kotlin.mjs`.

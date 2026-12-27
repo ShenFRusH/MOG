@@ -29,6 +29,8 @@ class DeviceTelemetry(context: Context) {
         private set
     var usedMemMb: Float = 0f
         private set
+    var peakMemMb: Float = 0f
+        private set
     var gcPerMin: Float = 0f
         private set
 
@@ -67,6 +69,7 @@ class DeviceTelemetry(context: Context) {
         } catch (_: Throwable) {
             0f
         }
+        if (usedMemMb > peakMemMb) peakMemMb = usedMemMb
 
         val curGc = try {
             Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull() ?: -1L

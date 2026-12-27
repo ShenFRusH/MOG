@@ -75,6 +75,7 @@ private fun IronVowApp(viewModel: GameViewModel) {
     val stressTestStatus by viewModel.stressTestStatus.collectAsStateWithLifecycle()
     val catacombConfig by viewModel.catacombConfig.collectAsStateWithLifecycle()
     val catacombMapSnapshot by viewModel.catacombMapSnapshot.collectAsStateWithLifecycle()
+    val gles3UnsupportedReason by viewModel.gles3UnsupportedReason.collectAsStateWithLifecycle()
 
     // Keep screen awake during active 3D descent
     val view = LocalView.current
@@ -205,7 +206,13 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 onShowCatacombMap = viewModel::openCatacombMap,
                 onCloseCatacombMap = viewModel::closeCatacombMap,
                 onRefreshCatacombMap = viewModel::refreshCatacombMap,
-                onRestartLevel2 = { viewModel.regenerateLevel2() }
+                onRestartLevel2 = { viewModel.regenerateLevel2() },
+                godMode = devTuning.godMode,
+                onToggleGodMode = viewModel::setGodMode,
+                loadStateMachine = viewModel.locationLoadStateMachine,
+                onRetryLocationLoad = viewModel::retryLocationLoad,
+                gles3UnsupportedReason = gles3UnsupportedReason,
+                onGles3Unsupported = viewModel::onGles3Unsupported
                 )
             }
         }

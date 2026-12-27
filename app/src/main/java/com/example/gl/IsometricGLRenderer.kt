@@ -1,7 +1,8 @@
 package com.example.gl
 
+import android.app.ActivityManager
 import android.content.Context
-import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.Build
@@ -48,10 +49,14 @@ import com.example.game.SectorKind
 import com.example.game.ThermalQualityController
 import com.example.game.TreeData
 import com.example.game.TreeSpecies
+import com.example.game.LocationLoadStateMachine
 import com.example.game.WolfRole
 import com.example.model.EnemyKind
 import com.example.model.HudSnapshot
 import com.example.model.ItemRarity
+import com.example.model.LocationLoadPhase
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -106,7 +111,9 @@ class IsometricGLRenderer(
     @Volatile var debugLevel1Enabled: Boolean = false,
     @Volatile var level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
     @Volatile var qualityMode: QualityMode = QualityMode.MAX,
-    private val soakTestLogger: SoakTestLogger = SoakTestLogger()
+    private val soakTestLogger: SoakTestLogger = SoakTestLogger(),
+    private val loadStateMachine: LocationLoadStateMachine = LocationLoadStateMachine(),
+    private val onGles3Unsupported: (String) -> Unit = {}
 ) : GLSurfaceView.Renderer {
 
     private lateinit var lit: LitProgram
@@ -143,6 +150,22 @@ class IsometricGLRenderer(
     private var catacombMeshes: CatacombMeshSet? = null
     private var builtGenerationId: Long = -1L
     private var lastCatacombStateVersion: Int = -1
+    @Volatile private var gles3Ready: Boolean = false
+    @Volatile private var gpuUploadEpoch: Long = -1L
+    @Volatile private var gpuUploadGenId: Long = -1L
+    @Volatile private var gpuUploadFailedGenId: Long = -1L
+    @Volatile private var gpuUploadInFlightGenId: Long = -1L
+    private val pendingPreparedCatacomb = AtomicReference<PreparedCatacombCpuData?>(null)
+    private var activeUploadCpuData: PreparedCatacombCpuData? = null
+    private var activeUploadChunkIdx: Int = 0
+    private var activeUploadAccumMs: Float = 0f
+    private val stagingCatacombChunks = ArrayList<CatacombChunkMesh>()
+    private val meshBuildExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "mog-mesh-builder").apply {
+            isDaemon = true
+            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
+        }
+    }
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -231,6 +254,8 @@ class IsometricGLRenderer(
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
     private var envFlameVboId: Int = 0
+    private var envFlameVaoId: Int = 0
+    private var envFlameVaoProgId: Int = 0
 
     // Allocation-free hero movement trail wake for ground fog carving
     private val heroFogTrailTracker = HeroFogTrailTracker()
@@ -269,6 +294,83 @@ class IsometricGLRenderer(
         lastFrameNs = 0L
     }
 
+    fun shutdown() {
+        onHostPaused()
+        releasePendingCatacombUploads()
+        meshBuildExecutor.shutdownNow()
+    }
+
+    private fun releasePendingCatacombUploads() {
+        pendingPreparedCatacomb.getAndSet(null)?.releaseAll()
+        activeUploadCpuData?.releaseAll()
+        activeUploadCpuData = null
+        activeUploadChunkIdx = 0
+        activeUploadAccumMs = 0f
+        for (i in stagingCatacombChunks.indices) {
+            stagingCatacombChunks[i].dispose()
+        }
+        stagingCatacombChunks.clear()
+        gpuUploadInFlightGenId = -1L
+        gpuUploadFailedGenId = -1L
+        gpuUploadGenId = -1L
+    }
+
+    private fun scheduleCatacombBuildAsync(floor: DungeonFloor, cat: CatacombData, requestEpoch: Long) {
+        val targetGenId = floor.generationId
+        gpuUploadInFlightGenId = targetGenId
+        gpuUploadGenId = targetGenId
+        gpuUploadEpoch = requestEpoch
+        gpuUploadFailedGenId = -1L
+        loadStateMachine.enterBuilding(requestEpoch, floor.floorNumber, attempt = 1)
+        meshBuildExecutor.execute {
+            var attempt = 1
+            while (true) {
+                if (!loadStateMachine.isCurrent(requestEpoch)) return@execute
+                try {
+                    loadStateMachine.enterBuilding(requestEpoch, floor.floorNumber, attempt = attempt)
+                    val prepared = CatacombMeshBuilder.prepareCpuData(floor, cat)
+                    if (!loadStateMachine.isCurrent(requestEpoch)) {
+                        prepared.releaseAll()
+                        return@execute
+                    }
+                    loadStateMachine.recordBuildDone(requestEpoch, prepared.buildCpuMs)
+                    val prev = pendingPreparedCatacomb.getAndSet(prepared)
+                    prev?.releaseAll()
+                    return@execute
+                } catch (t: Throwable) {
+                    if (!loadStateMachine.isCurrent(requestEpoch)) return@execute
+                    if (loadStateMachine.canRetry(attempt)) {
+                        attempt++
+                    } else {
+                        val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                        loadStateMachine.markFailed(
+                            requestEpoch,
+                            "Ошибка подготовки геометрии катакомб: $msg",
+                            attempt = attempt
+                        )
+                        gpuUploadFailedGenId = targetGenId
+                        gpuUploadInFlightGenId = -1L
+                        return@execute
+                    }
+                }
+            }
+        }
+    }
+
+    private fun disposeActiveEnvFlameObjects() {
+        if (envFlameVaoId != 0) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(envFlameVaoId), 0)
+            envFlameVaoId = 0
+            envFlameVaoProgId = 0
+            GlResourceTracker.onVaoDisposed()
+        }
+        if (envFlameVboId != 0) {
+            GLES30.glDeleteBuffers(1, intArrayOf(envFlameVboId), 0)
+            envFlameVboId = 0
+            GlResourceTracker.onBufferDisposed()
+        }
+    }
+
     fun recordWaitNs(waitNs: Long) {
         if (waitNs >= 0L) {
             val ms = waitNs / 1_000_000f
@@ -284,11 +386,20 @@ class IsometricGLRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-        GLES20.glEnable(GLES20.GL_CULL_FACE)
-        GLES20.glCullFace(GLES20.GL_BACK)
-        GLES20.glClearColor(0.035f, 0.027f, 0.027f, 1f)
+        val es3Ok = GlDiagnostics.inspectContext()
+        if (!es3Ok) {
+            gles3Ready = false
+            onGles3Unsupported(GlDiagnostics.unsupportedReason)
+            return
+        }
+        gles3Ready = true
+        GlResourceTracker.reset()
+
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glClearColor(0.035f, 0.027f, 0.027f, 1f)
 
         GlTextureHelper.refreshAnisotropy()
         lit = LitProgram()
@@ -299,17 +410,26 @@ class IsometricGLRenderer(
         shadowMap = ShadowMap(ShadowMap.DEFAULT_SIZE)
         textures = TextureAtlas(context, lit)
 
+        envFlameVboId = 0
+        envFlameVaoId = 0
+        envFlameVaoProgId = 0
         val envVboIds = IntArray(1)
-        GLES20.glGenBuffers(1, envVboIds, 0)
+        GLES30.glGenBuffers(1, envVboIds, 0)
         envFlameVboId = envVboIds[0]
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, envFlameVboId)
-        GLES20.glBufferData(
-            GLES20.GL_ARRAY_BUFFER,
+        if (envFlameVboId != 0) GlResourceTracker.onBufferCreated()
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, envFlameVboId)
+        GLES30.glBufferData(
+            GLES30.GL_ARRAY_BUFFER,
             7 * SharedEnvTorchFire.FLOATS_PER_TORCH * 4,
             null,
-            GLES20.GL_DYNAMIC_DRAW
+            GLES30.GL_DYNAMIC_DRAW
         )
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        val envVaoIds = IntArray(1)
+        GLES30.glGenVertexArrays(1, envVaoIds, 0)
+        envFlameVaoId = envVaoIds[0]
+        if (envFlameVaoId != 0) GlResourceTracker.onVaoCreated()
+        GlDiagnostics.checkGlError("onSurfaceCreated_envFlame")
 
         cube = MeshBuilder.buildUnitCube()
         cylinder = MeshBuilder.buildCylinder(20)
@@ -356,11 +476,13 @@ class IsometricGLRenderer(
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         viewWidth = width.coerceAtLeast(1)
         viewHeight = height.coerceAtLeast(1)
-        GLES20.glViewport(0, 0, viewWidth, viewHeight)
+        if (!gles3Ready) return
+        GLES30.glViewport(0, 0, viewWidth, viewHeight)
         lastAppliedFov = -1f
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        if (!gles3Ready) return
         val frameStartNs = System.nanoTime()
         val now = SystemClock.uptimeMillis()
         val dbgFlags = level1DebugState
@@ -429,9 +551,17 @@ class IsometricGLRenderer(
         perfProfiler.thermalStatusCode = deviceTelemetry.thermalStatusCode
         perfProfiler.thermalStatusLabel = deviceTelemetry.thermalStatusLabel
         perfProfiler.usedMemMb = deviceTelemetry.usedMemMb
+        perfProfiler.peakMemMb = deviceTelemetry.peakMemMb
         perfProfiler.gcPerMin = deviceTelemetry.gcPerMin
         perfProfiler.soakActive = soakTestLogger.active
         perfProfiler.soakElapsedSec = soakTestLogger.elapsedSec
+        val lsSnapshot = loadStateMachine.currentStatus()
+        perfProfiler.lastGenMs = lsSnapshot.genMs
+        perfProfiler.lastBuildMs = lsSnapshot.buildMs
+        perfProfiler.lastUploadMs = lsSnapshot.uploadMs
+        perfProfiler.lastTransitionMs = lsSnapshot.totalMs
+        perfProfiler.lastLoadRetries = lsSnapshot.retries
+        perfProfiler.loadPhaseKey = lsSnapshot.phase.key
 
         val hudIntervalMs = if (dbgFlags.perfHudThrottle) Level1Config.HUD_EMIT_INTERVAL_MS else 38L
         var pendingSnapshot: HudSnapshot? = null
@@ -454,7 +584,7 @@ class IsometricGLRenderer(
             } else if (wasHeroPreview) {
                 wasHeroPreview = false
                 lastAppliedFov = -1f
-                GLES20.glViewport(0, 0, viewWidth, viewHeight)
+                GLES30.glViewport(0, 0, viewWidth, viewHeight)
             }
 
             val floor = simulation.floor
@@ -476,65 +606,173 @@ class IsometricGLRenderer(
                 simulation.elapsedTime
             }
 
+            val loadStatusNow = loadStateMachine.currentStatus()
             if (builtGenerationId != floor.generationId) {
                 dungeonMeshes?.dispose()
                 cemeteryMeshes?.dispose()
                 catacombMeshes?.dispose()
-                if (l1 != null) {
-                    dungeonMeshes = null
-                    catacombMeshes = null
-                    val dbgInit = level1DebugState
-                    cemeteryMeshes = MeshBuilder.buildCemeteryMeshes(
-                        level1 = l1,
-                        floor = floor,
-                        textures = textures,
-                        sliceLowY = dbgInit.fogCollisionSliceLowY,
-                        sliceMidY = dbgInit.fogCollisionSliceMidY,
-                        sliceHighY = dbgInit.fogCollisionSliceHighY
-                    )
-                } else if (cat != null) {
-                    dungeonMeshes = null
-                    cemeteryMeshes = null
-                    catacombMeshes = CatacombMeshBuilder.build(floor, cat)
-                    lastCatacombStateVersion = cat.stateVersion
-                } else {
-                    cemeteryMeshes = null
-                    catacombMeshes = null
-                    dungeonMeshes = MeshBuilder.buildGreyboxArena(floor)
-                }
-                builtGenerationId = floor.generationId
-                camX = hero.x
-                camZ = hero.z
-                camY = hero.supportGroundY
-                camVelX = 0f
-                camVelY = 0f
-                camVelZ = 0f
-                camInitialized = true
-                shadowDirty = true
-                lastShadowHeroX = Float.NaN
-                lastShadowHeroZ = Float.NaN
-                lastShadowHeroYaw = Float.NaN
-                resetLightAndOcclusionState()
-                var initCryptGateAlive = true
-                var initStoreDoorAlive = true
-                cryptGateObsIdx = -1
-                storeDoorObsIdx = -1
-                for (oi in floor.obstacles.indices) {
-                    val o = floor.obstacles[oi]
-                    when (o.kind) {
-                        ObstacleKind.CRYPT_GATE -> {
-                            cryptGateObsIdx = oi
-                            initCryptGateAlive = o.alive
+                dungeonMeshes = null
+                cemeteryMeshes = null
+                catacombMeshes = null
+
+                if (cat != null) {
+                    if (gpuUploadGenId != floor.generationId) {
+                        releasePendingCatacombUploads()
+                        val activeEpoch = if (loadStatusNow.isBlocking && loadStatusNow.targetFloor == floor.floorNumber) {
+                            loadStateMachine.currentEpoch()
+                        } else {
+                            loadStateMachine.beginRequest(floor.floorNumber, cat.seed) ?: loadStateMachine.currentEpoch()
                         }
-                        ObstacleKind.STOREHOUSE_DOOR -> {
-                            storeDoorObsIdx = oi
-                            initStoreDoorAlive = o.alive
+                        scheduleCatacombBuildAsync(floor, cat, activeEpoch)
+                    } else if (gpuUploadFailedGenId != floor.generationId) {
+                        val readyCpu = pendingPreparedCatacomb.getAndSet(null)
+                        if (readyCpu != null) {
+                            if (readyCpu.generationId == floor.generationId && loadStateMachine.isCurrent(gpuUploadEpoch)) {
+                                activeUploadCpuData?.releaseAll()
+                                activeUploadCpuData = readyCpu
+                                activeUploadChunkIdx = 0
+                                activeUploadAccumMs = 0f
+                                for (i in stagingCatacombChunks.indices) stagingCatacombChunks[i].dispose()
+                                stagingCatacombChunks.clear()
+                                gpuUploadInFlightGenId = -1L
+                            } else {
+                                readyCpu.releaseAll()
+                            }
                         }
-                        else -> Unit
+                        val uploading = activeUploadCpuData
+                        if (uploading != null) {
+                            val uploadStartNs = System.nanoTime()
+                            val totalChunks = uploading.chunks.size
+                            var uploadedThisFrame = 0
+                            while (activeUploadChunkIdx < totalChunks) {
+                                val elapsedMs = (System.nanoTime() - uploadStartNs) / 1_000_000f
+                                if (uploadedThisFrame > 0 && elapsedMs >= MAX_CHUNK_UPLOAD_MS_PER_FRAME) break
+                                stagingCatacombChunks.add(
+                                    CatacombMeshBuilder.uploadPreparedChunk(uploading.chunks[activeUploadChunkIdx])
+                                )
+                                activeUploadChunkIdx++
+                                uploadedThisFrame++
+                            }
+                            activeUploadAccumMs += (System.nanoTime() - uploadStartNs) / 1_000_000f
+                            val frac = if (totalChunks > 0) activeUploadChunkIdx.toFloat() / totalChunks else 1f
+                            loadStateMachine.updateUploadProgress(gpuUploadEpoch, frac)
+                            if (activeUploadChunkIdx >= totalChunks) {
+                                val mask = uploading.bakedWallMask
+                                val wallMaskTexId = if (mask != null) {
+                                    GlTextureHelper.uploadLuminanceMask(mask.texels, mask.width, mask.height)
+                                } else {
+                                    0
+                                }
+                                catacombMeshes = CatacombMeshSet(
+                                    chunks = stagingCatacombChunks.toList(),
+                                    chunkCols = uploading.chunkCols,
+                                    chunkRows = uploading.chunkRows,
+                                    chunkSizeCells = uploading.chunkSizeCells,
+                                    wallLightMaskTexId = wallMaskTexId,
+                                    wallLightMaskOriginX = mask?.originX ?: 0f,
+                                    wallLightMaskOriginZ = mask?.originZ ?: 0f,
+                                    wallLightMaskInvSizeX = if (mask != null) 1f / mask.spanX else 1f,
+                                    wallLightMaskInvSizeZ = if (mask != null) 1f / mask.spanZ else 1f,
+                                    wallLightMaskWidth = mask?.width ?: WallLightMaskBuilder.LEVEL1_RESOLUTION,
+                                    wallLightMaskHeight = mask?.height ?: WallLightMaskBuilder.LEVEL1_RESOLUTION,
+                                    wallLightMaskMaxDist = mask?.maxDistMeters ?: WallLightMaskBuilder.MAX_DIST_METERS
+                                )
+                                stagingCatacombChunks.clear()
+                                uploading.releaseAll()
+                                activeUploadCpuData = null
+                                lastCatacombStateVersion = cat.stateVersion
+                                builtGenerationId = floor.generationId
+                                loadStateMachine.markReady(gpuUploadEpoch, activeUploadAccumMs)
+                                activeUploadAccumMs = 0f
+                                camX = hero.x
+                                camZ = hero.z
+                                camY = hero.supportGroundY
+                                camVelX = 0f
+                                camVelY = 0f
+                                camVelZ = 0f
+                                camInitialized = true
+                                shadowDirty = true
+                                lastShadowHeroX = Float.NaN
+                                lastShadowHeroZ = Float.NaN
+                                lastShadowHeroYaw = Float.NaN
+                                resetLightAndOcclusionState()
+                                GlDiagnostics.checkGlError("catacomb_upload_complete")
+                            }
+                        }
                     }
+                    if (builtGenerationId != floor.generationId) {
+                        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+                        if (now - lastHudEmitMs >= 50L) {
+                            lastHudEmitMs = now
+                            pendingSnapshot = simulation.buildHudSnapshot(
+                                fps = currentFps,
+                                includePerfMetrics = debugLevel1Enabled || dbgFlags.perfDebugHudEnabled,
+                                perfMetrics = if (debugLevel1Enabled || dbgFlags.perfDebugHudEnabled) perfProfiler.buildSnapshot() else null,
+                                projectOutXY = projOutXY,
+                                projectInto = { _, _, _, _ -> false }
+                            ).copy(loadStatus = loadStateMachine.currentStatus())
+                        }
+                        return@synchronized
+                    }
+                } else {
+                    releasePendingCatacombUploads()
+                    val tBuildStartNs = System.nanoTime()
+                    val syncEpoch = loadStateMachine.beginRequest(floor.floorNumber, floor.generationId)
+                    if (syncEpoch != null) {
+                        loadStateMachine.enterBuilding(syncEpoch, floor.floorNumber, attempt = 1)
+                    }
+                    if (l1 != null) {
+                        val dbgInit = level1DebugState
+                        cemeteryMeshes = MeshBuilder.buildCemeteryMeshes(
+                            level1 = l1,
+                            floor = floor,
+                            textures = textures,
+                            sliceLowY = dbgInit.fogCollisionSliceLowY,
+                            sliceMidY = dbgInit.fogCollisionSliceMidY,
+                            sliceHighY = dbgInit.fogCollisionSliceHighY
+                        )
+                    } else {
+                        dungeonMeshes = MeshBuilder.buildGreyboxArena(floor)
+                    }
+                    val syncMs = (System.nanoTime() - tBuildStartNs) / 1_000_000f
+                    if (syncEpoch != null) {
+                        loadStateMachine.recordBuildDone(syncEpoch, syncMs)
+                        loadStateMachine.markReady(syncEpoch, 0f)
+                    }
+                    builtGenerationId = floor.generationId
+                    camX = hero.x
+                    camZ = hero.z
+                    camY = hero.supportGroundY
+                    camVelX = 0f
+                    camVelY = 0f
+                    camVelZ = 0f
+                    camInitialized = true
+                    shadowDirty = true
+                    lastShadowHeroX = Float.NaN
+                    lastShadowHeroZ = Float.NaN
+                    lastShadowHeroYaw = Float.NaN
+                    resetLightAndOcclusionState()
+                    var initCryptGateAlive = true
+                    var initStoreDoorAlive = true
+                    cryptGateObsIdx = -1
+                    storeDoorObsIdx = -1
+                    for (oi in floor.obstacles.indices) {
+                        val o = floor.obstacles[oi]
+                        when (o.kind) {
+                            ObstacleKind.CRYPT_GATE -> {
+                                cryptGateObsIdx = oi
+                                initCryptGateAlive = o.alive
+                            }
+                            ObstacleKind.STOREHOUSE_DOOR -> {
+                                storeDoorObsIdx = oi
+                                initStoreDoorAlive = o.alive
+                            }
+                            else -> Unit
+                        }
+                    }
+                    lastWallMaskCryptGateAlive = initCryptGateAlive
+                    lastWallMaskStoreDoorAlive = initStoreDoorAlive
                 }
-                lastWallMaskCryptGateAlive = initCryptGateAlive
-                lastWallMaskStoreDoorAlive = initStoreDoorAlive
             }
 
             val hdx = hero.x - hero.prevX
@@ -974,10 +1212,10 @@ class IsometricGLRenderer(
             val clearR = if (isLevel1) 0.09f else if (isCatacombs) 0.016f else biome.fogR
             val clearG = if (isLevel1) 0.11f else if (isCatacombs) 0.016f else biome.fogG
             val clearB = if (isLevel1) 0.15f else if (isCatacombs) 0.020f else biome.fogB
-            GLES20.glEnable(GLES20.GL_CULL_FACE)
-            GLES20.glCullFace(GLES20.GL_BACK)
-            GLES20.glClearColor(clearR, clearG, clearB, 1f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
+            GLES30.glCullFace(GLES30.GL_BACK)
+            GLES30.glClearColor(clearR, clearG, clearB, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
             val ambR = if (isLevel1) dbg.ambientIntensity * 0.92f else if (isCatacombs) 0.055f else biome.ambientR
             val ambG = if (isLevel1) dbg.ambientIntensity * 1.00f else if (isCatacombs) 0.058f else biome.ambientG
@@ -1119,11 +1357,11 @@ class IsometricGLRenderer(
                 fun drawCuttableWall(mesh: GlMesh, texId: Int, cr: Float, cg: Float, cb: Float, blend: Float) {
                     if (dbg.cutEnabled && blend > 0.002f) {
                         lit.setCutMode(1, blend)
-                        GLES20.glDisable(GLES20.GL_CULL_FACE)
+                        GLES30.glDisable(GLES30.GL_CULL_FACE)
                         try {
                             drawStaticLit(mesh, texId, cr, cg, cb, 0.08f)
                         } finally {
-                            GLES20.glEnable(GLES20.GL_CULL_FACE)
+                            GLES30.glEnable(GLES30.GL_CULL_FACE)
                         }
                     } else {
                         lit.setCutMode(0)
@@ -1180,11 +1418,11 @@ class IsometricGLRenderer(
                                 lit.drawBatched(dr.mesh, identityMatrix, activeVp, dr.texId, 1f, 1f, 1f, dr.spec, 0f, alphaCutoff = dr.alphaCutoff)
                             } else {
                                 lit.setCutMode(1)
-                                GLES20.glDisable(GLES20.GL_CULL_FACE)
+                                GLES30.glDisable(GLES30.GL_CULL_FACE)
                                 try {
                                     lit.drawBatched(dr.mesh, identityMatrix, activeVp, dr.texId, 1f, 1f, 1f, dr.spec, 0f, alphaCutoff = dr.alphaCutoff)
                                 } finally {
-                                    GLES20.glEnable(GLES20.GL_CULL_FACE)
+                                    GLES30.glEnable(GLES30.GL_CULL_FACE)
                                 }
                             }
                             visibleCount++
@@ -1471,12 +1709,12 @@ class IsometricGLRenderer(
 
                     if (ch.wallUpperCutMesh != null || ch.wallFullMesh != null) {
                         lit.setCutMode(1, 1f)
-                        GLES20.glDisable(GLES20.GL_CULL_FACE)
+                        GLES30.glDisable(GLES30.GL_CULL_FACE)
                         try {
                             ch.wallUpperCutMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
                             ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
                         } finally {
-                            GLES20.glEnable(GLES20.GL_CULL_FACE)
+                            GLES30.glEnable(GLES30.GL_CULL_FACE)
                         }
                     }
                 }
@@ -1595,10 +1833,10 @@ class IsometricGLRenderer(
 
             // Explicitly reset cutaway and GL state so nothing leaks onto actors
             lit.setCutMode(0)
-            GLES20.glDisable(GLES20.GL_BLEND)
-            GLES20.glDepthMask(true)
-            GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-            GLES20.glUniform1f(lit.uOpacity, 1.0f)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(true)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+            GLES30.glUniform1f(lit.uOpacity, 1.0f)
 
             perfProfiler.recordCurrentStageDraw(
                 lit.drawCalls - litOpaqueStartDc,
@@ -1705,8 +1943,8 @@ class IsometricGLRenderer(
             )
 
             // Disable color attribute and back-face culling before fog/sprites/billboards
-            if (lit.aColor >= 0) GLES20.glDisableVertexAttribArray(lit.aColor)
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            if (lit.aColor >= 0) GLES30.glDisableVertexAttribArray(lit.aColor)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
 
             // Stage: Low-lying static ground fog pass (1 single layer over flat floor)
             perfProfiler.beginStage(PerfProfiler.STAGE_FOG)
@@ -1741,50 +1979,50 @@ class IsometricGLRenderer(
                     }
                 }
 
-                GLES20.glUseProgram(groundFogProgram.programId)
-                GLES20.glEnable(GLES20.GL_BLEND)
-                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-                GLES20.glDepthMask(false)
-                GLES20.glUniformMatrix4fv(groundFogProgram.uMvp, 1, false, activeVp, 0)
+                GLES30.glUseProgram(groundFogProgram.programId)
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                GLES30.glDepthMask(false)
+                GLES30.glUniformMatrix4fv(groundFogProgram.uMvp, 1, false, activeVp, 0)
 
                 val fogPlaneY = dbg.effectiveFogPlaneY()
                 val useStaticMask = dbg.fogCollisionEnabled && cm.fogMaskTexId != 0
-                GLES20.glUniform4f(
+                GLES30.glUniform4f(
                     groundFogProgram.uFogTintY,
                     LEVEL1_CONFIG.fogColorR,
                     LEVEL1_CONFIG.fogColorG,
                     LEVEL1_CONFIG.fogColorB,
                     fogPlaneY
                 )
-                GLES20.glUniform4f(
+                GLES30.glUniform4f(
                     groundFogProgram.uHeroPos,
                     renderHeroX,
                     heroGroundY,
                     renderHeroZ,
                     if (dbg.fogCollisionVisualize) 1f else 0f
                 )
-                GLES20.glUniform4f(
+                GLES30.glUniform4f(
                     groundFogProgram.uHeroCutParams,
                     dbg.heroClearRadiusCells * LEVEL1_CONFIG.cellSizeMeters,
                     dbg.heroClearInnerFrac,
                     dbg.heroClearMinVisibility,
                     if (useStaticMask) 1f else 0f
                 )
-                GLES20.glUniform4f(
+                GLES30.glUniform4f(
                     groundFogProgram.uSliceHeights,
                     cm.fogMaskSliceLowY,
                     cm.fogMaskSliceMidY,
                     cm.fogMaskSliceHighY,
                     activeHeroTrailCount.toFloat()
                 )
-                GLES20.glUniform4f(
+                GLES30.glUniform4f(
                     groundFogProgram.uCutParams,
                     dbg.fogCutFadeWidthM,
                     dbg.fogCutInnerOffsetM,
                     dbg.fogCutNoiseBreakup,
                     dbg.fogCutMinVisibility
                 )
-                GLES20.glUniform4f(
+                GLES30.glUniform4f(
                     groundFogProgram.uTrailParams,
                     dbg.heroTrailRadiusM,
                     if (dbg.heroTrailEnabled) 1f else 0f,
@@ -1793,7 +2031,7 @@ class IsometricGLRenderer(
                 )
                 if (activeHeroTrailCount > 0 && dbg.heroTrailEnabled) {
                     heroFogTrailTracker.packUniforms(dbg.heroTrailFadeSec, heroTrailUniformScratch)
-                    GLES20.glUniform4fv(
+                    GLES30.glUniform4fv(
                         groundFogProgram.uHeroTrail,
                         HeroFogTrailTracker.MAX_NODES,
                         heroTrailUniformScratch,
@@ -1801,22 +2039,22 @@ class IsometricGLRenderer(
                     )
                 }
 
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.groundNoiseTex)
-                GLES20.glUniform1i(groundFogProgram.uNoiseTex, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.groundNoiseTex)
+                GLES30.glUniform1i(groundFogProgram.uNoiseTex, 0)
 
                 if (useStaticMask) {
-                    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cm.fogMaskTexId)
-                    GLES20.glUniform1i(groundFogProgram.uStaticMaskTex, 1)
-                    GLES20.glUniform4f(
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, cm.fogMaskTexId)
+                    GLES30.glUniform1i(groundFogProgram.uStaticMaskTex, 1)
+                    GLES30.glUniform4f(
                         groundFogProgram.uMaskBounds,
                         cm.fogMaskOriginX,
                         cm.fogMaskOriginZ,
                         cm.fogMaskInvSizeX,
                         cm.fogMaskInvSizeZ
                     )
-                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                 }
 
                 val layerCount = 1
@@ -1825,8 +2063,8 @@ class IsometricGLRenderer(
                 if (dbg.perfTerrainChunks) {
                     val chunks = cm.terrainChunks
                     for (li in 0 until layerCount) {
-                        GLES20.glUniform1f(groundFogProgram.uLayerOffsetY, fogOffsetsScratch[li])
-                        GLES20.glUniform4f(
+                        GLES30.glUniform1f(groundFogProgram.uLayerOffsetY, fogOffsetsScratch[li])
+                        GLES30.glUniform4f(
                             groundFogProgram.uFogBasic,
                             effFogDensity * fogWeightsScratch[li],
                             dbg.fogGroundMaxAlpha,
@@ -1846,8 +2084,8 @@ class IsometricGLRenderer(
                 } else {
                     val fullTris = cm.terrainMesh.vertexCount / 3
                     for (li in 0 until layerCount) {
-                        GLES20.glUniform1f(groundFogProgram.uLayerOffsetY, fogOffsetsScratch[li])
-                        GLES20.glUniform4f(
+                        GLES30.glUniform1f(groundFogProgram.uLayerOffsetY, fogOffsetsScratch[li])
+                        GLES30.glUniform4f(
                             groundFogProgram.uFogBasic,
                             effFogDensity * fogWeightsScratch[li],
                             dbg.fogGroundMaxAlpha,
@@ -1861,13 +2099,13 @@ class IsometricGLRenderer(
             }
 
             // Prepare unlit state for Room Fog of War, Overlays + Transparent passes
-            GLES20.glUseProgram(unlit.programId)
+            GLES30.glUseProgram(unlit.programId)
             unlit.resetFrameState()
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            GLES20.glDepthMask(false)
-            GLES20.glUniform1i(unlit.uTex, 0)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            GLES30.glUniform1i(unlit.uTex, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
             // Interior Fog of War shroud for unentered Crypt and Storehouse buildings
             if (l1 != null && dbg.roomFogEnabled) {
@@ -2061,7 +2299,7 @@ class IsometricGLRenderer(
             }
 
             // Additive pass for fire flames, loot sheen pillars, metallic sparks
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
 
             // Build canonical fire flame geometry ONCE per frame and batch-render up to active FOV budget (default 4 env torches)
             drawBatchedEnvTorchFlames(floor, camBillboardYaw)
@@ -2148,9 +2386,9 @@ class IsometricGLRenderer(
                 drawSlashEffect(s, if (isLevel1) floor.terrainHeightAtSim(s.x, s.z) else 0f)
             }
 
-            GLES20.glDepthMask(true)
-            GLES20.glDisable(GLES20.GL_BLEND)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
 
             frameCounter++
             perfProfiler.visibleObjects = visibleCount
@@ -2163,7 +2401,8 @@ class IsometricGLRenderer(
                 lastHudEmitMs = now
                 val hudStartNs = System.nanoTime()
                 val perfSnap = if (wantPerf) perfProfiler.buildSnapshot() else null
-                pendingSnapshot = if (dbg.perfHudThrottle) {
+                val curLoadStatus = loadStateMachine.currentStatus()
+                val rawSnap = if (dbg.perfHudThrottle) {
                     simulation.buildHudSnapshotIfChanged(
                         fps = currentFps,
                         drawCalls = lastFrameDrawCalls,
@@ -2196,6 +2435,7 @@ class IsometricGLRenderer(
                         projectInto = ::projectWorldToNormScreenInto
                     )
                 }
+                pendingSnapshot = rawSnap?.copy(loadStatus = curLoadStatus)
                 val hudMs = (System.nanoTime() - hudStartNs) / 1_000_000f
                 perfProfiler.hudBuildMs = perfProfiler.hudBuildMs * 0.85f + hudMs * 0.15f
             }
@@ -2298,12 +2538,12 @@ class IsometricGLRenderer(
             lit.draw(mesh, identityMatrix, activeVp, texId, r, g, b, spec, 0f, opacity = 1f)
             return
         }
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glDepthMask(false)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
         lit.draw(mesh, identityMatrix, activeVp, texId, r, g, b, spec, 0f, opacity = (1f - hideAmount).coerceIn(0f, 1f))
-        GLES20.glDepthMask(true)
-        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     private fun drawBuildingFogOfWar(
@@ -2356,17 +2596,17 @@ class IsometricGLRenderer(
             Matrix.translateM(modelMatrix, 0, cx, floorY + height * 0.5f + 0.02f, cz)
             Matrix.scaleM(modelMatrix, 0, sx, height, sz)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-            GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-            GLES20.glUniform4f(unlit.uColor, 0.048f, 0.060f, 0.088f, (alpha * 0.94f).coerceIn(0f, 0.96f))
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
+            GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(unlit.uColor, 0.048f, 0.060f, 0.088f, (alpha * 0.94f).coerceIn(0f, 0.96f))
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.white)
             if (useConeCut) {
                 unlit.setCutMode(1, cutBlend)
-                GLES20.glUniformMatrix4fv(unlit.uModel, 1, false, modelMatrix, 0)
-                GLES20.glDisable(GLES20.GL_CULL_FACE)
+                GLES30.glUniformMatrix4fv(unlit.uModel, 1, false, modelMatrix, 0)
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
                 try {
                     cube.drawUnlit(unlit)
                 } finally {
-                    GLES20.glEnable(GLES20.GL_CULL_FACE)
+                    GLES30.glEnable(GLES30.GL_CULL_FACE)
                 }
             } else {
                 unlit.setCutMode(0)
@@ -2415,11 +2655,11 @@ class IsometricGLRenderer(
             return
         }
         if (useSolidCut) {
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
             try {
                 envRenderer.drawLevel1Obstacle(lit, vpMatrix, o, groundY, time)
             } finally {
-                GLES20.glEnable(GLES20.GL_CULL_FACE)
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
             }
         } else {
             envRenderer.drawLevel1Obstacle(lit, vpMatrix, o, groundY, time)
@@ -2485,27 +2725,42 @@ class IsometricGLRenderer(
         envFlameBatchBuffer.put(envFlameBatchVerts, 0, floatCursor)
         envFlameBatchBuffer.position(0)
 
-        GLES20.glUseProgram(batchedFlameProgram.programId)
-        GLES20.glUniformMatrix4fv(batchedFlameProgram.uMvp, 1, false, vpMatrix, 0)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.radialGlow)
-        GLES20.glUniform1i(batchedFlameProgram.uTex, 0)
+        GLES30.glUseProgram(batchedFlameProgram.programId)
+        GLES30.glUniformMatrix4fv(batchedFlameProgram.uMvp, 1, false, vpMatrix, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.radialGlow)
+        GLES30.glUniform1i(batchedFlameProgram.uTex, 0)
 
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, envFlameVboId)
-        GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, floatCursor * 4, envFlameBatchBuffer)
-        GLES20.glEnableVertexAttribArray(batchedFlameProgram.aPos)
-        GLES20.glVertexAttribPointer(batchedFlameProgram.aPos, 3, GLES20.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 0)
-        GLES20.glEnableVertexAttribArray(batchedFlameProgram.aUv)
-        GLES20.glVertexAttribPointer(batchedFlameProgram.aUv, 2, GLES20.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 12)
-        GLES20.glEnableVertexAttribArray(batchedFlameProgram.aColor)
-        GLES20.glVertexAttribPointer(batchedFlameProgram.aColor, 4, GLES20.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 20)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertCount)
-        GLES20.glDisableVertexAttribArray(batchedFlameProgram.aColor)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, envFlameVboId)
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, floatCursor * 4, envFlameBatchBuffer)
+        if (envFlameVaoId != 0) {
+            GLES30.glBindVertexArray(envFlameVaoId)
+            if (envFlameVaoProgId != batchedFlameProgram.programId) {
+                GLES30.glEnableVertexAttribArray(batchedFlameProgram.aPos)
+                GLES30.glVertexAttribPointer(batchedFlameProgram.aPos, 3, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 0)
+                GLES30.glEnableVertexAttribArray(batchedFlameProgram.aUv)
+                GLES30.glVertexAttribPointer(batchedFlameProgram.aUv, 2, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 12)
+                GLES30.glEnableVertexAttribArray(batchedFlameProgram.aColor)
+                GLES30.glVertexAttribPointer(batchedFlameProgram.aColor, 4, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 20)
+                envFlameVaoProgId = batchedFlameProgram.programId
+            }
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertCount)
+            GLES30.glBindVertexArray(0)
+        } else {
+            GLES30.glEnableVertexAttribArray(batchedFlameProgram.aPos)
+            GLES30.glVertexAttribPointer(batchedFlameProgram.aPos, 3, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 0)
+            GLES30.glEnableVertexAttribArray(batchedFlameProgram.aUv)
+            GLES30.glVertexAttribPointer(batchedFlameProgram.aUv, 2, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 12)
+            GLES30.glEnableVertexAttribArray(batchedFlameProgram.aColor)
+            GLES30.glVertexAttribPointer(batchedFlameProgram.aColor, 4, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 20)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertCount)
+            GLES30.glDisableVertexAttribArray(batchedFlameProgram.aColor)
+        }
         perfProfiler.recordCurrentStageDraw(1, vertCount / 3)
 
         // Restore unlit program for hero offhand torch and remaining additive particles
-        GLES20.glUseProgram(unlit.programId)
-        GLES20.glUniform1i(unlit.uTex, 0)
+        GLES30.glUseProgram(unlit.programId)
+        GLES30.glUniform1i(unlit.uTex, 0)
     }
 
     /**
@@ -2594,23 +2849,23 @@ class IsometricGLRenderer(
                     shadowMap.end(viewWidth, viewHeight)
                 }
             } else {
-                GLES20.glViewport(0, 0, viewWidth, viewHeight)
+                GLES30.glViewport(0, 0, viewWidth, viewHeight)
             }
 
-            GLES20.glClearColor(0.055f, 0.048f, 0.044f, 1f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            GLES30.glClearColor(0.055f, 0.048f, 0.044f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
             val screenAspect = viewWidth.toFloat() / viewHeight.toFloat()
             val targetNdcX = heroPreview.centerNormX * 2f - 1f
             val targetNdcY = 1f - heroPreview.centerNormY * 2f
 
             // 1. Full-screen atmospheric medieval fortress backdrop + warm silhouette halo behind hero
-            GLES20.glUseProgram(unlit.programId)
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-            GLES20.glDepthMask(false)
-            GLES20.glDisable(GLES20.GL_BLEND)
-            GLES20.glUniform1i(unlit.uTex, 0)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES30.glUseProgram(unlit.programId)
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthMask(false)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glUniform1i(unlit.uTex, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
             Matrix.orthoM(previewOrtho, 0, -1f, 1f, -1f, 1f, -1f, 1f)
             val texAspect = textures.campBackdropAspect
@@ -2627,24 +2882,24 @@ class IsometricGLRenderer(
             Matrix.translateM(modelMatrix, 0, 0f, -quadH * 0.5f, 0f)
             Matrix.scaleM(modelMatrix, 0, quadW, quadH, 1f)
             Matrix.multiplyMM(mvpMatrix, 0, previewOrtho, 0, modelMatrix, 0)
-            GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-            GLES20.glUniform4f(unlit.uColor, 0.62f, 0.60f, 0.65f, 1.0f)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.campBackdrop)
+            GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+            GLES30.glUniform4f(unlit.uColor, 0.62f, 0.60f, 0.65f, 1.0f)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.campBackdrop)
             verticalQuad.drawUnlit(unlit)
 
             // Warm subtle torchlight rim behind the hero stage so dark steel pops cleanly
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             val haloH = (heroPreview.heightNorm * 2.15f).coerceIn(0.6f, 1.8f)
             val haloW = (haloH / screenAspect).coerceIn(0.55f, 1.7f)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, targetNdcX, targetNdcY - haloH * 0.48f, 0f)
             Matrix.scaleM(modelMatrix, 0, haloW, haloH, 1f)
             Matrix.multiplyMM(mvpMatrix, 0, previewOrtho, 0, modelMatrix, 0)
-            GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+            GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
             val pulse = 0.24f + sin(t * 2.8f) * 0.025f
-            GLES20.glUniform4f(unlit.uColor, 0.96f, 0.72f, 0.40f, pulse)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.radialGlow)
+            GLES30.glUniform4f(unlit.uColor, 0.96f, 0.72f, 0.40f, pulse)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.radialGlow)
             verticalQuad.drawUnlit(unlit)
 
             // 2. 3D Portrait Camera shifted to center on the transparent stage rect without edge clipping
@@ -2686,7 +2941,7 @@ class IsometricGLRenderer(
             lightRad[6] = 0f
             lightRad[7] = 0f
 
-            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             beginLitPass(
                 camEyeX = 0f, camEyeY = camEyeY, camEyeZ = camDist,
                 heroX = 0f, heroZ = 0f,
@@ -2705,17 +2960,17 @@ class IsometricGLRenderer(
             heroRenderer.draw(lit, vpMatrix, textures, simulation, previewPose)
 
             // Soft boot contact shadow on the pedestal top
-            GLES20.glUseProgram(unlit.programId)
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            GLES20.glDepthMask(false)
-            GLES20.glUniform1i(unlit.uTex, 0)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES30.glUseProgram(unlit.programId)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            GLES30.glUniform1i(unlit.uTex, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             drawGroundSprite(0f, 0.008f, 0f, 0.88f, 0.88f, 0f, textures.radialGlow, 0f, 0f, 0f, 0.46f)
 
-            GLES20.glDepthMask(true)
-            GLES20.glDisable(GLES20.GL_BLEND)
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         } finally {
             hero.x = origX
             hero.z = origZ
@@ -2797,8 +3052,8 @@ class IsometricGLRenderer(
             )
         }
         val bgR = 0.078f; val bgG = 0.086f; val bgB = 0.098f
-        GLES20.glClearColor(bgR, bgG, bgB, 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        GLES30.glClearColor(bgR, bgG, bgB, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         // Even neutral technical lighting: zero flicker, zero fog-of-war
         lightPos[0] = heroX + 3.0f; lightPos[1] = 14.0f; lightPos[2] = heroZ - 2.0f
@@ -2876,14 +3131,14 @@ class IsometricGLRenderer(
         }
 
         // Unlit pass: ground-projected shadows, landing marker, enemy telegraphs, radius rings & VFX
-        if (lit.aColor >= 0) GLES20.glDisableVertexAttribArray(lit.aColor)
-        GLES20.glDisable(GLES20.GL_CULL_FACE)
-        GLES20.glUseProgram(unlit.programId)
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glDepthMask(false)
-        GLES20.glUniform1i(unlit.uTex, 0)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        if (lit.aColor >= 0) GLES30.glDisableVertexAttribArray(lit.aColor)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glUseProgram(unlit.programId)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        GLES30.glUniform1i(unlit.uTex, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
         // Hero shadow projected on support surface below (shrinks & fades smoothly with jump height)
         val airHeight = (heroY - hero.supportGroundY).coerceAtLeast(0f)
@@ -2926,7 +3181,7 @@ class IsometricGLRenderer(
             val gOff = if (abs(s.x - heroX) + abs(s.z - heroZ) < 2.2f) heroY else floor.terrainHeightAtSim(s.x, s.z)
             drawSlashEffect(s, gOff)
         }
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
         for (pti in particles.indices) {
             val pt = particles[pti]
             if (pt.kind == ParticleKind.SPARK) {
@@ -2935,9 +3190,9 @@ class IsometricGLRenderer(
         }
         weaponTrailRenderer.drawGlint(unlit, vpMatrix, textures)
 
-        GLES20.glDepthMask(true)
-        GLES20.glDisable(GLES20.GL_BLEND)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
     }
 
     private fun drawTerrainPass(
@@ -2968,56 +3223,56 @@ class IsometricGLRenderer(
         shadowCasterWeight: Float = 0f,
         wallMaskEnabled: Boolean = true
     ) {
-        GLES20.glUseProgram(terrainProgram.programId)
-        GLES20.glDisable(GLES20.GL_BLEND)
-        GLES20.glDepthMask(true)
-        GLES20.glUniformMatrix4fv(terrainProgram.uModel, 1, false, identityMatrix, 0)
-        GLES20.glUniformMatrix4fv(terrainProgram.uMvp, 1, false, activeVp, 0)
-        GLES20.glUniformMatrix4fv(terrainProgram.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
-        GLES20.glUniform3f(terrainProgram.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
-        GLES20.glUniform3f(terrainProgram.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
-        GLES20.glUniform1f(terrainProgram.uShadowCasterSlot, shadowCasterSlot)
-        GLES20.glUniform1f(terrainProgram.uShadowCasterWeight, shadowCasterWeight)
-        GLES20.glUniform3f(terrainProgram.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
-        GLES20.glUniform3f(terrainProgram.uFogColor, fogR, fogG, fogB)
-        GLES20.glUniform3f(terrainProgram.uHeroPos, heroX, heroY, heroZ)
-        GLES20.glUniform3fv(terrainProgram.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
-        GLES20.glUniform3fv(terrainProgram.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
-        GLES20.glUniform1fv(terrainProgram.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
-        GLES20.glUniform1i(terrainProgram.uLightCount, shaderLightCount)
-        GLES20.glUniform1f(terrainProgram.uLightShaderOpt, lightShaderOptFlag)
-        GLES20.glUniform1f(terrainProgram.uFogStart, fogStart)
-        GLES20.glUniform1f(terrainProgram.uFogEnd, fogEnd)
-        GLES20.glUniform1f(terrainProgram.uShadowStrength, shadowStrength)
-        GLES20.glUniform1f(terrainProgram.uShadowTexelSize, 1f / shadowMap.size)
-        GLES20.glUniform1f(terrainProgram.uMoonIntensity, moonIntensity)
-        GLES20.glUniform1f(terrainProgram.uExposure, exposure)
-        GLES20.glUniform1f(terrainProgram.uMinBrightness, minBrightness)
+        GLES30.glUseProgram(terrainProgram.programId)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+        GLES30.glUniformMatrix4fv(terrainProgram.uModel, 1, false, identityMatrix, 0)
+        GLES30.glUniformMatrix4fv(terrainProgram.uMvp, 1, false, activeVp, 0)
+        GLES30.glUniformMatrix4fv(terrainProgram.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
+        GLES30.glUniform3f(terrainProgram.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
+        GLES30.glUniform3f(terrainProgram.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
+        GLES30.glUniform1f(terrainProgram.uShadowCasterSlot, shadowCasterSlot)
+        GLES30.glUniform1f(terrainProgram.uShadowCasterWeight, shadowCasterWeight)
+        GLES30.glUniform3f(terrainProgram.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
+        GLES30.glUniform3f(terrainProgram.uFogColor, fogR, fogG, fogB)
+        GLES30.glUniform3f(terrainProgram.uHeroPos, heroX, heroY, heroZ)
+        GLES30.glUniform3fv(terrainProgram.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
+        GLES30.glUniform3fv(terrainProgram.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
+        GLES30.glUniform1fv(terrainProgram.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
+        GLES30.glUniform1i(terrainProgram.uLightCount, shaderLightCount)
+        GLES30.glUniform1f(terrainProgram.uLightShaderOpt, lightShaderOptFlag)
+        GLES30.glUniform1f(terrainProgram.uFogStart, fogStart)
+        GLES30.glUniform1f(terrainProgram.uFogEnd, fogEnd)
+        GLES30.glUniform1f(terrainProgram.uShadowStrength, shadowStrength)
+        GLES30.glUniform1f(terrainProgram.uShadowTexelSize, 1f / shadowMap.size)
+        GLES30.glUniform1f(terrainProgram.uMoonIntensity, moonIntensity)
+        GLES30.glUniform1f(terrainProgram.uExposure, exposure)
+        GLES30.glUniform1f(terrainProgram.uMinBrightness, minBrightness)
 
-        GLES20.glUniform1i(terrainProgram.uMudTex, 0)
-        GLES20.glUniform1i(terrainProgram.uShadowMap, 3)
+        GLES30.glUniform1i(terrainProgram.uMudTex, 0)
+        GLES30.glUniform1i(terrainProgram.uShadowMap, 3)
 
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.dirtMud01)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowMap.depthTexId)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.dirtMud01)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowMap.depthTexId)
         if (wallMaskEnabled && cm.wallLightMaskTexId != 0) {
-            GLES20.glUniform1i(terrainProgram.uWallMaskTex, 4)
-            GLES20.glUniform4f(
+            GLES30.glUniform1i(terrainProgram.uWallMaskTex, 4)
+            GLES30.glUniform4f(
                 terrainProgram.uWallMaskBounds,
                 cm.wallLightMaskOriginX,
                 cm.wallLightMaskOriginZ,
                 cm.wallLightMaskInvSizeX,
                 cm.wallLightMaskInvSizeZ
             )
-            GLES20.glUniform1f(terrainProgram.uWallMaskMaxDist, cm.wallLightMaskMaxDist)
-            GLES20.glUniform1f(terrainProgram.uWallMaskEnabled, 1f)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cm.wallLightMaskTexId)
+            GLES30.glUniform1f(terrainProgram.uWallMaskMaxDist, cm.wallLightMaskMaxDist)
+            GLES30.glUniform1f(terrainProgram.uWallMaskEnabled, 1f)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, cm.wallLightMaskTexId)
         } else {
-            GLES20.glUniform1f(terrainProgram.uWallMaskEnabled, 0f)
+            GLES30.glUniform1f(terrainProgram.uWallMaskEnabled, 0f)
         }
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
         if (useChunks) {
             val chunks = cm.terrainChunks
@@ -3278,42 +3533,42 @@ class IsometricGLRenderer(
         wallMaskMaxDist: Float = 1.6f,
         wallMaskEnabled: Boolean = false
     ) {
-        GLES20.glUseProgram(lit.programId)
+        GLES30.glUseProgram(lit.programId)
         lit.resetFrameState()
-        GLES20.glDisable(GLES20.GL_BLEND)
-        GLES20.glDepthMask(true)
-        GLES20.glUniformMatrix4fv(lit.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
-        GLES20.glUniform3f(lit.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
-        GLES20.glUniform3f(lit.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
-        GLES20.glUniform1f(lit.uShadowCasterSlot, shadowCasterSlot)
-        GLES20.glUniform1f(lit.uShadowCasterWeight, shadowCasterWeight)
-        GLES20.glUniform3f(lit.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
-        GLES20.glUniform3f(lit.uFogColor, fogR, fogG, fogB)
-        GLES20.glUniform3f(lit.uCameraPos, camEyeX, camEyeY, camEyeZ)
-        GLES20.glUniform3f(lit.uHeroPos, heroX, heroY, heroZ)
-        GLES20.glUniform3fv(lit.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+        GLES30.glUniformMatrix4fv(lit.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
+        GLES30.glUniform3f(lit.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
+        GLES30.glUniform3f(lit.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
+        GLES30.glUniform1f(lit.uShadowCasterSlot, shadowCasterSlot)
+        GLES30.glUniform1f(lit.uShadowCasterWeight, shadowCasterWeight)
+        GLES30.glUniform3f(lit.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
+        GLES30.glUniform3f(lit.uFogColor, fogR, fogG, fogB)
+        GLES30.glUniform3f(lit.uCameraPos, camEyeX, camEyeY, camEyeZ)
+        GLES30.glUniform3f(lit.uHeroPos, heroX, heroY, heroZ)
+        GLES30.glUniform3fv(lit.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
         if (!lightsAlreadyLinearized) {
             linearizeLightColors(shaderLightCount)
         }
-        GLES20.glUniform3fv(lit.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
-        GLES20.glUniform1fv(lit.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
-        GLES20.glUniform1i(lit.uLightCount, shaderLightCount)
-        GLES20.glUniform1f(lit.uLightShaderOpt, lightShaderOptFlag)
-        GLES20.glUniform1f(lit.uNormalMapsEnabled, normalMapsFlag)
-        GLES20.glUniform1f(lit.uFogStart, fogStart)
-        GLES20.glUniform1f(lit.uFogEnd, fogEnd)
-        GLES20.glUniform1f(lit.uShadowStrength, shadowStrength)
-        GLES20.glUniform1f(lit.uShadowTexelSize, 1f / shadowMap.size)
-        GLES20.glUniform1f(lit.uMoonIntensity, moonIntensity)
-        GLES20.glUniform1f(lit.uExposure, exposure)
-        GLES20.glUniform1f(lit.uMinBrightness, minBrightness)
-        GLES20.glUniform1f(lit.uOpacity, 1.0f)
-        GLES20.glUniform1i(lit.uTex, 0)
-        GLES20.glUniform1i(lit.uNormalMap, 1)
-        GLES20.glUniform1i(lit.uOrmMap, 2)
-        GLES20.glUniform1i(lit.uShadowMap, 3)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, shadowMap.depthTexId)
+        GLES30.glUniform3fv(lit.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
+        GLES30.glUniform1fv(lit.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
+        GLES30.glUniform1i(lit.uLightCount, shaderLightCount)
+        GLES30.glUniform1f(lit.uLightShaderOpt, lightShaderOptFlag)
+        GLES30.glUniform1f(lit.uNormalMapsEnabled, normalMapsFlag)
+        GLES30.glUniform1f(lit.uFogStart, fogStart)
+        GLES30.glUniform1f(lit.uFogEnd, fogEnd)
+        GLES30.glUniform1f(lit.uShadowStrength, shadowStrength)
+        GLES30.glUniform1f(lit.uShadowTexelSize, 1f / shadowMap.size)
+        GLES30.glUniform1f(lit.uMoonIntensity, moonIntensity)
+        GLES30.glUniform1f(lit.uExposure, exposure)
+        GLES30.glUniform1f(lit.uMinBrightness, minBrightness)
+        GLES30.glUniform1f(lit.uOpacity, 1.0f)
+        GLES30.glUniform1i(lit.uTex, 0)
+        GLES30.glUniform1i(lit.uNormalMap, 1)
+        GLES30.glUniform1i(lit.uOrmMap, 2)
+        GLES30.glUniform1i(lit.uShadowMap, 3)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowMap.depthTexId)
         lit.setWallLightMask(
             texId = wallMaskTexId,
             originX = wallMaskOriginX,
@@ -3323,7 +3578,7 @@ class IsometricGLRenderer(
             maxDistMeters = wallMaskMaxDist,
             enabled = wallMaskEnabled
         )
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
     private fun resetLightAndOcclusionState() {
@@ -4037,12 +4292,12 @@ class IsometricGLRenderer(
         if (yawRad != 0f) Matrix.rotateM(modelMatrix, 0, yawRad * (180f / PI.toFloat()), 0f, 1f, 0f)
         Matrix.scaleM(modelMatrix, 0, sx, 1f, sz)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
         if (unlit.lastCutMode > 0) {
-            GLES20.glUniformMatrix4fv(unlit.uModel, 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(unlit.uModel, 1, false, modelMatrix, 0)
         }
-        GLES20.glUniform4f(unlit.uColor, r, g, b, a)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES30.glUniform4f(unlit.uColor, r, g, b, a)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
         drawUnlitMesh(groundQuad)
     }
 
@@ -4055,9 +4310,9 @@ class IsometricGLRenderer(
         Matrix.rotateM(modelMatrix, 0, yawRad * (180f / PI.toFloat()), 0f, 1f, 0f)
         Matrix.scaleM(modelMatrix, 0, sx, sy, 1f)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(unlit.uColor, r, g, b, a)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(unlit.uColor, r, g, b, a)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
         drawUnlitMesh(verticalQuad)
     }
 
@@ -4066,9 +4321,9 @@ class IsometricGLRenderer(
         Matrix.translateM(modelMatrix, 0, x, y, z)
         Matrix.scaleM(modelMatrix, 0, radius, 1f, radius)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(unlit.uColor, r, g, b, a)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(unlit.uColor, r, g, b, a)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.white)
         drawUnlitMesh(fullRing)
     }
 
@@ -4256,9 +4511,9 @@ class IsometricGLRenderer(
         Matrix.rotateM(modelMatrix, 0, yawRad * (180f / PI.toFloat()), 0f, 1f, 0f)
         Matrix.scaleM(modelMatrix, 0, radius, 1f, radius)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(unlit.uColor, r, g, b, a)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(unlit.uColor, r, g, b, a)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.white)
         drawUnlitMesh(mesh)
     }
 
@@ -4292,9 +4547,9 @@ class IsometricGLRenderer(
         Matrix.rotateM(modelMatrix, 0, pitchDeg, 1f, 0f, 0f)
         Matrix.scaleM(modelMatrix, 0, thick, thick, len)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glUniform4f(unlit.uColor, pt.r, pt.g, pt.b, (pt.alpha * frac).coerceIn(0f, 1f))
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.white)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(unlit.uColor, pt.r, pt.g, pt.b, (pt.alpha * frac).coerceIn(0f, 1f))
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.white)
         drawUnlitMesh(cube)
     }
 
@@ -4307,8 +4562,8 @@ class IsometricGLRenderer(
             val yawDeg = s.yaw * (180f / PI.toFloat())
             val len = s.radius * (0.68f + (1f - frac) * 0.42f)
             val width = 0.28f
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.thrustStreak)
-            GLES20.glUniform4f(unlit.uColor, s.r, s.g, s.b, alpha)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.thrustStreak)
+            GLES30.glUniform4f(unlit.uColor, s.r, s.g, s.b, alpha)
             for (pass in 0..1) {
                 Matrix.setIdentityM(modelMatrix, 0)
                 Matrix.translateM(modelMatrix, 0, s.x, s.height + groundOffset, s.z)
@@ -4317,7 +4572,7 @@ class IsometricGLRenderer(
                 if (pass == 1) Matrix.rotateM(modelMatrix, 0, 90f, 0f, 0f, 1f)
                 Matrix.scaleM(modelMatrix, 0, width, 1f, len)
                 Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-                GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+                GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
                 drawUnlitMesh(groundQuad)
             }
             return
@@ -4338,9 +4593,9 @@ class IsometricGLRenderer(
         val sc = s.radius * (0.90f + (1f - frac) * 0.14f)
         Matrix.scaleM(modelMatrix, 0, if (s.reverse) -sc else sc, 1f, sc)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.slashStreak)
-        GLES20.glUniform4f(unlit.uColor, s.r, s.g, s.b, alpha)
+        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.slashStreak)
+        GLES30.glUniform4f(unlit.uColor, s.r, s.g, s.b, alpha)
         drawUnlitMesh(mesh)
     }
 
@@ -4395,6 +4650,7 @@ class IsometricGLRenderer(
 
     private companion object {
         const val TARGET_FRAME_NS = 16_666_667L
+        const val MAX_CHUNK_UPLOAD_MS_PER_FRAME = 4.5f
     }
 }
 
@@ -4408,13 +4664,26 @@ fun IsometricGameView(
     debugLevel1Enabled: Boolean = false,
     level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
     qualityMode: QualityMode = QualityMode.MAX,
-    soakTestLogger: SoakTestLogger = remember { SoakTestLogger() }
+    soakTestLogger: SoakTestLogger = remember { SoakTestLogger() },
+    loadStateMachine: LocationLoadStateMachine = remember { LocationLoadStateMachine() },
+    onGles3Unsupported: (String) -> Unit = {}
 ) {
     // Recreate EGL surface only when initial MSAA sample preset changes (MAX/AUTO = 4x, ECO = off)
     val initialMsaaSamples = if (qualityMode == QualityMode.ECO) 0 else 4
     key(initialMsaaSamples) {
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
+        val supportsGles3 = remember(context) {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val req = am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
+            req == 0 || req >= 0x00030000
+        }
+        if (!supportsGles3) {
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                onGles3Unsupported("Устройство не поддерживает обязательный OpenGL ES 3.0")
+            }
+            return@key
+        }
         val renderer = remember {
             IsometricGLRenderer(
                 context = context.applicationContext,
@@ -4425,13 +4694,20 @@ fun IsometricGameView(
                 debugLevel1Enabled = debugLevel1Enabled,
                 level1DebugState = level1DebugState,
                 qualityMode = qualityMode,
-                soakTestLogger = soakTestLogger
+                soakTestLogger = soakTestLogger,
+                loadStateMachine = loadStateMachine,
+                onGles3Unsupported = onGles3Unsupported
             )
         }
         val glView = remember {
             GLSurfaceView(context).apply {
-                setEGLContextClientVersion(2)
-                setEGLConfigChooser(MsaaEglConfigChooser(preferredSamples = initialMsaaSamples))
+                setEGLContextClientVersion(3)
+                setEGLConfigChooser(
+                    MsaaEglConfigChooser(
+                        preferredSamples = initialMsaaSamples,
+                        onUnsupported = onGles3Unsupported
+                    )
+                )
                 preserveEGLContextOnPause = true
                 setRenderer(renderer)
                 renderMode = if (level1DebugState.perfChoreographerPacing) {
@@ -4559,7 +4835,7 @@ fun IsometricGameView(
                 choreographer.removeFrameCallback(frameCallback)
                 glView.removeOnLayoutChangeListener(layoutListener)
                 lifecycleOwner.lifecycle.removeObserver(observer)
-                renderer.onHostPaused()
+                renderer.shutdown()
                 glView.onPause()
             }
         }

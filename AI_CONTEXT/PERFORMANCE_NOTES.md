@@ -43,7 +43,21 @@
 ### 5. Pre-Existing Rendering Optimizations
 - Flat 4-quad floor around crypt stairwell, chunked static world batching (`StaticBatchChunk`), single-batch `SharedEnvTorchFire` (max 4 map flames in FOV), 512x512 2x2 PCF `ShadowMap`, `sampleSize = 2` normal maps.
 
-## Remaining Future Device-Level Items (From README Roadmap)
+### 6. OpenGL ES 3.0 Migration, Memory & Async Loading (2026-12-27)
+- **Strict OpenGL ES 3.0 Core**: All 13 GL files migrated to `GLES30` + GLSL `#version 300 es` (`in`/`out`, `fragColor`, `texture()`, core derivatives). `GlDiagnostics` inspects `GL_MAJOR_VERSION` + `glGetStringi(GL_EXTENSIONS, i)` at startup; zero silent ES 2.0 fallback.
+- **VAO & Resource Lifecycle**: Cached VAOs in `GlMesh`, `TerrainGlMesh`, `BatchedGlMesh`, `WeaponTrailRenderer`, and `IsometricGLRenderer` (`envFlameVaoId`), tracked atomically in `GlResourceTracker` and cleanly deleted on `dispose()`.
+- **Eliminated Duplicate GPU Terrain Buffer**: `CemeteryMeshSet` reuses a single `sharedTerrainMesh` for both `terrainMesh` and `terrainChunks[0]`.
+- **Single-Channel Masks**: `GlTextureHelper.uploadLuminanceMask` / `updateLuminanceMask` use `GL_R8` / `GL_RED` / `GL_UNSIGNED_BYTE` (color/SDF RGBA masks use `GL_RGBA8`).
+- **Async Catacombs Loading & Chunked GPU Uploads**:
+  - `GameViewModel` runs `DungeonGenerator.generate(2, ...)` on `Dispatchers.Default` via `LocationLoadStateMachine` (deduplication, epoch cancellation, max 3 attempts -> explicit `FAILED`).
+  - `IsometricGLRenderer` disposes old floor meshes immediately on transition, runs `CatacombMeshBuilder.prepareCpuData()` on a background daemon thread (`mog-mesh-builder`), and uploads chunks on the GL thread within a `4.5 ms/frame` budget (`uploadPreparedChunk()` nulls each chunk's CPU arrays right after VBO upload).
+- **Hot-Path Simulation Optimizations**:
+  - `DungeonFloor.sampleVerticalAt()` uses `colObsBuckets` + `colObsBaseY` (zero-allocation direct array params) instead of scanning all 1,500+ obstacles on every hero/enemy step.
+  - `updateProjectiles()` queries `colBrazierBuckets`, `colObsBuckets`, `colChestBuckets` and skips broken (`!o.alive`) obstacles.
+  - `updateCatacombFog()` uses cached `cachedCatDoorById` and early-outs when fog is settled and hero cell / `stateVersion` are unchanged.
+  - `hasCatacombSight()` uses `cachedClosedSolidDoors` flat array + segment AABB reject.
+  - Hoisted `packIsBlockedFn` eliminates per-step lambda allocations during `PackBrain` updates.
+
+## Remaining Future Device-Level Items
 - Convert PNG textures in `app/src/main/assets/` to compressed ETC2/ASTC (KTX2).
-- Evaluate OpenGL ES 3.0 migration (VAO, UBO, `GL_DEPTH_COMPONENT` shadow FBO, indexed EBO / instancing).
-- Verify R8 (`assembleRelease`) and profile real device GPU/CPU via `PerfProfiler` Logcat (`GamePerf`).
+- Verify hardware GLES 3.0 execution, R8 (`assembleRelease`), peak RAM, and 60 FPS frame times on target Android devices via `PerfProfiler` Logcat (`GamePerf` / `IronVowGL3`).

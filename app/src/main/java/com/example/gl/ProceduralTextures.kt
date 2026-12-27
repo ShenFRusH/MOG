@@ -8,7 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import android.opengl.GLES20
+import android.opengl.GLES30
 import com.example.R
 import java.nio.ByteBuffer
 import kotlin.random.Random
@@ -295,7 +295,7 @@ class TextureAtlas(context: Context, private val lit: LitProgram) {
         ownedMeshes.clear()
         if (allTextureIds.isEmpty()) return
         val ids = IntArray(allTextureIds.size) { allTextureIds[it] }
-        GLES20.glDeleteTextures(ids.size, ids, 0)
+        GlTextureHelper.deleteTextures(ids)
         allTextureIds.clear()
     }
 

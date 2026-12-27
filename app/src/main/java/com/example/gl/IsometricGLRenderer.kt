@@ -1365,7 +1365,7 @@ class IsometricGLRenderer(
                             val bucket = grid.propChunks[cy * grid.chunkCols + cx]
                             for (pi in bucket.indices) {
                                 val p = floor.props[bucket[pi]]
-                                if (isHiddenInUnenteredRoom(p.x, p.z, l1, dbg)) continue
+                                if (isHiddenInUnenteredRoom(p.x, p.z, l1, cat, dbg)) continue
                                 val dx = p.x - renderHeroX
                                 val dz = p.z - renderHeroZ
                                 if (dx * dx + dz * dz > propCullSq) continue
@@ -1379,7 +1379,7 @@ class IsometricGLRenderer(
                     val props = floor.props
                     for (pi in props.indices) {
                         val p = props[pi]
-                        if (isHiddenInUnenteredRoom(p.x, p.z, l1, dbg)) continue
+                        if (isHiddenInUnenteredRoom(p.x, p.z, l1, cat, dbg)) continue
                         val dx = p.x - renderHeroX
                         val dz = p.z - renderHeroZ
                         if (dx * dx + dz * dz > propCullSq) continue
@@ -1401,7 +1401,7 @@ class IsometricGLRenderer(
                             val bucket = grid.chestChunks[cy * grid.chunkCols + cx]
                             for (ci in bucket.indices) {
                                 val c = floor.chests[bucket[ci]]
-                                if (isHiddenInUnenteredRoom(c.x, c.z, l1, dbg)) continue
+                                if (isHiddenInUnenteredRoom(c.x, c.z, l1, cat, dbg)) continue
                                 val dx = c.x - renderHeroX
                                 val dz = c.z - renderHeroZ
                                 if (dx * dx + dz * dz > chestCullSq) continue
@@ -1415,7 +1415,7 @@ class IsometricGLRenderer(
                     val chests = floor.chests
                     for (ci in chests.indices) {
                         val c = chests[ci]
-                        if (isHiddenInUnenteredRoom(c.x, c.z, l1, dbg)) continue
+                        if (isHiddenInUnenteredRoom(c.x, c.z, l1, cat, dbg)) continue
                         val dx = c.x - renderHeroX
                         val dz = c.z - renderHeroZ
                         if (dx * dx + dz * dz > chestCullSq) continue
@@ -3191,7 +3191,7 @@ class IsometricGLRenderer(
                                 o.kind == ObstacleKind.CATACOMB_WEAPON_RACK ||
                                 o.kind == ObstacleKind.CATACOMB_SAFE
                             ) {
-                                if (!isHiddenInCatacombRoom(cat, o.x, o.z)) {
+                                if (!isHiddenInCatacombRoom(o.x, o.z, cat)) {
                                     envRenderer.drawCatacombDynamicObstacle(lit, activeVp, o, time, false)
                                 }
                             }

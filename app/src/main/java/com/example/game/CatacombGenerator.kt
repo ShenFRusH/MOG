@@ -1365,9 +1365,9 @@ object CatacombGenerator {
                 }
             }
 
-            val roomId = nextRoomId++
-            val doorId = nextDoorId++
-            val obsId = nextObsId++
+            val roomId = nextRoomId()
+            val doorId = nextDoorId()
+            val obsId = nextObsId()
             val dWx = if (doorHoriz) (wallX + 1.0f) * cs else (wallX + 0.5f) * cs
             val dWz = if (doorHoriz) (wallY + 0.5f) * cs else (wallY + 1.0f) * cs
             val dHw = if (doorHoriz) 1.0f * cs else 0.16f

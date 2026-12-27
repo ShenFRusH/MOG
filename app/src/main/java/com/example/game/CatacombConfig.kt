@@ -156,7 +156,30 @@ data class CatacombStairMeta(
     val stepLength: Float,
     val alongX: Boolean,
     val dirSign: Int
-)
+) {
+    fun tAt(wx: Float, wz: Float): Float {
+        val raw = if (alongX) {
+            val span = (maxX - minX).coerceAtLeast(0.01f)
+            ((wx - minX) / span).coerceIn(0f, 1f)
+        } else {
+            val span = (maxZ - minZ).coerceAtLeast(0.01f)
+            ((wz - minZ) / span).coerceIn(0f, 1f)
+        }
+        return if (dirSign >= 0) raw else 1f - raw
+    }
+
+    fun heightAt(wx: Float, wz: Float): Float {
+        val t = tAt(wx, wz)
+        val n = stepCount.coerceAtLeast(1)
+        val stepIdx = if (t <= 1e-4f) {
+            0
+        } else {
+            kotlin.math.ceil((t * n - 1e-4f).toDouble()).toInt().coerceIn(1, n)
+        }
+        val stepFrac = stepIdx.toFloat() / n.toFloat()
+        return startY + (endY - startY) * stepFrac
+    }
+}
 
 data class CatacombData(
     val seed: Long,

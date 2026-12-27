@@ -602,6 +602,9 @@ const CHECKED_MEMBER_TYPES = new Set([
   'Level1Config',
   'Level1RuntimeDebugState',
   'Level1DebugSnapshot',
+  'CatacombStairMeta',
+  'CatacombDebugConfig',
+  'CatacombMapSnapshot',
   'DevTuningConfig',
   'HudSnapshot',
   'HeroSim',
@@ -614,6 +617,23 @@ const CHECKED_MEMBER_TYPES = new Set([
   'RampSurface',
   'PolygonHeightField',
 ]);
+
+// Collect ObstacleKind enum entries so expression/statement `when` blocks stay exhaustive
+const obstacleKindEntries = new Set();
+for (const { stripped } of parsedFiles) {
+  const om = stripped.match(/\benum\s+class\s+ObstacleKind\b[^\{]*\{/);
+  if (!om) continue;
+  const oOpen = om.index + om[0].length - 1;
+  const oClose = findMatchingBrace(stripped, oOpen);
+  if (oClose < 0) continue;
+  let oBody = stripped.slice(oOpen + 1, oClose);
+  const semiIdx = oBody.indexOf(';');
+  if (semiIdx >= 0) oBody = oBody.slice(0, semiIdx);
+  for (const part of splitTopLevelCommas(oBody)) {
+    const em = part.match(/^\s*([A-Z][A-Z0-9_]*)\b/);
+    if (em) obstacleKindEntries.add(em[1]);
+  }
+}
 
 for (const { rel, raw, stripped } of parsedFiles) {
   const body = stripped.replace(/^\s*(?:package|import)\s+.*$/gm, '');
@@ -678,17 +698,22 @@ for (const { rel, raw, stripped } of parsedFiles) {
 
   // 7g. Explicitly typed local/parameter/property receiver checks for core project classes
   const typedVars = new Map();
-  for (const m of body.matchAll(/(?:val|var|\(|,)\s*([a-z][A-Za-z0-9_]*)\s*:\s*([A-Z][A-Za-z0-9_]*)(?![?<.])/g)) {
-    const vName = m[1];
-    const tName = m[2];
-    if (CHECKED_MEMBER_TYPES.has(tName)) {
-      const prev = typedVars.get(vName);
-      if (prev && prev !== tName) {
-        typedVars.set(vName, '__AMBIGUOUS__');
-      } else if (!prev) {
-        typedVars.set(vName, tName);
-      }
+  const recordTypedVar = (vName, tName) => {
+    if (!CHECKED_MEMBER_TYPES.has(tName)) return;
+    const prev = typedVars.get(vName);
+    if (prev && prev !== tName) {
+      typedVars.set(vName, '__AMBIGUOUS__');
+    } else if (!prev) {
+      typedVars.set(vName, tName);
     }
+  };
+  for (const m of body.matchAll(/(?:val|var|\(|,)\s*([a-z][A-Za-z0-9_]*)\s*:\s*([A-Z][A-Za-z0-9_]*)(?![?<.])/g)) {
+    recordTypedVar(m[1], m[2]);
+  }
+  for (const m of body.matchAll(/\b(?:val|var)\s+([a-z][A-Za-z0-9_]*)\s*=\s*(?:[A-Za-z_]\w*\.)*([A-Z][A-Z0-9_]{2,}|[A-Z][A-Za-z0-9_]*\s*\()/g)) {
+    const rhs = m[2].replace(/\s*\($/, '');
+    const tName = topLevelSingletons.get(rhs) || rhs;
+    recordTypedVar(m[1], tName);
   }
 
   for (const [vName, tName] of typedVars.entries()) {
@@ -700,6 +725,94 @@ for (const { rel, raw, stripped } of parsedFiles) {
       const member = m[1];
       if (!info.members.has(member) && !KOTLIN_STD_MEMBERS.has(member)) {
         errors.push(`${rel}:${lineNumberAt(body, m.index)}: unresolved member '${vName}.${member}' (type ${tName})`);
+      }
+    }
+  }
+
+  // 7h. Non-exhaustive `when` over ObstacleKind enum
+  if (obstacleKindEntries.size > 0) {
+    for (const m of body.matchAll(/\bwhen\s*\(/g)) {
+      const pOpen = m.index + m[0].length - 1;
+      const pClose = findMatchingParen(body, pOpen);
+      if (pClose < 0) continue;
+      let bIdx = pClose + 1;
+      while (bIdx < body.length && /\s/.test(body[bIdx])) bIdx += 1;
+      if (body[bIdx] !== '{') continue;
+      const bClose = findMatchingBrace(body, bIdx);
+      if (bClose < 0) continue;
+      const wBody = body.slice(bIdx + 1, bClose);
+      if (!/\bObstacleKind\./.test(wBody)) continue;
+
+      // Scan top-level lines inside this `when` for `else ->` and `ObstacleKind.<ENTRY>`
+      let depth = 0;
+      let hasTopElse = false;
+      const covered = new Set();
+      let idx = 0;
+      while (idx < wBody.length) {
+        const ch = wBody[idx];
+        if (ch === '{' || ch === '(') {
+          depth += 1;
+          idx += 1;
+          continue;
+        }
+        if (ch === '}' || ch === ')') {
+          depth = Math.max(0, depth - 1);
+          idx += 1;
+          continue;
+        }
+        if (depth === 0) {
+          const rest = wBody.slice(idx);
+          const elseM = rest.match(/^else\s*->/);
+          if (elseM && (idx === 0 || !/\w/.test(wBody[idx - 1]))) {
+            hasTopElse = true;
+            idx += elseM[0].length;
+            continue;
+          }
+          const okM = rest.match(/^ObstacleKind\.([A-Z][A-Z0-9_]*)\b/);
+          if (okM && (idx === 0 || !/\w/.test(wBody[idx - 1]))) {
+            covered.add(okM[1]);
+            idx += okM[0].length;
+            continue;
+          }
+        }
+        idx += 1;
+      }
+      if (!hasTopElse && covered.size > 0) {
+        const missing = [...obstacleKindEntries].filter((e) => !covered.has(e));
+        if (missing.length > 0) {
+          errors.push(`${rel}:${lineNumberAt(body, m.index)}: non-exhaustive 'when' over ObstacleKind (missing: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', ...' : ''})`);
+        }
+      }
+    }
+  }
+
+  // 7i. Increment/decrement (`++`/`--`) on function-typed val parameters
+  for (const m of body.matchAll(/\bfun\s+(?:<[^>]+>\s*)?[A-Za-z_]\w*\s*\(/g)) {
+    const pOpen = m.index + m[0].length - 1;
+    const pClose = findMatchingParen(body, pOpen);
+    if (pClose < 0) continue;
+    const paramsStr = body.slice(pOpen + 1, pClose);
+    const fnParams = [];
+    for (const part of splitTopLevelCommas(paramsStr)) {
+      const pm = part.match(/^\s*([a-z][A-Za-z0-9_]*)\s*:\s*\([^)]*\)\s*->/);
+      if (pm) fnParams.push(pm[1]);
+    }
+    if (fnParams.length === 0) continue;
+    let bIdx = pClose + 1;
+    while (bIdx < body.length && body[bIdx] !== '{' && body[bIdx] !== '\n') bIdx += 1;
+    if (body[bIdx] !== '{') {
+      const eqOrBrace = body.slice(pClose + 1).search(/[{=]/);
+      if (eqOrBrace < 0) continue;
+      if (body[pClose + 1 + eqOrBrace] !== '{') continue;
+      bIdx = pClose + 1 + eqOrBrace;
+    }
+    const bClose = findMatchingBrace(body, bIdx);
+    if (bClose < 0) continue;
+    const fnBody = body.slice(bIdx + 1, bClose);
+    for (const fp of fnParams) {
+      const incRe = new RegExp(`(?<![.\\w])${fp}\\s*(?:\\+\\+|--)`, 'g');
+      for (const im of fnBody.matchAll(incRe)) {
+        errors.push(`${rel}:${lineNumberAt(body, bIdx + 1 + im.index)}: invalid '++'/'--' on function-typed parameter '${fp}' (missing '()')`);
       }
     }
   }

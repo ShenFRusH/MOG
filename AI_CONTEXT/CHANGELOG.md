@@ -1,5 +1,20 @@
 # Technical Changelog
 
+## 2026-12-27 — Fix CI Run #78 `:app:compileDebugKotlin` Failures
+### Summary
+Resolved all Kotlin compiler errors reported in GitHub Actions Run `#78` (commit `76d592c8aca29eb2f3fee8ffc6e03f07a4500cde`) and added corresponding static preflight guards to `scripts/check-kotlin.mjs`.
+
+### Code Changes
+- `app/src/main/java/com/example/game/CatacombGenerator.kt`: Fixed `placePrisonBranch` ID allocation from `nextRoomId++` / `nextDoorId++` / `nextObsId++` on `() -> Int` lambda parameters to `nextRoomId()` / `nextDoorId()` / `nextObsId()`.
+- `app/src/main/java/com/example/game/CatacombConfig.kt`: Implemented `tAt(wx, wz)` and `heightAt(wx, wz)` on `CatacombStairMeta` so `DungeonSimulation.kt` and `DungeonAndRpgTest.kt` exit-stair elevation/trigger queries compile and match stair geometry.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Passed missing `cat` argument at 4 `isHiddenInUnenteredRoom(...)` calls in the lit item/chest pass, and fixed swapped argument order `(o.x, o.z, cat)` in `isHiddenInCatacombRoom(...)` inside the shadow pass.
+- `app/src/main/java/com/example/gl/StaticBatchChunk.kt` & `app/src/main/java/com/example/gl/StaticFogMaskBuilder.kt`: Added all 17 `ObstacleKind.CATACOMB_*` branches to make `when` expressions exhaustive.
+- `scripts/check-kotlin.mjs`: Added `CatacombStairMeta`/`CatacombDebugConfig`/`CatacombMapSnapshot` to `CHECKED_MEMBER_TYPES`, plus checks for non-exhaustive `ObstacleKind` `when` blocks and `++`/`--` on function-typed parameters.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`) & Android unit tests (`:app:testDebugUnitTest`): Not run locally (no JDK/Android SDK in container).
+
 ## 2026-12-27 — Level 2 «Катакомбы» (v1.3.0)
 ### Summary
 Implemented procedural Level 2 «Катакомбы» (`Biome.CATACOMBS`, `floorNumber == 2`, version `1.3.0`) connected seamlessly from Level 1 Crypt's descending staircase without altering Level 1 cemetery gameplay or `signingConfigs`. Includes deterministic `96x96` dungeon generation with 3-4 turn spine + dead-end branches, 6 room archetypes with >= 3 variants each and 1.5 m clearance validation, distance-activated `GroupSpawn` patrols & garrisons, destructible barricades/dummies/locked storage doors, Officer Office safe/key gating, Prison bar-sight & per-room fog-of-war, physical `0.20x0.25m` exit stairs, OpenGL chunked 3D cutaway rendering + wall-occlusion masks, cleaned Russian debug menu (`CatacombUnifiedDebugContent`), interactive Canvas top-down map (`CatacombMapDialog`), and automated 500-seed & simulation unit tests.

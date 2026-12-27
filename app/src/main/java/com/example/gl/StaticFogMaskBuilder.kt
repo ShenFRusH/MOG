@@ -725,7 +725,24 @@ object StaticFogMaskBuilder {
                 ObstacleKind.RUBBLE,
                 ObstacleKind.WOOD_FENCE,
                 ObstacleKind.STOREHOUSE_DOOR,
-                ObstacleKind.CRYPT_GATE -> Unit
+                ObstacleKind.CRYPT_GATE,
+                ObstacleKind.CATACOMB_DOOR,
+                ObstacleKind.CATACOMB_LOCKED_DOOR,
+                ObstacleKind.CATACOMB_PRISON_GATE,
+                ObstacleKind.CATACOMB_EXIT_DOOR,
+                ObstacleKind.CATACOMB_BARRICADE,
+                ObstacleKind.CATACOMB_DUMMY,
+                ObstacleKind.CATACOMB_SHELF,
+                ObstacleKind.CATACOMB_PILLAR,
+                ObstacleKind.CATACOMB_DESK,
+                ObstacleKind.CATACOMB_CHAIR,
+                ObstacleKind.CATACOMB_BUNK,
+                ObstacleKind.CATACOMB_LATRINE,
+                ObstacleKind.CATACOMB_RUBBLE_DEBRIS,
+                ObstacleKind.CATACOMB_WARDROBE,
+                ObstacleKind.CATACOMB_WEAPON_RACK,
+                ObstacleKind.CATACOMB_SAFE,
+                ObstacleKind.CATACOMB_CELL_BARS -> Unit
             }
         }
 

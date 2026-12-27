@@ -45,7 +45,7 @@
   - Spatial collision grid (2.0 m cells): `ensureCollisionSpatialGrid()`, called inside `startSandbox()`, `loadFloorInternal()`, and `canStandWithoutProps(...)` / `canStepTo(...)`. Also prewarms `ensureLevel1NavGrid(EnemyKind.HOUND.radius)` in `loadFloorInternal()`.
 
 ### `CatacombConfig.kt`, `CatacombRooms.kt`, `CatacombGenerator.kt`
-- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`): strictly `<= 20` fields per class.
+- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`): strictly `<= 20` fields per class; `CatacombStairMeta` exposes `tAt(wx, wz)` and `heightAt(wx, wz)`.
 - `CatacombRoomType` (`START`, `STORAGE`, `RUBBLE`, `PRISON`, `LATRINE`, `GREAT_HALL`, `OFFICER_OFFICE`, `EXIT_ALCOVE`), `CatacombDoorKind` (`WOOD_UNLOCKED`, `STORAGE_LOCKED`, `PRISON_BAR_GATE`, `EXIT_KEY_LOCKED`).
 - `CatacombRooms.populateRoom(...)` & `findUnreachableInteractableOrExit(...)`: 3+ variants per room type enforcing `>= 1.5 m` unobstructed paths.
 - `CatacombGenerator.generate(seed, tuning, cfg)`, `generateWithReport(...)`, `run500SeedStressTest(...)`: deterministic 96x96 Catacomb layout with `GroupSpawn` patrols (`populationMultiplier`, `strongShareScale`), 12 m spawn safe zone, BFS reachability without Exit Door, and `< 2000 ms` timing guard.

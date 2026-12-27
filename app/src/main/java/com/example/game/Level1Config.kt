@@ -387,7 +387,7 @@ data class Level1RuntimeDebugState(
     val fogCutMinVisibility: Float = LEVEL1_CONFIG.fogCutMinVisibility,
     val playerTorchRadiusCells: Float = LEVEL1_CONFIG.torchLitLightRadiusCells,
     val envTorchRadiusCells: Float = LEVEL1_CONFIG.envTorchLightRadiusCells,
-    val maxDynamicLights: Int = LEVEL1_CONFIG.maxDynamicLights,
+    val maxDynamicLights: Int = 4,
     val groundDetail: Boolean = LEVEL1_CONFIG.groundDetail,
     val showCollisions: Boolean = false,
     val showSectorGrid: Boolean = false,
@@ -414,7 +414,7 @@ data class Level1RuntimeDebugState(
 
     // Profiling Debug-HUD (OFF by default) & Scene A/B Toggles
     val perfDebugHudEnabled: Boolean = false,
-    val perfShadowsEnabled: Boolean = true,
+    val perfShadowsEnabled: Boolean = false,
     val perfNormalMapsEnabled: Boolean = true,
     val perfFencesEnabled: Boolean = true,
     val perfTreesEnabled: Boolean = true,
@@ -535,17 +535,17 @@ data class Level1RuntimeDebugState(
     val jumpRecoverySec: Float = LEVEL1_CONFIG.jumpRecoverySec,
 
     // Distance-based NPC activation, leash & spatial grid
-    val groupActivateRadiusM: Float = LEVEL1_CONFIG.groupActivateRadiusM,
-    val groupDeactivateRadiusM: Float = LEVEL1_CONFIG.groupDeactivateRadiusM,
-    val npcFullAiRadiusM: Float = LEVEL1_CONFIG.npcFullAiRadiusM,
-    val npcFullAiHz: Float = LEVEL1_CONFIG.npcFullAiHz,
-    val npcIdleHz: Float = LEVEL1_CONFIG.npcIdleHz,
-    val groupLeashRadiusM: Float = LEVEL1_CONFIG.groupLeashRadiusM,
-    val groupLeashTimeoutSec: Float = LEVEL1_CONFIG.groupLeashTimeoutSec,
+    val groupActivateRadiusM: Float = 15.008f,
+    val groupDeactivateRadiusM: Float = 23.984f,
+    val npcFullAiRadiusM: Float = 10.005f,
+    val npcFullAiHz: Float = 6.003f,
+    val npcIdleHz: Float = 1.046f,
+    val groupLeashRadiusM: Float = 22.986f,
+    val groupLeashTimeoutSec: Float = 6.0f,
     val spatialGridCellM: Float = LEVEL1_CONFIG.spatialGridCellM,
 
     // Wolf PackBrain
-    val packDecisionHz: Float = LEVEL1_CONFIG.packDecisionHz,
+    val packDecisionHz: Float = 1.978f,
     val packAlertSec: Float = LEVEL1_CONFIG.packAlertSec,
     val packRingRadiusM: Float = LEVEL1_CONFIG.packRingRadiusM,
     val packSlotMinRadiusM: Float = LEVEL1_CONFIG.packSlotMinRadiusM,

@@ -42,7 +42,7 @@ data class DevTuningConfig(
     val cameraShakeUnits: Int = BASE_UNITS,
 
     // 3. Hero concrete stats (from Section 2)
-    val godMode: Boolean = false,
+    val godMode: Boolean = true,
     val baseHp: Int = 20,
     val hpPerVit: Int = 4,
     val baseStamina: Int = 40,

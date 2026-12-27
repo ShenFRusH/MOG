@@ -1,5 +1,18 @@
 # Technical Changelog
 
+## 2026-12-27 — Permanent Application of Catacombs & AI Debug Tuning Diffs
+### Summary
+Applied all user-tuned parameters from the debug diff (Catacomb lighting, generation, room counts, enemy population, Level 1 debug/AI settings, and god mode) as the new permanent code defaults across `CatacombConfig.kt`, `Level1Config.kt`, and `DevTuningConfig.kt`.
+
+### Code Changes
+- `app/src/main/java/com/example/game/CatacombConfig.kt`: Updated default values in `CatacombGenParams` (`corridorWidth = 2`, `maxTurns = 3`, torch spacing), `CatacombRoomParams` (storage, rubble, latrine, prison counts), `CatacombEnemyParams` (patrols, weak/strong enemy counts, latrine chance), and `CatacombLightingParams` (`heroTorchIntensity = 0.797f`, `ambientScale = 1.399f`, `exposure = 0.803f`, `minBrightness = 0.0f`, fog start/end, shadow strength/hysteresis, fill light, SDF occlusion parameters, extra flames, and pillar inset/offset).
+- `app/src/main/java/com/example/game/Level1Config.kt`: Updated `Level1RuntimeDebugState` defaults (`maxDynamicLights = 4`, `perfShadowsEnabled = false`, AI polling Hz, and activation/leash radii).
+- `app/src/main/java/com/example/model/DevTuningConfig.kt`: Set `godMode = true` by default.
+
+### Verification
+- `compile_applet` & `lint_applet`: Build and Kotlin static check succeeded (`92` files, `OK`).
+- Gradle APK build: Requires GitHub Actions CI.
+
 ## 2026-12-27 — Level 2 Catacombs Lighting Fine-Tuning Debug Controls & Copy Changes Button
 ### Summary
 Exposed all Level 2 Catacombs lighting, SDF wall occlusion, shadow, extra-flame, atmosphere, and wall/torch-generation parameters in the shared debug menu with live runtime updates, plus a «Копировать изменения» button that copies a Locale.US Kotlin snippet of only changed values for permanent hardcoding.

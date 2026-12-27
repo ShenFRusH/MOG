@@ -817,6 +817,11 @@ for (const { rel, raw, stripped } of parsedFiles) {
       }
     }
   }
+
+  // 7j. Labeled returns targeting inline Compose runtime lambdas (can trigger D8 $$$NON_LOCAL_RETURN$$$ errors)
+  for (const m of body.matchAll(/\breturn@(key|remember|LaunchedEffect|DisposableEffect|SideEffect)\b/g)) {
+    errors.push(`${rel}:${lineNumberAt(body, m.index)}: avoid labeled 'return@${m[1]}' inside Compose runtime lambda (use explicit if/else or extract a @Composable helper)`);
+  }
 }
 
 // 8. Basic XML tag balance check for AndroidManifest.xml and res/**/*.xml

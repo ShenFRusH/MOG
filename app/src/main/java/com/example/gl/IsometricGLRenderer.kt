@@ -4669,26 +4669,25 @@ fun IsometricGameView(
     onGles3Unsupported: (String) -> Unit = {}
 ) {
     // Recreate EGL surface only when initial MSAA sample preset changes (MAX/AUTO = 4x, ECO = off)
-    val initialMsaaSamples = if (qualityMode == QualityMode.ECO) 0 else 4
-    key(initialMsaaSamples) {
-        val context = LocalContext.current
-        val lifecycleOwner = LocalLifecycleOwner.current
-        val supportsGles3 = remember(context) {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val req = am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
-            req == 0 || req >= 0x00030000
+    val context = LocalContext.current
+    val supportsGles3 = remember(context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val req = am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0
+        req == 0 || req >= 0x00030000
+    }
+    if (!supportsGles3) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            onGles3Unsupported("Устройство не поддерживает обязательный OpenGL ES 3.0")
         }
-        if (!supportsGles3) {
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                onGles3Unsupported("Устройство не поддерживает обязательный OpenGL ES 3.0")
-            }
-            return@key
-        }
-        val renderer = remember {
-            IsometricGLRenderer(
-                context = context.applicationContext,
+    } else {
+        val initialMsaaSamples = if (qualityMode == QualityMode.ECO) 0 else 4
+        key(initialMsaaSamples) {
+            IsometricGles3SurfaceView(
+                context = context,
+                initialMsaaSamples = initialMsaaSamples,
                 simulation = simulation,
                 onHudSnapshot = onHudSnapshot,
+                modifier = modifier,
                 greyboxMode = greyboxMode,
                 heroPreview = heroPreview,
                 debugLevel1Enabled = debugLevel1Enabled,
@@ -4699,156 +4698,190 @@ fun IsometricGameView(
                 onGles3Unsupported = onGles3Unsupported
             )
         }
-        val glView = remember {
-            GLSurfaceView(context).apply {
-                setEGLContextClientVersion(3)
-                setEGLConfigChooser(
-                    MsaaEglConfigChooser(
-                        preferredSamples = initialMsaaSamples,
-                        onUnsupported = onGles3Unsupported
-                    )
-                )
-                preserveEGLContextOnPause = true
-                setRenderer(renderer)
-                renderMode = if (level1DebugState.perfChoreographerPacing) {
-                    GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                } else {
-                    GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                }
-            }
-        }
+    }
+}
 
-        // Track full layout size so renderScale can switch between 1.0f and 0.75f safely
-        DisposableEffect(glView, renderer) {
-            var displayW = 0
-            var displayH = 0
-            var lastAppliedScale = 1.0f
-            var lastAppliedRate = -1
-            var lastChoreoMode = level1DebugState.perfChoreographerPacing
-            var lastRenderNs = 0L
-            var active = true
-
-            fun applySurfaceScalingAndRate() {
-                val scale = renderer.currentRenderScale
-                if (displayW > 0 && displayH > 0 && kotlin.math.abs(scale - lastAppliedScale) > 0.01f) {
-                    lastAppliedScale = scale
-                    try {
-                        if (scale >= 0.99f) {
-                            glView.holder.setSizeFromLayout()
-                        } else {
-                            val rw = (displayW * scale).toInt().coerceAtLeast(1)
-                            val rh = (displayH * scale).toInt().coerceAtLeast(1)
-                            glView.holder.setFixedSize(rw, rh)
-                        }
-                    } catch (_: Throwable) {
-                        // Ignore surface resize failures during teardown
-                    }
-                }
-                val dbg = renderer.level1DebugState
-                val desiredRate = renderer.currentTargetFps
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && dbg.perfSurfaceFrameRate) {
-                    if (desiredRate != lastAppliedRate && glView.holder.surface?.isValid == true) {
-                        lastAppliedRate = desiredRate
-                        try {
-                            glView.holder.surface.setFrameRate(
-                                desiredRate.toFloat(),
-                                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
-                            )
-                        } catch (_: Throwable) {
-                            // Ignore on emulators/devices lacking frame-rate control
-                        }
-                    }
-                } else if (!dbg.perfSurfaceFrameRate && lastAppliedRate != 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    lastAppliedRate = 0
-                    try {
-                        if (glView.holder.surface?.isValid == true) {
-                            glView.holder.surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
-                        }
-                    } catch (_: Throwable) {
-                        // Ignore
-                    }
-                }
-            }
-
-            val layoutListener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                if (v.width > 0 && v.height > 0) {
-                    displayW = v.width
-                    displayH = v.height
-                    applySurfaceScalingAndRate()
-                }
-            }
-            glView.addOnLayoutChangeListener(layoutListener)
-
-            val choreographer = Choreographer.getInstance()
-            val frameCallback = object : Choreographer.FrameCallback {
-                override fun doFrame(frameTimeNanos: Long) {
-                    if (!active) return
-                    val useChoreo = renderer.level1DebugState.perfChoreographerPacing
-                    if (useChoreo != lastChoreoMode) {
-                        lastChoreoMode = useChoreo
-                        lastRenderNs = 0L
-                        glView.renderMode = if (useChoreo) {
-                            GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                        } else {
-                            GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                        }
-                    }
-                    applySurfaceScalingAndRate()
-                    if (useChoreo) {
-                        val targetFps = renderer.currentTargetFps.coerceAtLeast(1)
-                        val minIntervalNs = (1_000_000_000L / targetFps) - 2_000_000L
-                        if (lastRenderNs == 0L || frameTimeNanos - lastRenderNs >= minIntervalNs) {
-                            lastRenderNs = frameTimeNanos
-                            renderer.notifyRenderScheduled(frameTimeNanos)
-                            glView.requestRender()
-                        }
-                    }
-                    choreographer.postFrameCallback(this)
-                }
-            }
-
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> {
-                        active = true
-                        glView.onResume()
-                        lastRenderNs = 0L
-                        choreographer.removeFrameCallback(frameCallback)
-                        choreographer.postFrameCallback(frameCallback)
-                    }
-                    Lifecycle.Event.ON_PAUSE -> {
-                        active = false
-                        choreographer.removeFrameCallback(frameCallback)
-                        renderer.onHostPaused()
-                        glView.onPause()
-                    }
-                    else -> Unit
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                choreographer.postFrameCallback(frameCallback)
-            }
-
-            onDispose {
-                active = false
-                choreographer.removeFrameCallback(frameCallback)
-                glView.removeOnLayoutChangeListener(layoutListener)
-                lifecycleOwner.lifecycle.removeObserver(observer)
-                renderer.shutdown()
-                glView.onPause()
-            }
-        }
-
-        AndroidView(
-            factory = { glView },
-            update = {
-                renderer.greyboxMode = greyboxMode
-                renderer.debugLevel1Enabled = debugLevel1Enabled
-                renderer.level1DebugState = level1DebugState
-                renderer.qualityMode = qualityMode
-            },
-            modifier = modifier
+@Composable
+private fun IsometricGles3SurfaceView(
+    context: Context,
+    initialMsaaSamples: Int,
+    simulation: DungeonSimulation,
+    onHudSnapshot: (HudSnapshot) -> Unit,
+    modifier: Modifier,
+    greyboxMode: Boolean,
+    heroPreview: HeroPreviewController,
+    debugLevel1Enabled: Boolean,
+    level1DebugState: Level1RuntimeDebugState,
+    qualityMode: QualityMode,
+    soakTestLogger: SoakTestLogger,
+    loadStateMachine: LocationLoadStateMachine,
+    onGles3Unsupported: (String) -> Unit
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val renderer = remember {
+        IsometricGLRenderer(
+            context = context.applicationContext,
+            simulation = simulation,
+            onHudSnapshot = onHudSnapshot,
+            greyboxMode = greyboxMode,
+            heroPreview = heroPreview,
+            debugLevel1Enabled = debugLevel1Enabled,
+            level1DebugState = level1DebugState,
+            qualityMode = qualityMode,
+            soakTestLogger = soakTestLogger,
+            loadStateMachine = loadStateMachine,
+            onGles3Unsupported = onGles3Unsupported
         )
     }
+    val glView = remember {
+        GLSurfaceView(context).apply {
+            setEGLContextClientVersion(3)
+            setEGLConfigChooser(
+                MsaaEglConfigChooser(
+                    preferredSamples = initialMsaaSamples,
+                    onUnsupported = onGles3Unsupported
+                )
+            )
+            preserveEGLContextOnPause = true
+            setRenderer(renderer)
+            renderMode = if (level1DebugState.perfChoreographerPacing) {
+                GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            } else {
+                GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            }
+        }
+    }
+
+    // Track full layout size so renderScale can switch between 1.0f and 0.75f safely
+    DisposableEffect(glView, renderer) {
+        var displayW = 0
+        var displayH = 0
+        var lastAppliedScale = 1.0f
+        var lastAppliedRate = -1
+        var lastChoreoMode = level1DebugState.perfChoreographerPacing
+        var lastRenderNs = 0L
+        var active = true
+
+        fun applySurfaceScalingAndRate() {
+            val scale = renderer.currentRenderScale
+            if (displayW > 0 && displayH > 0 && kotlin.math.abs(scale - lastAppliedScale) > 0.01f) {
+                lastAppliedScale = scale
+                try {
+                    if (scale >= 0.99f) {
+                        glView.holder.setSizeFromLayout()
+                    } else {
+                        val rw = (displayW * scale).toInt().coerceAtLeast(1)
+                        val rh = (displayH * scale).toInt().coerceAtLeast(1)
+                        glView.holder.setFixedSize(rw, rh)
+                    }
+                } catch (_: Throwable) {
+                    // Ignore surface resize failures during teardown
+                }
+            }
+            val dbg = renderer.level1DebugState
+            val desiredRate = renderer.currentTargetFps
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && dbg.perfSurfaceFrameRate) {
+                if (desiredRate != lastAppliedRate && glView.holder.surface?.isValid == true) {
+                    lastAppliedRate = desiredRate
+                    try {
+                        glView.holder.surface.setFrameRate(
+                            desiredRate.toFloat(),
+                            Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+                        )
+                    } catch (_: Throwable) {
+                        // Ignore on emulators/devices lacking frame-rate control
+                    }
+                }
+            } else if (!dbg.perfSurfaceFrameRate && lastAppliedRate != 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                lastAppliedRate = 0
+                try {
+                    if (glView.holder.surface?.isValid == true) {
+                        glView.holder.surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+                    }
+                } catch (_: Throwable) {
+                    // Ignore
+                }
+            }
+        }
+
+        val layoutListener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.width > 0 && v.height > 0) {
+                displayW = v.width
+                displayH = v.height
+                applySurfaceScalingAndRate()
+            }
+        }
+        glView.addOnLayoutChangeListener(layoutListener)
+
+        val choreographer = Choreographer.getInstance()
+        val frameCallback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!active) return
+                val useChoreo = renderer.level1DebugState.perfChoreographerPacing
+                if (useChoreo != lastChoreoMode) {
+                    lastChoreoMode = useChoreo
+                    lastRenderNs = 0L
+                    glView.renderMode = if (useChoreo) {
+                        GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                    } else {
+                        GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    }
+                }
+                applySurfaceScalingAndRate()
+                if (useChoreo) {
+                    val targetFps = renderer.currentTargetFps.coerceAtLeast(1)
+                    val minIntervalNs = (1_000_000_000L / targetFps) - 2_000_000L
+                    if (lastRenderNs == 0L || frameTimeNanos - lastRenderNs >= minIntervalNs) {
+                        lastRenderNs = frameTimeNanos
+                        renderer.notifyRenderScheduled(frameTimeNanos)
+                        glView.requestRender()
+                    }
+                }
+                choreographer.postFrameCallback(this)
+            }
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    active = true
+                    glView.onResume()
+                    lastRenderNs = 0L
+                    choreographer.removeFrameCallback(frameCallback)
+                    choreographer.postFrameCallback(frameCallback)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    active = false
+                    choreographer.removeFrameCallback(frameCallback)
+                    renderer.onHostPaused()
+                    glView.onPause()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            choreographer.postFrameCallback(frameCallback)
+        }
+
+        onDispose {
+            active = false
+            choreographer.removeFrameCallback(frameCallback)
+            glView.removeOnLayoutChangeListener(layoutListener)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            renderer.shutdown()
+            glView.onPause()
+        }
+    }
+
+    AndroidView(
+        factory = { glView },
+        update = {
+            renderer.greyboxMode = greyboxMode
+            renderer.debugLevel1Enabled = debugLevel1Enabled
+            renderer.level1DebugState = level1DebugState
+            renderer.qualityMode = qualityMode
+        },
+        modifier = modifier
+    )
 }

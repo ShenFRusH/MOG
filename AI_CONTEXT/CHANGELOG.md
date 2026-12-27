@@ -1,5 +1,17 @@
 # Technical Changelog
 
+## 2026-12-27 — Fix CI Run #81 `:app:dexBuilderDebug` (`$$$$$NON_LOCAL_RETURN$$$$$`) Failure
+### Summary
+Removed the labeled `return@key` inside `IsometricGameView()` (`key(initialMsaaSamples) { ... }`), the sole labeled return inside an inline `@Composable` lambda in the project, which triggered an invalid synthetic non-local return marker (`$$$$$NON_LOCAL_RETURN$$$$$`) during Kotlin/Compose compilation and caused D8 to fail on `IsometricGLRendererKt.class`.
+
+### Code Changes
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Moved `supportsGles3` check outside `key(initialMsaaSamples)`, replaced `if (!supportsGles3) { ... return@key }` with an explicit `if / else`, and extracted the GLES 3.0 rendering subtree into `private @Composable fun IsometricGles3SurfaceView(...)` while preserving `setEGLContextClientVersion(3)`, `MsaaEglConfigChooser`, `remember`, `DisposableEffect`, and single renderer/`GLSurfaceView` ownership.
+- `scripts/check-kotlin.mjs`: Added static preflight check `7j` forbidding `return@key`, `return@remember`, `return@LaunchedEffect`, `return@DisposableEffect`, and `return@SideEffect`.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after edits.
+- Gradle `./gradlew clean assembleDebug` & GitHub Actions push/re-run: Unavailable locally (no JDK, Android SDK, Gradle, or `.git` repository in container).
+
 ## 2026-12-27 — Fix CI Run #80 `:app:compileDebugKotlin` Visibility Errors
 ### Summary
 Resolved all 5 `INVISIBLE_REFERENCE` errors in GitHub Actions Run `#80` (commit `e0f8655d3826ffdf4b8a1f659a3ad15edd3a88d7`) where `GameViewModel.kt` accessed `DungeonSimulation`'s `private`/`private set` properties (`runSeed`, `sandboxMode`, `runEnded`).

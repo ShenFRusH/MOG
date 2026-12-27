@@ -8046,52 +8046,16 @@ class DungeonSimulation(
     private fun updateCatacombFog(dt: Float, instant: Boolean) {
         val cat = floor.catacomb ?: return
         ensureCatacombDoorCache(cat)
-        val cs = floor.cellSizeMeters
-        val hxCell = kotlin.math.floor(hero.x / cs).toInt()
-        val hzCell = kotlin.math.floor(hero.z / cs).toInt()
-        if (!instant && lastFogSettled && hxCell == lastFogHeroCellX && hzCell == lastFogHeroCellZ && lastFogDoorVer == cat.stateVersion) {
-            return
-        }
-        var allSettled = true
+        if (!instant && lastFogSettled && lastFogDoorVer == cat.stateVersion) return
+        // Fog of war disabled for Catacombs: keep every room revealed and clear.
         for (i in cat.rooms.indices) {
             val r = cat.rooms[i]
-            if (!r.revealed) {
-                val inRoom = hero.x >= r.minX + 0.15f && hero.x <= r.maxX - 0.15f &&
-                    hero.z >= r.minY + 0.15f && hero.z <= r.maxY - 0.15f
-                var doorOpened = false
-                for (di in r.doorIds.indices) {
-                    val d = cachedCatDoorById[r.doorIds[di]]
-                    if (d != null && (d.opened || d.broken)) {
-                        doorOpened = true
-                        break
-                    }
-                }
-                if (inRoom || doorOpened) {
-                    r.revealed = true
-                    r.partiallyVisibleThroughBars = false
-                }
-            }
-            val targetAlpha = when {
-                r.revealed -> 0f
-                r.type == CatacombRoomType.PRISON && r.partiallyVisibleThroughBars -> 0.50f
-                else -> 1.0f
-            }
-            if (instant) {
-                r.fogAlpha = targetAlpha
-            } else if (r.fogAlpha != targetAlpha) {
-                val rate = if (targetAlpha < r.fogAlpha) 5.5f else 3.5f
-                r.fogAlpha += (targetAlpha - r.fogAlpha) * (rate * dt).coerceAtMost(1f)
-                if (abs(targetAlpha - r.fogAlpha) < 0.01f) {
-                    r.fogAlpha = targetAlpha
-                } else {
-                    allSettled = false
-                }
-            }
+            r.revealed = true
+            r.partiallyVisibleThroughBars = false
+            r.fogAlpha = 0f
         }
-        lastFogHeroCellX = hxCell
-        lastFogHeroCellZ = hzCell
         lastFogDoorVer = cat.stateVersion
-        lastFogSettled = allSettled
+        lastFogSettled = true
     }
 
     private fun hasCatacombSight(x0: Float, z0: Float, x1: Float, z1: Float): Boolean {

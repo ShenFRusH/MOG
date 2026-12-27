@@ -53,14 +53,15 @@
 ## `com.example.gl`
 
 ### `CatacombMeshBuilder.kt` & `WallLightMaskBuilder.kt`
-- `CatacombChunkGeometry(chunkX, chunkZ, minX, minZ, maxX, maxZ, floorMesh, lowerWallMesh, upperWallMesh)` & `CatacombMeshSet`.
-- `CatacombMeshBuilder.build(floor)`: builds 16x16 culled terrain/wall chunks (camera-side `1.0 m` `lowerWallMesh`, `2.5 m` cone-cut `upperWallMesh`, exit pit cutout, `0.20x0.25 m` stone exit stairs, and per-room fog overlay quads).
-- `WallLightMaskBuilder.bakeCatacomb(cat)`: rasterizes wall/closed-door occlusion texture (`updateCatacombWallLightMask` updates on `cat.stateVersion` changes).
+- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallFullMesh, wallLower1mMesh, wallCapMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — single-height walls (no `wallUpperCutMesh`).
+- `CatacombMeshSet` — adds `cellSize`, `brazierBuckets`, `dynamicObsBuckets`, `propBuckets`, and `chunkRangeForRadius(wx, wz, radius, out4)`.
+- `CatacombMeshBuilder.prepareCpuData(floor, cat)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks (`1.0 m` screen-facing walls, `2.5 m` far walls, exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `256x256` wall-light SDF (`WallLightMaskBuilder.DUNGEON_RESOLUTION`).
+- `WallLightMaskBuilder.bakeCatacomb(...)`: rasterizes wall/closed-door occlusion texture asynchronously on `meshBuildExecutor` when `cat.stateVersion` changes.
 
 ### `IsometricGLRenderer.kt` & `EnvironmentPropRenderer.kt`
 - `class IsometricGLRenderer` (`GLSurfaceView.Renderer`)
-  - Drives fixed-timestep simulation (`FixedTimestepAccumulator`), pose interpolation, `CutawayController`, dynamic torch slots (`updateEnvTorchLightSlots`), single-pass enemy visibility cache (`visibleEnemyIndices`), shadow pass (including Level 2 dynamic obstacle shadows), terrain pass, lit PBR pass, ground fog pass, and unlit VFX pass.
-  - Level 2 rendering: `moonIntensity = 0f` underground, dynamic chunk frustum/distance culling, per-room `fogAlpha` overlays (`Prison` at `0.50f` through bars), dynamic `WallLightMaskBuilder.bakeCatacomb` rebaking.
+  - Drives fixed-timestep simulation (`FixedTimestepAccumulator`), pose interpolation, `CutawayController`, dynamic torch slots (`updateEnvTorchLightSlots` with both Cemetery `spatialGrid` and Catacomb `brazierBuckets`), single-pass enemy visibility cache (`visibleEnemyIndices`), shadow pass (with `perfShadowOpt` stationary cache + 30 Hz throttle for both Level 1 and Catacombs), terrain pass, lit PBR pass, and unlit VFX pass.
+  - Level 2 rendering: `moonIntensity = 0f` underground, dynamic chunk culling with backface culling ON and `setCutMode(0)`, Level 1-parity light budget (`dbg.maxDynamicLights - 1`, `dbg.envTorchRadiusCells`, `dbg.perfLightShaderOpt`), async `PendingCatacombMask` rebake + `glTexSubImage2D` upload, and Catacomb fog-of-war pass removed (`isHiddenInCatacombRoom()` returns `false`).
 - `EnvironmentPropRenderer.drawCatacombDynamicObstacle(...)`: renders Catacomb doors, prison bars, wardrobes, shelves, weapon racks, barricades, training dummies, and safes (gold highlight for Officer Safe).
 
 ### `Shaders.kt`, `MeshBuilder.kt`, `BatchedGlMesh.kt`

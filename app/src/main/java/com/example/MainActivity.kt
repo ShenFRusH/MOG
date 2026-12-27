@@ -235,7 +235,9 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 onRegenerateCatacomb = { viewModel.regenerateLevel2(it) },
                 onJumpToLevel2 = { viewModel.jumpToLevel2(it) },
                 onShowCatacombMap = viewModel::openCatacombMap,
-                onRunCatacombStressTest = viewModel::runCatacomb500SeedStressTest
+                onRunCatacombStressTest = viewModel::runCatacomb500SeedStressTest,
+                level1DebugState = level1DebugState,
+                onUpdateLevel1DebugState = viewModel::updateLevel1DebugState
             )
         }
 

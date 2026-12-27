@@ -181,7 +181,9 @@ fun Level1DebugPanel(
                     onShowMap = onShowCatacombMap,
                     onRunStressTest = onRunStressTest,
                     godMode = godMode,
-                    onToggleGodMode = onToggleGodMode
+                    onToggleGodMode = onToggleGodMode,
+                    level1DebugState = debugState,
+                    onUpdateLevel1DebugState = onUpdateDebugState
                 )
             }
         }
@@ -206,11 +208,15 @@ fun CatacombUnifiedDebugContent(
     onRunStressTest: () -> Unit,
     godMode: Boolean = false,
     onToggleGodMode: (Boolean) -> Unit = {},
+    level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
+    onUpdateLevel1DebugState: (Level1RuntimeDebugState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var seedText by rememberSaveable(seed) { mutableStateOf(seed.toString()) }
     var secGeneration by rememberSaveable { mutableStateOf(true) }
     var secEnemies by rememberSaveable { mutableStateOf(false) }
+    var secAi by rememberSaveable { mutableStateOf(false) }
+    var secLighting by rememberSaveable { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
     var savedScrollPx by rememberSaveable { mutableIntStateOf(0) }
@@ -624,6 +630,243 @@ fun CatacombUnifiedDebugContent(
                 onUpdateConfig(catacombConfig.copy(generation = gen.copy(safeZoneRadiusFromStartM = v)))
             }
         }
+
+        // Section 3: Enemy AI & logic polling frequency
+        CompactDebugSection(
+            title = "ИИ врагов и частота опроса",
+            expanded = secAi,
+            tag = "debug_catacomb_sec_ai",
+            onToggle = { secAi = !secAi }
+        ) {
+            DebugSliderRow(
+                label = "Частота полного ИИ (рядом): ${"%.1f".format(level1DebugState.npcFullAiHz)} Гц",
+                value = level1DebugState.npcFullAiHz,
+                valueRange = 2f..20f,
+                tag = "debug_ai_full_hz"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(npcFullAiHz = v))
+            }
+            DebugSliderRow(
+                label = "Частота фонового ИИ (вдали): ${"%.1f".format(level1DebugState.npcIdleHz)} Гц",
+                value = level1DebugState.npcIdleHz,
+                valueRange = 1f..15f,
+                tag = "debug_ai_idle_hz"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(npcIdleHz = v))
+            }
+            DebugSliderRow(
+                label = "Радиус полного ИИ: ${"%.1f".format(level1DebugState.npcFullAiRadiusM)} м",
+                value = level1DebugState.npcFullAiRadiusM,
+                valueRange = 8f..32f,
+                tag = "debug_ai_full_radius"
+            ) { v ->
+                val clamped = v.coerceAtMost(level1DebugState.groupActivateRadiusM)
+                onUpdateLevel1DebugState(level1DebugState.copy(npcFullAiRadiusM = clamped))
+            }
+            DebugSliderRow(
+                label = "Радиус активации групп: ${"%.1f".format(level1DebugState.groupActivateRadiusM)} м",
+                value = level1DebugState.groupActivateRadiusM,
+                valueRange = 12f..48f,
+                tag = "debug_ai_group_activate"
+            ) { v ->
+                val newDeact = maxOf(level1DebugState.groupDeactivateRadiusM, v + 4f)
+                val newFull = minOf(level1DebugState.npcFullAiRadiusM, v)
+                onUpdateLevel1DebugState(
+                    level1DebugState.copy(
+                        groupActivateRadiusM = v,
+                        groupDeactivateRadiusM = newDeact,
+                        npcFullAiRadiusM = newFull
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Радиус деактивации групп: ${"%.1f".format(level1DebugState.groupDeactivateRadiusM)} м",
+                value = level1DebugState.groupDeactivateRadiusM,
+                valueRange = 18f..60f,
+                tag = "debug_ai_group_deactivate"
+            ) { v ->
+                onUpdateLevel1DebugState(
+                    level1DebugState.copy(groupDeactivateRadiusM = maxOf(v, level1DebugState.groupActivateRadiusM + 4f))
+                )
+            }
+            DebugSliderRow(
+                label = "Радиус возврата (поводок): ${"%.1f".format(level1DebugState.groupLeashRadiusM)} м",
+                value = level1DebugState.groupLeashRadiusM,
+                valueRange = 10f..40f,
+                tag = "debug_ai_leash_radius"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(groupLeashRadiusM = v))
+            }
+            DebugSliderRow(
+                label = "Таймаут возврата: ${"%.1f".format(level1DebugState.groupLeashTimeoutSec)} с",
+                value = level1DebugState.groupLeashTimeoutSec,
+                valueRange = 2f..15f,
+                tag = "debug_ai_leash_timeout"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(groupLeashTimeoutSec = v))
+            }
+            DebugSliderRow(
+                label = "Частота ИИ стаи волков: ${"%.1f".format(level1DebugState.packDecisionHz)} Гц",
+                value = level1DebugState.packDecisionHz,
+                valueRange = 1f..15f,
+                tag = "debug_ai_pack_hz"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(packDecisionHz = v))
+            }
+            DebugSliderRow(
+                label = "Макс. пауза атак волков: ${"%.2f".format(level1DebugState.packAttackPauseMaxSec)} с",
+                value = level1DebugState.packAttackPauseMaxSec,
+                valueRange = 0f..1.5f,
+                tag = "debug_ai_pack_pause"
+            ) { v ->
+                onUpdateLevel1DebugState(
+                    level1DebugState.copy(
+                        packAttackPauseMinSec = minOf(level1DebugState.packAttackPauseMinSec, v),
+                        packAttackPauseMaxSec = v
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Радиус кольца стаи: ${"%.2f".format(level1DebugState.packRingRadiusM)} м",
+                value = level1DebugState.packRingRadiusM,
+                valueRange = 1.5f..4.5f,
+                tag = "debug_ai_pack_ring"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(packRingRadiusM = v))
+            }
+            DebugSwitchRow(
+                label = "Разнесение опроса ИИ",
+                checked = level1DebugState.perfStaggeredAi,
+                tag = "debug_ai_staggered"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(perfStaggeredAi = enabled))
+            }
+            DebugSwitchRow(
+                label = "Отладка ИИ и стаи",
+                checked = level1DebugState.showPackDebug,
+                tag = "debug_ai_pack_debug"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(showPackDebug = enabled))
+            }
+            SmallActionChip(
+                text = "Сброс параметров ИИ",
+                icon = Icons.Filled.RestartAlt,
+                accent = AshLinen,
+                tag = "debug_ai_reset",
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val defaults = Level1RuntimeDebugState()
+                onUpdateLevel1DebugState(
+                    level1DebugState.copy(
+                        npcFullAiHz = defaults.npcFullAiHz,
+                        npcIdleHz = defaults.npcIdleHz,
+                        npcFullAiRadiusM = defaults.npcFullAiRadiusM,
+                        groupActivateRadiusM = defaults.groupActivateRadiusM,
+                        groupDeactivateRadiusM = defaults.groupDeactivateRadiusM,
+                        groupLeashRadiusM = defaults.groupLeashRadiusM,
+                        groupLeashTimeoutSec = defaults.groupLeashTimeoutSec,
+                        packDecisionHz = defaults.packDecisionHz,
+                        packAttackPauseMinSec = defaults.packAttackPauseMinSec,
+                        packAttackPauseMaxSec = defaults.packAttackPauseMaxSec,
+                        packRingRadiusM = defaults.packRingRadiusM,
+                        perfStaggeredAi = defaults.perfStaggeredAi,
+                        showPackDebug = defaults.showPackDebug
+                    )
+                )
+            }
+        }
+
+        // Section 4: Lighting & shadow performance (matches Level 1 controls)
+        CompactDebugSection(
+            title = "Свет и тени (производительность)",
+            expanded = secLighting,
+            tag = "debug_catacomb_sec_light",
+            onToggle = { secLighting = !secLighting }
+        ) {
+            DebugIntSlider(
+                label = "Динамические источники света: ${level1DebugState.maxDynamicLights}",
+                value = level1DebugState.maxDynamicLights,
+                range = 1..8,
+                step = 1,
+                tag = "debug_light_max_dynamic"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(maxDynamicLights = v))
+            }
+            DebugSliderRow(
+                label = "Радиус жаровен: ${"%.1f".format(level1DebugState.envTorchRadiusCells)} м",
+                value = level1DebugState.envTorchRadiusCells,
+                valueRange = 3f..12f,
+                tag = "debug_light_env_radius"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(envTorchRadiusCells = v))
+            }
+            DebugSwitchRow(
+                label = "Оптимизация шейдера света",
+                checked = level1DebugState.perfLightShaderOpt,
+                tag = "debug_light_shader_opt"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(perfLightShaderOpt = enabled))
+            }
+            DebugSwitchRow(
+                label = "Перекрытие света стенами",
+                checked = level1DebugState.torchWallOcclusionEnabled,
+                tag = "debug_light_wall_occ"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(torchWallOcclusionEnabled = enabled))
+            }
+            DebugSwitchRow(
+                label = "Динамические тени",
+                checked = level1DebugState.perfShadowsEnabled,
+                tag = "debug_light_shadows"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(perfShadowsEnabled = enabled))
+            }
+            DebugSwitchRow(
+                label = "Кэш и троттлинг теней",
+                checked = level1DebugState.perfShadowOpt,
+                tag = "debug_light_shadow_opt"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(perfShadowOpt = enabled))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugSwitchRow(
+    label: String,
+    checked: Boolean,
+    tag: String,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 28.dp)
+            .clickable { onChange(!checked) }
+            .padding(vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            color = if (checked) PositiveGreen else ParchmentInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = PositiveGreen,
+                checkedTrackColor = PositiveGreen.copy(alpha = 0.35f),
+                uncheckedThumbColor = AshLinen,
+                uncheckedTrackColor = ObsidianVoid
+            ),
+            modifier = Modifier.testTag(tag)
+        )
     }
 }
 

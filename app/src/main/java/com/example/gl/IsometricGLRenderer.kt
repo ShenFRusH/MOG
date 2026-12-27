@@ -156,6 +156,10 @@ class IsometricGLRenderer(
     @Volatile private var gpuUploadFailedGenId: Long = -1L
     @Volatile private var gpuUploadInFlightGenId: Long = -1L
     private val pendingPreparedCatacomb = AtomicReference<PreparedCatacombCpuData?>(null)
+    private class PendingCatacombMask(val genId: Long, val stateVersion: Int, val mask: BakedWallLightMask)
+    private val pendingCatacombMask = AtomicReference<PendingCatacombMask?>(null)
+    @Volatile private var catacombMaskBakeInFlight: Boolean = false
+    @Volatile private var catacombMaskQueuedVersion: Int = -1
     private var activeUploadCpuData: PreparedCatacombCpuData? = null
     private var activeUploadChunkIdx: Int = 0
     private var activeUploadAccumMs: Float = 0f
@@ -302,6 +306,9 @@ class IsometricGLRenderer(
 
     private fun releasePendingCatacombUploads() {
         pendingPreparedCatacomb.getAndSet(null)?.releaseAll()
+        pendingCatacombMask.set(null)
+        catacombMaskBakeInFlight = false
+        catacombMaskQueuedVersion = -1
         activeUploadCpuData?.releaseAll()
         activeUploadCpuData = null
         activeUploadChunkIdx = 0
@@ -663,6 +670,13 @@ class IsometricGLRenderer(
                                 } else {
                                     0
                                 }
+                                val (bBuckets, oBuckets, pBuckets) = CatacombMeshBuilder.buildSpatialBuckets(
+                                    floor = floor,
+                                    cat = cat,
+                                    chunkCols = uploading.chunkCols,
+                                    chunkRows = uploading.chunkRows,
+                                    chunkSizeCells = uploading.chunkSizeCells
+                                )
                                 catacombMeshes = CatacombMeshSet(
                                     chunks = stagingCatacombChunks.toList(),
                                     chunkCols = uploading.chunkCols,
@@ -673,9 +687,13 @@ class IsometricGLRenderer(
                                     wallLightMaskOriginZ = mask?.originZ ?: 0f,
                                     wallLightMaskInvSizeX = if (mask != null) 1f / mask.spanX else 1f,
                                     wallLightMaskInvSizeZ = if (mask != null) 1f / mask.spanZ else 1f,
-                                    wallLightMaskWidth = mask?.width ?: WallLightMaskBuilder.LEVEL1_RESOLUTION,
-                                    wallLightMaskHeight = mask?.height ?: WallLightMaskBuilder.LEVEL1_RESOLUTION,
-                                    wallLightMaskMaxDist = mask?.maxDistMeters ?: WallLightMaskBuilder.MAX_DIST_METERS
+                                    wallLightMaskWidth = mask?.width ?: WallLightMaskBuilder.DUNGEON_RESOLUTION,
+                                    wallLightMaskHeight = mask?.height ?: WallLightMaskBuilder.DUNGEON_RESOLUTION,
+                                    wallLightMaskMaxDist = mask?.maxDistMeters ?: WallLightMaskBuilder.MAX_DIST_METERS,
+                                    cellSize = cat.cellSize,
+                                    brazierBuckets = bBuckets,
+                                    dynamicObsBuckets = oBuckets,
+                                    propBuckets = pBuckets
                                 )
                                 stagingCatacombChunks.clear()
                                 uploading.releaseAll()
@@ -906,15 +924,39 @@ class IsometricGLRenderer(
             } else if (cat != null && !greyboxMode) {
                 cutawayController.reset()
                 val cmCat = catacombMeshes
-                if (cmCat != null && cmCat.wallLightMaskTexId != 0 && cat.stateVersion != lastCatacombStateVersion) {
-                    val rebaked = WallLightMaskBuilder.bakeCatacomb(floor, cat, cmCat.wallLightMaskWidth)
-                    GlTextureHelper.updateLuminanceMask(
-                        cmCat.wallLightMaskTexId,
-                        rebaked.texels,
-                        rebaked.width,
-                        rebaked.height
-                    )
-                    lastCatacombStateVersion = cat.stateVersion
+                if (cmCat != null && cmCat.wallLightMaskTexId != 0) {
+                    val readyMask = pendingCatacombMask.getAndSet(null)
+                    if (readyMask != null && readyMask.genId == floor.generationId) {
+                        GlTextureHelper.updateLuminanceMask(
+                            cmCat.wallLightMaskTexId,
+                            readyMask.mask.texels,
+                            readyMask.mask.width,
+                            readyMask.mask.height
+                        )
+                        lastCatacombStateVersion = readyMask.stateVersion
+                    }
+                    val targetVer = cat.stateVersion
+                    if (targetVer != lastCatacombStateVersion &&
+                        !catacombMaskBakeInFlight &&
+                        targetVer != catacombMaskQueuedVersion
+                    ) {
+                        catacombMaskBakeInFlight = true
+                        catacombMaskQueuedVersion = targetVer
+                        val genIdSnap = floor.generationId
+                        val maskRes = cmCat.wallLightMaskWidth
+                        meshBuildExecutor.execute {
+                            try {
+                                val rebaked = WallLightMaskBuilder.bakeCatacomb(floor, cat, maskRes)
+                                if (gpuUploadGenId == genIdSnap || builtGenerationId == genIdSnap) {
+                                    pendingCatacombMask.set(PendingCatacombMask(genIdSnap, targetVer, rebaked))
+                                }
+                            } catch (_: Throwable) {
+                                // Ignore canceled/teardown bake errors
+                            } finally {
+                                catacombMaskBakeInFlight = false
+                            }
+                        }
+                    }
                 }
             } else {
                 cutawayController.reset()
@@ -1019,9 +1061,19 @@ class IsometricGLRenderer(
                 lightRad[0] = 9.8f
             }
 
-            val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else if (isCatacombs) 7 else 4
-            val envRadM = if (isLevel1) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else if (isCatacombs) 9.4f else 7.8f
-            updateEnvTorchLightSlots(floor.braziers, renderHeroX, renderHeroZ, time, dt, envSlotsBudget, envRadM, cemeteryMeshes?.spatialGrid)
+            val envSlotsBudget = if (isLevel1 || isCatacombs) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else 4
+            val envRadM = if (isLevel1 || isCatacombs) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else 7.8f
+            updateEnvTorchLightSlots(
+                floor.braziers,
+                renderHeroX,
+                renderHeroZ,
+                time,
+                dt,
+                envSlotsBudget,
+                envRadM,
+                cemeteryMeshes?.spatialGrid,
+                if (isCatacombs) catacombMeshes else null
+            )
             updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM)
 
             // Update continuous hero wake trail in ground fog (allocation-free)
@@ -1046,14 +1098,14 @@ class IsometricGLRenderer(
                     maxActiveLightIdx = li
                 }
             }
-            val shaderLightCount = if (isLevel1 && dbg.perfLightShaderOpt) {
+            val shaderLightCount = if ((isLevel1 || isCatacombs) && dbg.perfLightShaderOpt) {
                 (maxActiveLightIdx + 1).coerceIn(0, dbg.maxDynamicLights.coerceIn(0, LitProgram.MAX_LIGHTS))
             } else {
                 LitProgram.MAX_LIGHTS
             }
             linearizeLightColors(shaderLightCount)
-            val lightShaderOptFlag = if (!isLevel1 || dbg.perfLightShaderOpt) 1f else 0f
-            val normalMapsFlag = if (!isLevel1 || dbg.perfNormalMapsEnabled) 1f else 0f
+            val lightShaderOptFlag = if ((!isLevel1 && !isCatacombs) || dbg.perfLightShaderOpt) 1f else 0f
+            val normalMapsFlag = if ((!isLevel1 && !isCatacombs) || dbg.perfNormalMapsEnabled) 1f else 0f
             perfProfiler.activeDynamicLights = activeLightCount
 
             // Single-pass enemy visibility & animation interpolation cache (frustum + distance + shadow radius)
@@ -1068,7 +1120,7 @@ class IsometricGLRenderer(
                 visibleEnemyYaw = FloatArray(newCap)
                 visibleEnemyWalk = FloatArray(newCap)
             }
-            if (!isLevel1 || dbg.perfEnemiesEnabled) {
+            if ((!isLevel1 && !isCatacombs) || dbg.perfEnemiesEnabled) {
                 val enemyCull = if (isLevel1) LEVEL1_CONFIG.enemyCullRadiusMeters else 16.5f
                 val enemyCullSq = enemyCull * enemyCull
                 val shadowCheckRad = LEVEL1_CONFIG.shadowRadiusMeters + 1.5f
@@ -1104,7 +1156,7 @@ class IsometricGLRenderer(
 
             // Real-time directional shadow pass: follows nearest lit brazier or moonlight at low resolution (512x512)
             perfProfiler.beginStage(PerfProfiler.STAGE_SHADOW)
-            val shadowsActive = shadowMap.isAvailable && (!isLevel1 || dbg.perfShadowsEnabled)
+            val shadowsActive = shadowMap.isAvailable && ((!isLevel1 && !isCatacombs) || dbg.perfShadowsEnabled)
             val shadowDirChanged = lastShadowDirX.isNaN() ||
                 abs(activeShadowDir[0] - lastShadowDirX) > 0.005f ||
                 abs(activeShadowDir[1] - lastShadowDirY) > 0.005f ||
@@ -1145,7 +1197,7 @@ class IsometricGLRenderer(
                     lastShadowFlagsHash = flagsHash
                 }
                 var nearbyMovingCaster = false
-                if (!isLevel1 || !dbg.perfShadowOpt) {
+                if ((!isLevel1 && !isCatacombs) || !dbg.perfShadowOpt) {
                     nearbyMovingCaster = true
                 } else if (heroMovingOrAnimating) {
                     nearbyMovingCaster = true
@@ -1327,7 +1379,7 @@ class IsometricGLRenderer(
                 wallMaskInvSizeX = activeWallMaskInvX,
                 wallMaskInvSizeZ = activeWallMaskInvZ,
                 wallMaskMaxDist = activeWallMaskMaxDist,
-                wallMaskEnabled = isCatacombs || !isLevel1 || dbg.torchWallOcclusionEnabled
+                wallMaskEnabled = (!isLevel1 && !isCatacombs) || dbg.torchWallOcclusionEnabled
             )
 
             var visibleCount = 0
@@ -1676,16 +1728,8 @@ class IsometricGLRenderer(
                     visibleCount++
                 }
             } else if (cat != null && cmCat != null) {
-                lit.setCutCone(
-                    heroRadiusM = 1.65f,
-                    screenRadiusM = 2.75f,
-                    rimM = 0.14f,
-                    behindGuardM = 0.22f,
-                    targetX = renderHeroX,
-                    targetY = heroGroundY + 0.55f,
-                    targetZ = renderHeroZ,
-                    debugZone = false
-                )
+                // Single-pass single-sided walls: 1.0m closer to screen, 2.5m far from screen (no upper cutaway double wall).
+                lit.setCutMode(0)
                 lit.setCutBoxes(0)
 
                 val chunkCullDist = 26f
@@ -1698,77 +1742,120 @@ class IsometricGLRenderer(
                     if (cdx * cdx + cdz * cdz > maxR * maxR) continue
                     if (!PerfMath.isSphereInFrustum(frustumPlanes, ch.centerX, 1.25f, ch.centerZ, ch.boundingRadius + 2.5f)) continue
 
-                    lit.setCutMode(0)
                     ch.floorMesh?.let { drawStaticLit(it, textures.stoneFloor, biome.floorTintR, biome.floorTintG, biome.floorTintB, 0.04f); visibleCount++ }
                     ch.stairsMesh?.let { drawStaticLit(it, textures.cryptSteps, 0.78f, 0.78f, 0.80f, 0.10f); visibleCount++ }
                     ch.wallLower1mMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                    ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
                     ch.wallCapMesh?.let { drawStaticLit(it, textures.iron, 0.22f, 0.21f, 0.24f, 0.02f); visibleCount++ }
                     ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 0.76f, 0.76f, 0.74f, 0.06f); visibleCount++ }
                     ch.staticWoodMesh?.let { drawStaticLit(it, textures.weatheredWood, 0.86f, 0.78f, 0.68f, 0.08f); visibleCount++ }
                     ch.staticIronMesh?.let { drawStaticLit(it, textures.rustedIron, 0.62f, 0.60f, 0.60f, 0.56f); visibleCount++ }
+                }
 
-                    if (ch.wallUpperCutMesh != null || ch.wallFullMesh != null) {
-                        lit.setCutMode(1, 1f)
-                        GLES30.glDisable(GLES30.GL_CULL_FACE)
-                        try {
-                            ch.wallUpperCutMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
-                            ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
-                        } finally {
-                            GLES30.glEnable(GLES30.GL_CULL_FACE)
+                val hasCatBuckets = cmCat.brazierBuckets.isNotEmpty()
+                val torchCullDist = 20f
+                val torchCullSq = torchCullDist * torchCullDist
+                if (hasCatBuckets) {
+                    cmCat.chunkRangeForRadius(renderHeroX, renderHeroZ, torchCullDist, chunkBoundsScratch)
+                    val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+                    val minCz = chunkBoundsScratch[2]; val maxCz = chunkBoundsScratch[3]
+                    for (cz in minCz..maxCz) {
+                        for (cx in minCx..maxCx) {
+                            val bucket = cmCat.brazierBuckets[cz * cmCat.chunkCols + cx]
+                            for (i in bucket.indices) {
+                                val b = floor.braziers[bucket[i]]
+                                val dx = b.x - renderHeroX; val dz = b.z - renderHeroZ
+                                if (dx * dx + dz * dz > torchCullSq) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
+                                envRenderer.drawWallTorch(lit, vpMatrix, b)
+                                visibleCount++
+                            }
                         }
                     }
-                }
-                lit.setCutMode(0)
-
-                val torchCullSq = 20f * 20f
-                for (bi in floor.braziers.indices) {
-                    val b = floor.braziers[bi]
-                    if (isHiddenInCatacombRoom(b.x, b.z, cat)) continue
-                    val dx = b.x - renderHeroX; val dz = b.z - renderHeroZ
-                    if (dx * dx + dz * dz > torchCullSq) continue
-                    if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
-                    envRenderer.drawWallTorch(lit, vpMatrix, b)
-                    visibleCount++
-                }
-
-                val obsCullSq = 22f * 22f
-                for (oi in floor.obstacles.indices) {
-                    val o = floor.obstacles[oi]
-                    val isDoor = o.kind == ObstacleKind.CATACOMB_DOOR ||
-                        o.kind == ObstacleKind.CATACOMB_LOCKED_DOOR ||
-                        o.kind == ObstacleKind.CATACOMB_PRISON_GATE ||
-                        o.kind == ObstacleKind.CATACOMB_EXIT_DOOR
-                    if (!isDoor && isHiddenInCatacombRoom(o.x, o.z, cat)) continue
-                    when (o.kind) {
-                        ObstacleKind.CATACOMB_DOOR,
-                        ObstacleKind.CATACOMB_LOCKED_DOOR,
-                        ObstacleKind.CATACOMB_PRISON_GATE,
-                        ObstacleKind.CATACOMB_EXIT_DOOR,
-                        ObstacleKind.CATACOMB_BARRICADE,
-                        ObstacleKind.CATACOMB_DUMMY,
-                        ObstacleKind.CATACOMB_WARDROBE,
-                        ObstacleKind.CATACOMB_WEAPON_RACK,
-                        ObstacleKind.CATACOMB_SAFE -> {
-                            val dx = o.x - renderHeroX; val dz = o.z - renderHeroZ
-                            if (dx * dx + dz * dz > obsCullSq) continue
-                            if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
-                            val searched = (o.id in cat.searchedInteractiveIds) || (o.id in cat.openedSafeIds)
-                            envRenderer.drawCatacombDynamicObstacle(lit, vpMatrix, o, time, searched)
-                            visibleCount++
-                        }
-                        else -> Unit
+                } else {
+                    for (bi in floor.braziers.indices) {
+                        val b = floor.braziers[bi]
+                        val dx = b.x - renderHeroX; val dz = b.z - renderHeroZ
+                        if (dx * dx + dz * dz > torchCullSq) continue
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
+                        envRenderer.drawWallTorch(lit, vpMatrix, b)
+                        visibleCount++
                     }
                 }
 
-                val propCullSq = 22f * 22f
-                for (pi in floor.props.indices) {
-                    val p = floor.props[pi]
-                    if (isHiddenInCatacombRoom(p.x, p.z, cat)) continue
-                    val dx = p.x - renderHeroX; val dz = p.z - renderHeroZ
-                    if (dx * dx + dz * dz > propCullSq) continue
-                    if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
-                    drawLevel1CrateOrDebris(p, 0f)
-                    visibleCount++
+                val obsCullDist = 22f
+                val obsCullSq = obsCullDist * obsCullDist
+                if (cmCat.dynamicObsBuckets.isNotEmpty()) {
+                    cmCat.chunkRangeForRadius(renderHeroX, renderHeroZ, obsCullDist, chunkBoundsScratch)
+                    val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+                    val minCz = chunkBoundsScratch[2]; val maxCz = chunkBoundsScratch[3]
+                    for (cz in minCz..maxCz) {
+                        for (cx in minCx..maxCx) {
+                            val bucket = cmCat.dynamicObsBuckets[cz * cmCat.chunkCols + cx]
+                            for (i in bucket.indices) {
+                                val o = floor.obstacles[bucket[i]]
+                                val dx = o.x - renderHeroX; val dz = o.z - renderHeroZ
+                                if (dx * dx + dz * dz > obsCullSq) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
+                                val searched = (o.id in cat.searchedInteractiveIds) || (o.id in cat.openedSafeIds)
+                                envRenderer.drawCatacombDynamicObstacle(lit, vpMatrix, o, time, searched)
+                                visibleCount++
+                            }
+                        }
+                    }
+                } else {
+                    for (oi in floor.obstacles.indices) {
+                        val o = floor.obstacles[oi]
+                        when (o.kind) {
+                            ObstacleKind.CATACOMB_DOOR,
+                            ObstacleKind.CATACOMB_LOCKED_DOOR,
+                            ObstacleKind.CATACOMB_PRISON_GATE,
+                            ObstacleKind.CATACOMB_EXIT_DOOR,
+                            ObstacleKind.CATACOMB_BARRICADE,
+                            ObstacleKind.CATACOMB_DUMMY,
+                            ObstacleKind.CATACOMB_WARDROBE,
+                            ObstacleKind.CATACOMB_WEAPON_RACK,
+                            ObstacleKind.CATACOMB_SAFE -> {
+                                val dx = o.x - renderHeroX; val dz = o.z - renderHeroZ
+                                if (dx * dx + dz * dz > obsCullSq) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
+                                val searched = (o.id in cat.searchedInteractiveIds) || (o.id in cat.openedSafeIds)
+                                envRenderer.drawCatacombDynamicObstacle(lit, vpMatrix, o, time, searched)
+                                visibleCount++
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+
+                val propCullDist = 22f
+                val propCullSq = propCullDist * propCullDist
+                if (cmCat.propBuckets.isNotEmpty()) {
+                    cmCat.chunkRangeForRadius(renderHeroX, renderHeroZ, propCullDist, chunkBoundsScratch)
+                    val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+                    val minCz = chunkBoundsScratch[2]; val maxCz = chunkBoundsScratch[3]
+                    for (cz in minCz..maxCz) {
+                        for (cx in minCx..maxCx) {
+                            val bucket = cmCat.propBuckets[cz * cmCat.chunkCols + cx]
+                            for (i in bucket.indices) {
+                                val p = floor.props[bucket[i]]
+                                val dx = p.x - renderHeroX; val dz = p.z - renderHeroZ
+                                if (dx * dx + dz * dz > propCullSq) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
+                                drawLevel1CrateOrDebris(p, 0f)
+                                visibleCount++
+                            }
+                        }
+                    }
+                } else {
+                    for (pi in floor.props.indices) {
+                        val p = floor.props[pi]
+                        val dx = p.x - renderHeroX; val dz = p.z - renderHeroZ
+                        if (dx * dx + dz * dz > propCullSq) continue
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
+                        drawLevel1CrateOrDebris(p, 0f)
+                        visibleCount++
+                    }
                 }
             } else {
                 dungeonMeshes?.let { dm ->
@@ -2180,27 +2267,6 @@ class IsometricGLRenderer(
                         debugZone = dbg.showCutDebug
                     )
                 }
-            } else if (cat != null) {
-                val rooms = cat.rooms
-                for (ri in rooms.indices) {
-                    val room = rooms[ri]
-                    if (room.fogAlpha <= 0.02f) continue
-                    val rcx = (room.minX + room.maxX) * 0.5f
-                    val rcz = (room.minY + room.maxY) * 0.5f
-                    val dx = rcx - renderHeroX
-                    val dz = rcz - renderHeroZ
-                    if (dx * dx + dz * dz > 34f * 34f) continue
-                    drawBuildingFogOfWar(
-                        minX = room.minX + 0.04f,
-                        maxX = room.maxX - 0.04f,
-                        minZ = room.minY + 0.04f,
-                        maxZ = room.maxY - 0.04f,
-                        floorY = 0f,
-                        height = cat.wallHeight * 0.94f,
-                        alpha = room.fogAlpha,
-                        time = time
-                    )
-                }
             }
 
             // Stage: Debug Visual Overlays
@@ -2491,17 +2557,7 @@ class IsometricGLRenderer(
         lit.drawBatched(cm.treeCache.getOrBuildBush(np.variant), modelMatrix, activeVp, textures.oakBark, 1f, 1f, 1f, 0.04f, 0f, alphaCutoff = 0f)
     }
 
-    private fun isHiddenInCatacombRoom(x: Float, z: Float, cat: CatacombData?): Boolean {
-        if (cat == null) return false
-        val rooms = cat.rooms
-        for (i in rooms.indices) {
-            val r = rooms[i]
-            if (r.fogAlpha > 0.85f && x >= r.minX && x <= r.maxX && z >= r.minY && z <= r.maxY) {
-                return true
-            }
-        }
-        return false
-    }
+    private fun isHiddenInCatacombRoom(x: Float, z: Float, cat: CatacombData?): Boolean = false
 
     private fun isHiddenInUnenteredRoom(
         x: Float,
@@ -3349,7 +3405,6 @@ class IsometricGLRenderer(
                     if (cdx * cdx + cdz * cdz > maxR * maxR) continue
                     ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
                     ch.wallLower1mMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
-                    ch.wallUpperCutMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
                     ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 1f, 1f, 1f, 0f) }
                 }
             } else {
@@ -3406,6 +3461,43 @@ class IsometricGLRenderer(
                             val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
                             val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
                             enemyRenderer.draw(lit, activeVp, textures, e, time, floor.terrainHeightAtSim(ex, ez), ex, ez, eYaw, eWalk)
+                        }
+                    }
+                } else if (cat != null && cmCat != null && dbg.perfShadowOpt) {
+                    // Selective Catacomb shadow pass: dynamic doors/barricades + nearby enemies + hero (via spatial buckets)
+                    val sRad = LEVEL1_CONFIG.shadowRadiusMeters
+                    val sRadSq = sRad * sRad
+                    if (cmCat.dynamicObsBuckets.isNotEmpty()) {
+                        cmCat.chunkRangeForRadius(heroX, heroZ, sRad, chunkBoundsScratch)
+                        val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+                        val minCz = chunkBoundsScratch[2]; val maxCz = chunkBoundsScratch[3]
+                        for (cz in minCz..maxCz) {
+                            for (cx in minCx..maxCx) {
+                                val bucket = cmCat.dynamicObsBuckets[cz * cmCat.chunkCols + cx]
+                                for (i in bucket.indices) {
+                                    val o = floor.obstacles[bucket[i]]
+                                    if (!o.alive) continue
+                                    val dx = o.x - heroX; val dz = o.z - heroZ
+                                    if (dx * dx + dz * dz > sRadSq) continue
+                                    envRenderer.drawCatacombDynamicObstacle(lit, activeVp, o, time, false)
+                                }
+                            }
+                        }
+                    }
+                    if (dbg.perfEnemiesEnabled) {
+                        val enemies = floor.enemies
+                        for (ei in enemies.indices) {
+                            val e = enemies[ei]
+                            val edx = e.x - e.prevX
+                            val edz = e.z - e.prevZ
+                            val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+                            val ex = e.prevX + edx * eAlpha
+                            val ez = e.prevZ + edz * eAlpha
+                            val dx = ex - heroX; val dz = ez - heroZ
+                            if (dx * dx + dz * dz > sRadSq) continue
+                            val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
+                            val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+                            enemyRenderer.draw(lit, activeVp, textures, e, time, 0f, ex, ez, eYaw, eWalk)
                         }
                     }
                 } else {
@@ -3684,7 +3776,8 @@ class IsometricGLRenderer(
         dt: Float,
         budget: Int,
         envRadM: Float,
-        spatialGrid: Level1SpatialGrid? = null
+        spatialGrid: Level1SpatialGrid? = null,
+        catacombMeshSet: CatacombMeshSet? = null
     ) {
         val fadeRate = dt / LEVEL1_CONFIG.lightFadeDurationSec.coerceAtLeast(0.05f)
         val movedSq = if (lastTorchScanX.isNaN() || lastTorchScanZ.isNaN()) {
@@ -3721,6 +3814,40 @@ class IsometricGLRenderer(
                     for (cy in minCy..maxCy) {
                         for (cx in minCx..maxCx) {
                             val bucket = spatialGrid.brazierChunks[cy * spatialGrid.chunkCols + cx]
+                            for (i in bucket.indices) {
+                                val bi = bucket[i]
+                                val b = braziers[bi]
+                                if (!b.lit) continue
+                                if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 2.8f)) continue
+                                val dx = b.x - heroX
+                                val dz = b.z - heroZ
+                                val dSq = dx * dx + dz * dz
+                                if (dSq > scanRadSq) continue
+                                var insertAt = -1
+                                for (k in 0 until budget) {
+                                    if (dSq < desiredTorchDist[k]) {
+                                        insertAt = k
+                                        break
+                                    }
+                                }
+                                if (insertAt >= 0) {
+                                    for (k in budget - 1 downTo insertAt + 1) {
+                                        desiredTorchDist[k] = desiredTorchDist[k - 1]
+                                        desiredTorchIdx[k] = desiredTorchIdx[k - 1]
+                                    }
+                                    desiredTorchDist[insertAt] = dSq
+                                    desiredTorchIdx[insertAt] = bi
+                                }
+                            }
+                        }
+                    }
+                } else if (catacombMeshSet != null && catacombMeshSet.brazierBuckets.isNotEmpty()) {
+                    catacombMeshSet.chunkRangeForRadius(heroX, heroZ, scanRad, chunkBoundsScratch)
+                    val minCx = chunkBoundsScratch[0]; val maxCx = chunkBoundsScratch[1]
+                    val minCz = chunkBoundsScratch[2]; val maxCz = chunkBoundsScratch[3]
+                    for (cz in minCz..maxCz) {
+                        for (cx in minCx..maxCx) {
+                            val bucket = catacombMeshSet.brazierBuckets[cz * catacombMeshSet.chunkCols + cx]
                             for (i in bucket.indices) {
                                 val bi = bucket[i]
                                 val b = braziers[bi]

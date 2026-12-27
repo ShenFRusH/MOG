@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.CATACOMB_DEFAULT_CONFIG
 import com.example.game.CatacombDebugConfig
+import com.example.game.Level1RuntimeDebugState
 import com.example.model.DevTuningCategory
 import com.example.model.DevTuningConfig
 import com.example.ui.theme.GreyboxHeroAmber
@@ -80,7 +81,9 @@ fun DevTuningOverlay(
     onRegenerateCatacomb: (Long?) -> Unit = {},
     onJumpToLevel2: (Long?) -> Unit = {},
     onShowCatacombMap: () -> Unit = {},
-    onRunCatacombStressTest: () -> Unit = {}
+    onRunCatacombStressTest: () -> Unit = {},
+    level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
+    onUpdateLevel1DebugState: (Level1RuntimeDebugState) -> Unit = {}
 ) {
     if (visible) {
         BackHandler(onBack = onDismiss)
@@ -202,6 +205,8 @@ fun DevTuningOverlay(
                             onRunStressTest = onRunCatacombStressTest,
                             godMode = config.godMode,
                             onToggleGodMode = { enabled -> onUpdate(config.copy(godMode = enabled)) },
+                            level1DebugState = level1DebugState,
+                            onUpdateLevel1DebugState = onUpdateLevel1DebugState,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 12.dp, vertical = 8.dp)

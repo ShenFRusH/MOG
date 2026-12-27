@@ -23,7 +23,6 @@ class CatacombChunkMesh(
     val floorMesh: GlMesh?,
     val wallFullMesh: GlMesh?,
     val wallLower1mMesh: GlMesh?,
-    val wallUpperCutMesh: GlMesh?,
     val wallCapMesh: GlMesh?,
     val staticStoneMesh: GlMesh?,
     val staticWoodMesh: GlMesh?,
@@ -34,7 +33,6 @@ class CatacombChunkMesh(
         floorMesh?.dispose()
         wallFullMesh?.dispose()
         wallLower1mMesh?.dispose()
-        wallUpperCutMesh?.dispose()
         wallCapMesh?.dispose()
         staticStoneMesh?.dispose()
         staticWoodMesh?.dispose()
@@ -53,10 +51,24 @@ class CatacombMeshSet(
     val wallLightMaskOriginZ: Float = 0f,
     val wallLightMaskInvSizeX: Float = 1f,
     val wallLightMaskInvSizeZ: Float = 1f,
-    val wallLightMaskWidth: Int = WallLightMaskBuilder.LEVEL1_RESOLUTION,
-    val wallLightMaskHeight: Int = WallLightMaskBuilder.LEVEL1_RESOLUTION,
-    val wallLightMaskMaxDist: Float = WallLightMaskBuilder.MAX_DIST_METERS
+    val wallLightMaskWidth: Int = WallLightMaskBuilder.DUNGEON_RESOLUTION,
+    val wallLightMaskHeight: Int = WallLightMaskBuilder.DUNGEON_RESOLUTION,
+    val wallLightMaskMaxDist: Float = WallLightMaskBuilder.MAX_DIST_METERS,
+    val cellSize: Float = 1.0f,
+    val brazierBuckets: Array<IntArray> = emptyArray(),
+    val dynamicObsBuckets: Array<IntArray> = emptyArray(),
+    val propBuckets: Array<IntArray> = emptyArray()
 ) {
+    private val chunkWorldSize: Float = (chunkSizeCells * cellSize).coerceAtLeast(1f)
+    private val invChunkWorldSize: Float = 1f / chunkWorldSize
+
+    fun chunkRangeForRadius(wx: Float, wz: Float, radius: Float, out4: IntArray) {
+        out4[0] = ((wx - radius) * invChunkWorldSize).toInt().coerceIn(0, chunkCols - 1)
+        out4[1] = ((wx + radius) * invChunkWorldSize).toInt().coerceIn(0, chunkCols - 1)
+        out4[2] = ((wz - radius) * invChunkWorldSize).toInt().coerceIn(0, chunkRows - 1)
+        out4[3] = ((wz + radius) * invChunkWorldSize).toInt().coerceIn(0, chunkRows - 1)
+    }
+
     fun dispose() {
         for (i in chunks.indices) {
             chunks[i].dispose()
@@ -82,7 +94,6 @@ class PreparedCatacombChunkData(
     var floorData: FloatArray?,
     var wallFullData: FloatArray?,
     var wallLower1mData: FloatArray?,
-    var wallUpperCutData: FloatArray?,
     var wallCapData: FloatArray?,
     var staticStoneData: FloatArray?,
     var staticWoodData: FloatArray?,
@@ -93,7 +104,6 @@ class PreparedCatacombChunkData(
         floorData = null
         wallFullData = null
         wallLower1mData = null
-        wallUpperCutData = null
         wallCapData = null
         staticStoneData = null
         staticWoodData = null
@@ -137,7 +147,6 @@ object CatacombMeshBuilder {
         val floorAccs = Array(chunkCount) { VertexAcc(1024) }
         val wallFullAccs = Array(chunkCount) { VertexAcc(1024) }
         val wallLowerAccs = Array(chunkCount) { VertexAcc(512) }
-        val wallUpperAccs = Array(chunkCount) { VertexAcc(512) }
         val wallCapAccs = Array(chunkCount) { VertexAcc(512) }
         val stoneAccs = Array(chunkCount) { VertexAcc(256) }
         val woodAccs = Array(chunkCount) { VertexAcc(256) }
@@ -189,11 +198,10 @@ object CatacombMeshBuilder {
                 } else if (t == TILE_WALL) {
                     val cutaway = floor.isCutawayWall(tx, tz)
                     if (cutaway) {
-                        // Lower 1.0m camera-side rim stays un-cut and solid, capped cleanly at 1.0m
+                        // Screen-facing (closer) walls: single 1.0m solid wall capped cleanly at 1.0m (no upper double wall)
                         addWallColumnFaces(wallLowerAccs[ci], wallLowerAccs[ci], x0, 0f, z0, x1, lowH, z1, floor, tx, tz, uvScale, cutawayBand = true)
-                        // Upper 1.0..2.5m wall slice dissolves smoothly inside hero cone cutaway
-                        addWallColumnFaces(wallUpperAccs[ci], wallCapAccs[ci], x0, lowH, z0, x1, fullH, z1, floor, tx, tz, uvScale, cutawayBand = true)
                     } else {
+                        // Far-from-screen walls: single full 2.5m wall capped at 2.5m
                         addWallColumnFaces(wallFullAccs[ci], wallCapAccs[ci], x0, 0f, z0, x1, fullH, z1, floor, tx, tz, uvScale, cutawayBand = false)
                     }
                 }
@@ -326,7 +334,6 @@ object CatacombMeshBuilder {
                         floorData = toArrOrNull(floorAccs[ci]),
                         wallFullData = toArrOrNull(wallFullAccs[ci]),
                         wallLower1mData = toArrOrNull(wallLowerAccs[ci]),
-                        wallUpperCutData = toArrOrNull(wallUpperAccs[ci]),
                         wallCapData = toArrOrNull(wallCapAccs[ci]),
                         staticStoneData = toArrOrNull(stoneAccs[ci]),
                         staticWoodData = toArrOrNull(woodAccs[ci]),
@@ -337,7 +344,7 @@ object CatacombMeshBuilder {
             }
         }
 
-        val bakedMask = WallLightMaskBuilder.bakeCatacomb(floor, cat, WallLightMaskBuilder.LEVEL1_RESOLUTION)
+        val bakedMask = WallLightMaskBuilder.bakeCatacomb(floor, cat, WallLightMaskBuilder.DUNGEON_RESOLUTION)
         val cpuMs = (System.nanoTime() - t0) / 1_000_000f
         return PreparedCatacombCpuData(
             generationId = floor.generationId,
@@ -362,7 +369,6 @@ object CatacombMeshBuilder {
             floorMesh = up(chunk.floorData),
             wallFullMesh = up(chunk.wallFullData),
             wallLower1mMesh = up(chunk.wallLower1mData),
-            wallUpperCutMesh = up(chunk.wallUpperCutData),
             wallCapMesh = up(chunk.wallCapData),
             staticStoneMesh = up(chunk.staticStoneData),
             staticWoodMesh = up(chunk.staticWoodData),
@@ -371,6 +377,59 @@ object CatacombMeshBuilder {
         )
         chunk.releaseCpuArrays()
         return mesh
+    }
+
+    /** Builds 16x16 cell spatial buckets for Catacomb braziers, dynamic obstacles, and props. */
+    fun buildSpatialBuckets(
+        floor: DungeonFloor,
+        cat: CatacombData,
+        chunkCols: Int,
+        chunkRows: Int,
+        chunkSizeCells: Int
+    ): Triple<Array<IntArray>, Array<IntArray>, Array<IntArray>> {
+        val count = (chunkCols * chunkRows).coerceAtLeast(1)
+        val invWorld = 1f / (chunkSizeCells * cat.cellSize).coerceAtLeast(1f)
+        val emptyInts = IntArray(0)
+        fun ci(wx: Float, wz: Float): Int {
+            val cx = (wx * invWorld).toInt().coerceIn(0, chunkCols - 1)
+            val cz = (wz * invWorld).toInt().coerceIn(0, chunkRows - 1)
+            return cz * chunkCols + cx
+        }
+
+        val brazLists = Array(count) { ArrayList<Int>(4) }
+        for (i in floor.braziers.indices) {
+            val b = floor.braziers[i]
+            brazLists[ci(b.x, b.z)].add(i)
+        }
+
+        val obsLists = Array(count) { ArrayList<Int>(4) }
+        for (i in floor.obstacles.indices) {
+            val o = floor.obstacles[i]
+            when (o.kind) {
+                ObstacleKind.CATACOMB_DOOR,
+                ObstacleKind.CATACOMB_LOCKED_DOOR,
+                ObstacleKind.CATACOMB_PRISON_GATE,
+                ObstacleKind.CATACOMB_EXIT_DOOR,
+                ObstacleKind.CATACOMB_BARRICADE,
+                ObstacleKind.CATACOMB_DUMMY,
+                ObstacleKind.CATACOMB_WARDROBE,
+                ObstacleKind.CATACOMB_WEAPON_RACK,
+                ObstacleKind.CATACOMB_SAFE -> obsLists[ci(o.x, o.z)].add(i)
+                else -> Unit
+            }
+        }
+
+        val propLists = Array(count) { ArrayList<Int>(4) }
+        for (i in floor.props.indices) {
+            val p = floor.props[i]
+            propLists[ci(p.x, p.z)].add(i)
+        }
+
+        return Triple(
+            Array(count) { if (brazLists[it].isEmpty()) emptyInts else brazLists[it].toIntArray() },
+            Array(count) { if (obsLists[it].isEmpty()) emptyInts else obsLists[it].toIntArray() },
+            Array(count) { if (propLists[it].isEmpty()) emptyInts else propLists[it].toIntArray() }
+        )
     }
 
     /** Synchronous wrapper kept for direct callers/fallback paths. */
@@ -382,6 +441,9 @@ object CatacombMeshBuilder {
         }
         val mask = prepared.bakedWallMask!!
         val wallMaskTexId = GlTextureHelper.uploadLuminanceMask(mask.texels, mask.width, mask.height)
+        val (bBuckets, oBuckets, pBuckets) = buildSpatialBuckets(
+            floor, cat, prepared.chunkCols, prepared.chunkRows, prepared.chunkSizeCells
+        )
         prepared.releaseAll()
         return CatacombMeshSet(
             chunks = uploaded,
@@ -395,7 +457,11 @@ object CatacombMeshBuilder {
             wallLightMaskInvSizeZ = 1f / mask.spanZ,
             wallLightMaskWidth = mask.width,
             wallLightMaskHeight = mask.height,
-            wallLightMaskMaxDist = mask.maxDistMeters
+            wallLightMaskMaxDist = mask.maxDistMeters,
+            cellSize = cat.cellSize,
+            brazierBuckets = bBuckets,
+            dynamicObsBuckets = oBuckets,
+            propBuckets = pBuckets
         )
     }
 

@@ -1,5 +1,21 @@
 # Technical Changelog
 
+## 2026-12-27 — Catacombs Performance, Single-Height Walls, Fog Removal & AI Debug Controls
+### Summary
+Removed double-layered cutaway walls (keeping only screen-facing `1.0m` walls and far `2.5m` walls with backface culling ON), disabled fog of war on Catacombs, aligned Catacombs dynamic lighting & shadow optimization with Level 1 (including spatial brazier/obstacle/prop buckets and async 256px wall-light mask rebakes), and added Russian enemy AI / logic polling frequency and lighting performance sections to the debug menu.
+
+### Code Changes
+- `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt`: Removed `wallUpperCutMesh`/`wallUpperCutData`/`wallUpperAccs`; added 16x16 `brazierBuckets`, `dynamicObsBuckets`, `propBuckets`, `chunkRangeForRadius()`, and `buildSpatialBuckets()`; lowered Catacomb wall-light mask bake resolution from `512` to `WallLightMaskBuilder.DUNGEON_RESOLUTION` (`256`).
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`: Updated `updateCatacombFog()` to mark all rooms revealed (`fogAlpha = 0f`) once per floor load/`stateVersion` and return immediately.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Added async `PendingCatacombMask` rebake on `meshBuildExecutor` (`glTexSubImage2D` upload); populated `CatacombMeshSet` spatial buckets; switched Catacombs to `dbg.maxDynamicLights - 1`, `dbg.envTorchRadiusCells`, `dbg.perfLightShaderOpt`, `dbg.perfNormalMapsEnabled`, `dbg.perfShadowsEnabled`, `dbg.perfShadowOpt`, and `dbg.torchWallOcclusionEnabled`; removed `wallUpperCutMesh`, cutaway cone uniforms, `glDisable(GL_CULL_FACE)`, and `drawBuildingFogOfWar()`; forced `isHiddenInCatacombRoom()` to return `false`; added selective dynamic-obstacle shadow pass using `dynamicObsBuckets`.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Added `level1DebugState`/`onUpdateLevel1DebugState` parameters, `DebugSwitchRow`, collapsible section «ИИ врагов и частота опроса» (full/idle Hz, radii, leash, pack Hz/pause/ring, staggered AI, pack debug, reset chip), and «Свет и тени (производительность)».
+- `app/src/main/java/com/example/ui/components/DevMenuSheet.kt` & `app/src/main/java/com/example/MainActivity.kt`: Wired `level1DebugState` and `viewModel::updateLevel1DebugState` through `DevTuningOverlay` into `CatacombUnifiedDebugContent`.
+
+### Verification
+- `grep` check confirmed zero remaining `wallUpperCut` / `wallUpperAccs` references in `app/src/`.
+- `compile_applet` & `lint_applet`: Executed after edits.
+- Gradle APK build & on-device 60 FPS check: Requires CI rebuild and device testing (container lacks JDK/Android SDK/Gradle).
+
 ## 2026-12-27 — Fix Catacombs Generation Crash (`Random range is empty: [1, 1).`)
 ### Summary
 Fixed deterministic `IllegalArgumentException: Random range is empty: [1, 1).` during Level 2 Catacombs generation when attaching a 3-cell-wide room (latrine, `lw = rng.nextInt(3, 5)`) to a north/south corridor.

@@ -35,10 +35,14 @@
   - Duplicate post-cache `enemyCullSq` check removed from visible enemy render loop (frustum test kept).
 - **GL Attribute State Deduplication**: `LitProgram.aColorConstReady` skips redundant `glDisableVertexAttribArray(prog.aColor)` + `glVertexAttrib3f(1,1,1)` calls across `GlMesh.drawLit()` once set for the pass (invalidated on `resetFrameState()` and after `BatchedGlMesh.drawLit()`).
 
-### 4. Level 2 Catacombs Optimization (`CatacombGenerator.kt`, `CatacombMeshBuilder.kt`, `IsometricGLRenderer.kt`)
-- **16x16 Spatial Chunking & Cutaway Split**: `CatacombMeshBuilder` partitions the 96x96 maze into 6x6 = 36 `CatacombChunkGeometry` batches (floor, camera-side `1.0m` lower walls, `2.5m` cone-cut upper walls) culled by frustum + distance each frame, avoiding per-cell draw calls.
-- **Distance-Activated `GroupSpawn`s**: Catacomb enemies spawn lazily via `GroupSpawn` (grouped by `EnemyKind`) rather than instantiating 60+ active AI actors on floor entry.
-- **Cached Wall-Light Occlusion Mask**: `WallLightMaskBuilder.bakeCatacomb()` runs at floor load and re-bakes only when `CatacombData.stateVersion` increments (door opened/broken), preventing per-frame mask regeneration.
+### 4. Level 2 Catacombs Optimization (`CatacombMeshBuilder.kt`, `DungeonSimulation.kt`, `IsometricGLRenderer.kt`)
+- **Single-Height 16x16 Spatial Chunking (No Double Walls)**: `CatacombMeshBuilder` emits only `wallLower1mMesh` (`0..1.0m`) for screen-facing walls and `wallFullMesh` (`0..2.5m` + `wallCapMesh`) for far walls with backface culling ON and `setCutMode(0)`. Removed `wallUpperCutMesh` and per-pixel cutaway cone math.
+- **Spatial Buckets per 16x16 Chunk**: `CatacombMeshSet` caches `brazierBuckets`, `dynamicObsBuckets`, and `propBuckets` (`chunkRangeForRadius()`) so `updateEnvTorchLightSlots()`, opaque rendering, and selective shadow casting never scan the full 96x96 map.
+- **Level 1-Parity Dynamic Lighting & Selective Shadows**: Catacombs now respects `dbg.maxDynamicLights - 1` (default 4 env torches + 1 player), `dbg.envTorchRadiusCells`, `dbg.perfLightShaderOpt`, `dbg.perfShadowsEnabled`, and `dbg.perfShadowOpt` (stationary-hero cache + 30 Hz enemy-only shadow rebuilds), reusing `SharedEnvTorchFire.computeFrame()` batched flames.
+- **Async 256px Wall-Light Mask Rebake**: Door open/break (`stateVersion`) rebakes `WallLightMaskBuilder.bakeCatacomb()` at `256x256` on `meshBuildExecutor` and uploads via `glTexSubImage2D` (`PendingCatacombMask`) instead of blocking the GL thread at `512x512`.
+- **Fog of War Disabled on Catacombs**: `updateCatacombFog()` reveals all rooms once and early-outs; `drawBuildingFogOfWar()` and `isHiddenInCatacombRoom()` overhead removed.
+- **Distance-Activated `GroupSpawn`s**: Catacomb enemies spawn lazily via `GroupSpawn` rather than instantiating 60+ active AI actors on floor entry.
+- **Note on 30 FPS Lock**: `ThermalQualityController` / `EffectiveQualityProfile.ECO` caps `targetFps = 30` under moderate thermal throttling or battery saver; vsync quantization also drops 60 -> 30 FPS when frame time exceeds 16.6 ms.
 
 ### 5. Pre-Existing Rendering Optimizations
 - Flat 4-quad floor around crypt stairwell, chunked static world batching (`StaticBatchChunk`), single-batch `SharedEnvTorchFire` (max 4 map flames in FOV), 512x512 2x2 PCF `ShadowMap`, `sampleSize = 2` normal maps.

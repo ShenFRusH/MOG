@@ -526,7 +526,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     ): Boolean {
         val cfg = _catacombConfig.value
         val tuning = _devTuning.value
-        val targetSeed = explicitSeed ?: simulation.runSeed
+        val targetSeed = explicitSeed ?: simulation.currentRunSeed()
         val epoch = locationLoadStateMachine.beginRequest(targetFloor = 2, seed = targetSeed) ?: return false
 
         lastLevel2RequestSeed = targetSeed
@@ -553,22 +553,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
                     if (!locationLoadStateMachine.isCurrent(epoch)) return@launch
                     val genMs = (System.nanoTime() - t0) / 1_000_000f
                     locationLoadStateMachine.recordGenerationDone(epoch, genMs)
-                    if (resetHeroStats) {
-                        synchronized(simulation.lock) {
-                            simulation.sandboxMode = false
-                            simulation.runSeed = targetSeed
-                            simulation.runEnded = false
-                            simulation.hero.hp = simulation.stats.maxHp.toFloat()
-                            simulation.hero.stamina = simulation.stats.maxStamina
-                            simulation.hero.flaskCharges = simulation.stats.maxFlasks
-                        }
-                    }
                     simulation.installGeneratedFloor(
                         newFloor = generated,
                         toastMsg = toastMsg,
                         resetHeroHpBonusFrac = hpBonusFrac,
                         emitAudioStairs = emitAudioStairs,
-                        resumeSimulation = true
+                        resumeSimulation = true,
+                        resetHeroStats = resetHeroStats,
+                        newRunSeed = if (resetHeroStats) targetSeed else null
                     )
                     _hud.value = simulation.buildHudSnapshot(
                         includeLevel1Debug = _debugLevel1Enabled.value
@@ -623,7 +615,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         _overlay.value = GameOverlay.None
         _stressTestStatus.value = null
         val targetSeed = seed ?: kotlin.random.Random(
-            simulation.runSeed xor System.nanoTime() xor 0x517CC1B727220A95L
+            simulation.currentRunSeed() xor System.nanoTime() xor 0x517CC1B727220A95L
         ).nextLong()
         startAsyncLevel2Load(
             explicitSeed = targetSeed,

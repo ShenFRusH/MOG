@@ -1,5 +1,17 @@
 # Technical Changelog
 
+## 2026-12-27 — Fix CI Run #80 `:app:compileDebugKotlin` Visibility Errors
+### Summary
+Resolved all 5 `INVISIBLE_REFERENCE` errors in GitHub Actions Run `#80` (commit `e0f8655d3826ffdf4b8a1f659a3ad15edd3a88d7`) where `GameViewModel.kt` accessed `DungeonSimulation`'s `private`/`private set` properties (`runSeed`, `sandboxMode`, `runEnded`).
+
+### Code Changes
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`: Added `currentRunSeed(): Long` (synchronized read) and extended `installGeneratedFloor(...)` with optional `resetHeroStats: Boolean = false` and `newRunSeed: Long? = null` to atomically update `runSeed`, `sandboxMode`, `runEnded`, and hero vitals under `synchronized(lock)`.
+- `app/src/main/java/com/example/viewmodel/GameViewModel.kt`: Replaced direct `simulation.runSeed`, `simulation.sandboxMode = ...`, and `simulation.runEnded = ...` accesses in `startAsyncLevel2Load()` and `regenerateLevel2()` with `simulation.currentRunSeed()` and `installGeneratedFloor(...)` parameters.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`): Not run locally (no JDK/Android SDK in container); requires CI re-run.
+
 ## 2026-12-27 — Full OpenGL ES 3.0 Migration, Async Loading, Optimization & Invulnerability Toggle
 ### Summary
 Migrated the entire Android OpenGL renderer from ES 2.0 to strict OpenGL ES 3.0 (`GLSL #version 300 es`, zero `GLES20` remaining, zero silent ES 2.0 fallback), decoupled Level 2 Catacomb generation/mesh-building/GPU uploads into an async epoch-cancelled state machine with `4.5 ms/frame` chunked uploads, eliminated duplicate terrain GPU copy, migrated single-channel masks to `GL_R8`, optimized collision/projectile/fog/sight/pack hot paths, centralized `godMode` HP gating while preserving combat reactions, and added a «Неуязвимость» toggle in the debug menu.

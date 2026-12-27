@@ -869,16 +869,29 @@ class DungeonSimulation(
         }
     }
 
+    fun currentRunSeed(): Long = synchronized(lock) { runSeed }
+
     fun installGeneratedFloor(
         newFloor: DungeonFloor,
         toastMsg: String? = null,
         resetHeroHpBonusFrac: Float = 0f,
         emitAudioStairs: Boolean = false,
-        resumeSimulation: Boolean = true
+        resumeSimulation: Boolean = true,
+        resetHeroStats: Boolean = false,
+        newRunSeed: Long? = null
     ) {
         var snapshot: ActiveRunData? = null
         synchronized(lock) {
-            if (resetHeroHpBonusFrac > 0f) {
+            if (newRunSeed != null) {
+                runSeed = newRunSeed
+            }
+            if (resetHeroStats) {
+                sandboxMode = false
+                runEnded = false
+                hero.hp = stats.maxHp.toFloat()
+                hero.stamina = stats.maxStamina
+                hero.flaskCharges = stats.maxFlasks
+            } else if (resetHeroHpBonusFrac > 0f) {
                 hero.hp = (hero.hp + stats.maxHp * resetHeroHpBonusFrac).coerceAtMost(stats.maxHp.toFloat())
             }
             applyLoadedFloorInternal(newFloor)

@@ -87,4 +87,4 @@
 - `CatacombMeshBuilder`: `prepareCpuData(floor, cat)`, `uploadPreparedChunk(chunk)` (frees CPU arrays immediately), synchronous `build(floor, cat)` wrapper.
 - `StaticBatchChunk.kt`: `prepareStaticBatchChunksCpu(...)`, `uploadStaticBatchChunk(prepared)`, synchronous `buildStaticBatchChunks(...)` wrapper.
 - `DungeonFloor.sampleVerticalAt(...)`: optional `obsBuckets`, `obsBaseYs`, `colGridW`, `colGridH`, `colInvCell` params for zero-alloc broad-phase filtering.
-- `DungeonSimulation`: `asyncLevelTransitionHandler`, `installGeneratedFloor(...)`, `applyHeroHpDamage(amount, lethal, deathCause)`, `ensureCatacombDoorCache(cat)`, hoisted `packIsBlockedFn`.
+- `DungeonSimulation`: `asyncLevelTransitionHandler`, `currentRunSeed()`, `installGeneratedFloor(..., resetHeroStats, newRunSeed)`, `applyHeroHpDamage(amount, lethal, deathCause)`, `ensureCatacombDoorCache(cat)`, hoisted `packIsBlockedFn`.

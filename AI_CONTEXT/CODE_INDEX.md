@@ -45,7 +45,7 @@
   - Spatial collision grid (2.0 m cells): `ensureCollisionSpatialGrid()`, called inside `startSandbox()`, `loadFloorInternal()`, and `canStandWithoutProps(...)` / `canStepTo(...)`. Also prewarms `ensureLevel1NavGrid(EnemyKind.HOUND.radius)` in `loadFloorInternal()`.
 
 ### `CatacombConfig.kt`, `CatacombRooms.kt`, `CatacombGenerator.kt`
-- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`): strictly `<= 20` fields per class; `CatacombStairMeta` exposes `tAt(wx, wz)` and `heightAt(wx, wz)`.
+- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombLightingParams` (18 fields), `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`, `buildChangesSnippet(seed, level1State, godMode)`): strictly `<= 20` fields per class; `CatacombStairMeta` exposes `tAt(wx, wz)` and `heightAt(wx, wz)`.
 - `CatacombRoomType` (`START`, `STORAGE`, `RUBBLE`, `PRISON`, `LATRINE`, `GREAT_HALL`, `OFFICER_OFFICE`, `EXIT_ALCOVE`), `CatacombDoorKind` (`WOOD_UNLOCKED`, `STORAGE_LOCKED`, `PRISON_BAR_GATE`, `EXIT_KEY_LOCKED`).
 - `CatacombRooms.populateRoom(...)` & `findUnreachableInteractableOrExit(...)`: 3+ variants per room type enforcing `>= 1.5 m` unobstructed paths.
 - `CatacombGenerator.generate(seed, tuning, cfg)`, `generateWithReport(...)`, `run500SeedStressTest(...)`: deterministic 96x96 Catacomb layout with `GroupSpawn` patrols (`populationMultiplier`, `strongShareScale`), 12 m spawn safe zone, BFS reachability without Exit Door, and `< 2000 ms` timing guard.
@@ -55,8 +55,8 @@
 ### `CatacombMeshBuilder.kt` & `WallLightMaskBuilder.kt`
 - `CatacombChunkMesh(cx, cz, ..., floorMesh, wallFullMesh, wallLower1mMesh, wallCapMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — single-height walls (no `wallUpperCutMesh`).
 - `CatacombMeshSet` — adds `cellSize`, `brazierBuckets`, `dynamicObsBuckets`, `propBuckets`, and `chunkRangeForRadius(wx, wz, radius, out4)`.
-- `CatacombMeshBuilder.prepareCpuData(floor, cat)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks (`1.0 m` screen-facing walls, `2.5 m` far walls, exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `256x256` wall-light SDF (`WallLightMaskBuilder.DUNGEON_RESOLUTION`).
-- `WallLightMaskBuilder.bakeCatacomb(...)`: rasterizes wall/closed-door occlusion texture asynchronously on `meshBuildExecutor` when `cat.stateVersion` changes.
+- `CatacombMeshBuilder.prepareCpuData(floor, cat, pillarMaskInsetM)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks (`1.0 m` screen-facing walls, `2.5 m` far walls, exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `512x512` wall-light SDF (`WallLightMaskBuilder.LEVEL1_RESOLUTION`).
+- `WallLightMaskBuilder.snapshotCatacombBlockers(floor, pillarInsetM)` / `bakeCatacomb(floor, cat, resolution, pillarInsetM)` / `bakeCatacombFromSnapshot(...)`: rasterizes wall/closed-door/pillar occlusion texture asynchronously on `meshBuildExecutor` when `cat.stateVersion` or `pillarMaskInsetM` changes.
 
 ### `IsometricGLRenderer.kt` & `EnvironmentPropRenderer.kt`
 - `class IsometricGLRenderer` (`GLSurfaceView.Renderer`)
@@ -65,7 +65,7 @@
 - `EnvironmentPropRenderer.drawCatacombDynamicObstacle(...)`: renders Catacomb doors, prison bars, wardrobes, shelves, weapon racks, barricades, training dummies, and safes (gold highlight for Officer Safe).
 
 ### `Shaders.kt`, `MeshBuilder.kt`, `BatchedGlMesh.kt`
-- `class LitProgram` — manages PBR uniforms, cutaway uniforms, material normal/ORM lookup, and `aColorConstReady: Boolean` state cache (reset in `resetFrameState()`).
+- `class LitProgram` — manages PBR uniforms, cutaway uniforms, `uOccParams`/`uFillScale` live Catacomb occlusion/fill uniforms, material normal/ORM lookup, and `aColorConstReady: Boolean` state cache (reset in `resetFrameState()`).
 - `class GlMesh(data: FloatArray)` — 32 B vertex stride; `drawLit(prog: LitProgram)` checks `!prog.aColorConstReady` before disabling/setting `aColor`.
 - `class BatchedGlMesh(data: FloatArray)` — 44 B vertex stride; `drawLit(prog: LitProgram)` resets `prog.aColorConstReady = false` after disabling `aColor`.
 
@@ -79,13 +79,13 @@
 
 ## `com.example.ui` & `com.example.viewmodel`
 - `GameViewModel`: manages `catacombConfig`, `catacombMapSnapshot`, `locationLoadStateMachine`, `gles3UnsupportedReason`, `setGodMode`, `retryLocationLoad`, async `jumpToLevel2`/`regenerateLevel2`, `openCatacombMap`, `refreshCatacombMap`, `closeCatacombMap`, `runCatacomb500SeedStressTest`.
-- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified cleaned Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state, «Неуязвимость» Switch toggle bound to `DevTuningConfig.godMode`, + `CatacombMapDialog`).
+- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state, «Копировать изменения» Locale.US Kotlin diff button, «Неуязвимость» toggle, «ИИ врагов и частота опроса», «Свет и тени (производительность)», «Тонкая настройка света (Катакомбы)», + `CatacombMapDialog`).
 - `GameScreen.kt` & `MainActivity.kt`: Level 2 officer key HUD pill, Russian interaction prompts, async loading/retry overlay (`hud.loadStatus`), explicit OpenGL ES 3.0 unsupported overlay (`gles3UnsupportedReason`), debug GLES 3.0/peakMem/transition timing row, and `CatacombMapDialog` wiring.
 
 ## Optimization & GLES 3.0 Additions (2026-12-27)
 - `com.example.gl.GlDiagnostics` / `GlResourceTracker` (`GlDiagnostics.kt`): `inspectContext()`, `hasExtension()`, `recordShaderLog()`, `recordFboStatus()`, `checkGlError()`, atomic resource counters.
 - `com.example.game.LocationLoadStateMachine` (`LocationLoadStateMachine.kt`): `beginRequest()`, `isCurrent()`, `enterGenerating()`, `recordGenerationDone()`, `enterBuilding()`, `recordBuildDone()`, `updateUploadProgress()`, `markReady()`, `canRetry()`, `markFailed()`, `cancelActive()`.
-- `CatacombMeshBuilder`: `prepareCpuData(floor, cat)`, `uploadPreparedChunk(chunk)` (frees CPU arrays immediately), synchronous `build(floor, cat)` wrapper.
+- `CatacombMeshBuilder`: `prepareCpuData(floor, cat, pillarMaskInsetM)`, `uploadPreparedChunk(chunk)` (frees CPU arrays immediately), synchronous `build(floor, cat, pillarMaskInsetM)` wrapper.
 - `StaticBatchChunk.kt`: `prepareStaticBatchChunksCpu(...)`, `uploadStaticBatchChunk(prepared)`, synchronous `buildStaticBatchChunks(...)` wrapper.
 - `DungeonFloor.sampleVerticalAt(...)`: optional `obsBuckets`, `obsBaseYs`, `colGridW`, `colGridH`, `colInvCell` params for zero-alloc broad-phase filtering.
 - `DungeonSimulation`: `asyncLevelTransitionHandler`, `currentRunSeed()`, `installGeneratedFloor(..., resetHeroStats, newRunSeed)`, `applyHeroHpDamage(amount, lethal, deathCause)`, `ensureCatacombDoorCache(cat)`, hoisted `packIsBlockedFn`.

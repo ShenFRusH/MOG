@@ -196,8 +196,12 @@ object WallLightMaskBuilder {
     /** Immutable blocker rectangle snapshot captured on the GL thread before async mask rebaking. */
     class CatacombBlockerRect(val minX: Float, val minZ: Float, val maxX: Float, val maxZ: Float)
 
-    fun snapshotCatacombBlockers(floor: DungeonFloor): List<CatacombBlockerRect> {
+    fun snapshotCatacombBlockers(
+        floor: DungeonFloor,
+        pillarInsetM: Float = 0.10f
+    ): List<CatacombBlockerRect> {
         val out = ArrayList<CatacombBlockerRect>(32)
+        val safeInset = pillarInsetM.coerceIn(0f, 0.30f)
         val obs = floor.obstacles
         for (i in obs.indices) {
             val o = obs[i]
@@ -211,8 +215,8 @@ object WallLightMaskBuilder {
                     out.add(CatacombBlockerRect(o.x - hw, o.z - hd, o.x + hw, o.z + hd))
                 }
                 ObstacleKind.CATACOMB_PILLAR -> {
-                    val hw = (o.halfW - 0.10f).coerceAtLeast(0.14f)
-                    val hd = (o.halfD - 0.10f).coerceAtLeast(0.14f)
+                    val hw = (o.halfW - safeInset).coerceAtLeast(0.14f)
+                    val hd = (o.halfD - safeInset).coerceAtLeast(0.14f)
                     out.add(CatacombBlockerRect(o.x - hw, o.z - hd, o.x + hw, o.z + hd))
                 }
                 else -> Unit
@@ -229,14 +233,15 @@ object WallLightMaskBuilder {
     fun bakeCatacomb(
         floor: DungeonFloor,
         cat: com.example.game.CatacombData,
-        resolution: Int = LEVEL1_RESOLUTION
+        resolution: Int = LEVEL1_RESOLUTION,
+        pillarInsetM: Float = 0.10f
     ): BakedWallLightMask {
         return bakeCatacombFromSnapshot(
             tiles = floor.tiles,
             width = floor.width,
             height = floor.height,
             cellSize = cat.cellSize,
-            blockers = snapshotCatacombBlockers(floor),
+            blockers = snapshotCatacombBlockers(floor, pillarInsetM),
             resolution = resolution
         )
     }

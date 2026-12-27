@@ -136,7 +136,11 @@ class PreparedCatacombCpuData(
  * - Supports background CPU preparation ([prepareCpuData]) + time-budgeted GL-thread upload ([uploadPreparedChunk]).
  */
 object CatacombMeshBuilder {
-    fun prepareCpuData(floor: DungeonFloor, cat: CatacombData): PreparedCatacombCpuData {
+    fun prepareCpuData(
+        floor: DungeonFloor,
+        cat: CatacombData,
+        pillarMaskInsetM: Float = 0.10f
+    ): PreparedCatacombCpuData {
         val t0 = System.nanoTime()
         val cs = cat.cellSize
         val chunkCells = 16
@@ -344,7 +348,12 @@ object CatacombMeshBuilder {
             }
         }
 
-        val bakedMask = WallLightMaskBuilder.bakeCatacomb(floor, cat, WallLightMaskBuilder.LEVEL1_RESOLUTION)
+        val bakedMask = WallLightMaskBuilder.bakeCatacomb(
+            floor = floor,
+            cat = cat,
+            resolution = WallLightMaskBuilder.LEVEL1_RESOLUTION,
+            pillarInsetM = pillarMaskInsetM
+        )
         val cpuMs = (System.nanoTime() - t0) / 1_000_000f
         return PreparedCatacombCpuData(
             generationId = floor.generationId,
@@ -433,8 +442,12 @@ object CatacombMeshBuilder {
     }
 
     /** Synchronous wrapper kept for direct callers/fallback paths. */
-    fun build(floor: DungeonFloor, cat: CatacombData): CatacombMeshSet {
-        val prepared = prepareCpuData(floor, cat)
+    fun build(
+        floor: DungeonFloor,
+        cat: CatacombData,
+        pillarMaskInsetM: Float = 0.10f
+    ): CatacombMeshSet {
+        val prepared = prepareCpuData(floor, cat, pillarMaskInsetM)
         val uploaded = ArrayList<CatacombChunkMesh>(prepared.chunks.size)
         for (i in prepared.chunks.indices) {
             uploaded.add(uploadPreparedChunk(prepared.chunks[i]))

@@ -478,9 +478,10 @@ object CatacombRooms {
             )
             // Wall-mounted sconce torch on full-height pillar face (offset slightly past SDF core)
             val nx = if (px < cx) 1f else -1f
+            val pillarTorchOffset = cfg.lighting.pillarTorchOffsetM.coerceIn(0.46f, 0.72f)
             braziers.add(
                 BrazierLight(
-                    x = px + nx * 0.54f,
+                    x = px + nx * pillarTorchOffset,
                     z = pz,
                     phase = rng.nextFloat() * 6.28f,
                     wallNormalX = nx,

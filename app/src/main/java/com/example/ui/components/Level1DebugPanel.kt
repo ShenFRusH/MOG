@@ -26,7 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
@@ -59,8 +61,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -217,6 +221,17 @@ fun CatacombUnifiedDebugContent(
     var secEnemies by rememberSaveable { mutableStateOf(false) }
     var secAi by rememberSaveable { mutableStateOf(false) }
     var secLighting by rememberSaveable { mutableStateOf(false) }
+    var secCatLighting by rememberSaveable { mutableStateOf(false) }
+    var copiedCount by remember { mutableStateOf<Int?>(null) }
+    var copyTrigger by remember { mutableIntStateOf(0) }
+    val clipboardManager = LocalClipboardManager.current
+
+    LaunchedEffect(copyTrigger) {
+        if (copyTrigger > 0) {
+            kotlinx.coroutines.delay(2200L)
+            copiedCount = null
+        }
+    }
 
     val scrollState = rememberScrollState()
     var savedScrollPx by rememberSaveable { mutableIntStateOf(0) }
@@ -232,6 +247,7 @@ fun CatacombUnifiedDebugContent(
     val gen = catacombConfig.generation
     val rooms = catacombConfig.rooms
     val enemies = catacombConfig.enemies
+    val lighting = catacombConfig.lighting
 
     Column(
         modifier = modifier
@@ -341,6 +357,30 @@ fun CatacombUnifiedDebugContent(
                 tag = "debug_catacomb_reset",
                 onClick = onResetConfig
             )
+        }
+
+        // Copy only changed parameters as valid Kotlin snippet for pasting into code
+        val isCopied = copiedCount != null
+        SmallActionChip(
+            text = when {
+                isCopied && (copiedCount ?: 0) > 0 -> "Скопировано ($copiedCount)"
+                isCopied -> "Нет изменений (комментарий скопирован)"
+                else -> "Копировать изменения"
+            },
+            icon = if (isCopied) Icons.Filled.CheckCircle else Icons.Filled.ContentCopy,
+            accent = if (isCopied) PositiveGreen else BrassBright,
+            tag = "debug_copy_changes",
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val activeSeed = seedText.toLongOrNull() ?: seed
+            val (count, snippet) = catacombConfig.buildChangesSnippet(
+                seed = activeSeed,
+                level1State = level1DebugState,
+                godMode = godMode
+            )
+            clipboardManager.setText(AnnotatedString(snippet))
+            copiedCount = count
+            copyTrigger++
         }
 
         // Player invulnerability toggle («Неуязвимость») — preserves combat feedback, blocks HP loss
@@ -793,6 +833,14 @@ fun CatacombUnifiedDebugContent(
                 onUpdateLevel1DebugState(level1DebugState.copy(maxDynamicLights = v))
             }
             DebugSliderRow(
+                label = "Радиус факела героя: ${"%.1f".format(level1DebugState.playerTorchRadiusCells)} м",
+                value = level1DebugState.playerTorchRadiusCells,
+                valueRange = 3f..14f,
+                tag = "debug_light_hero_radius"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(playerTorchRadiusCells = v))
+            }
+            DebugSliderRow(
                 label = "Радиус жаровен: ${"%.1f".format(level1DebugState.envTorchRadiusCells)} м",
                 value = level1DebugState.envTorchRadiusCells,
                 valueRange = 3f..12f,
@@ -827,6 +875,268 @@ fun CatacombUnifiedDebugContent(
                 tag = "debug_light_shadow_opt"
             ) { enabled ->
                 onUpdateLevel1DebugState(level1DebugState.copy(perfShadowOpt = enabled))
+            }
+        }
+
+        // Section 5: Fine-tuning Catacombs lighting, SDF occlusion, shadows, flames & walls
+        CompactDebugSection(
+            title = "Тонкая настройка света (Катакомбы)",
+            expanded = secCatLighting,
+            tag = "debug_catacomb_sec_light_fine",
+            onToggle = { secCatLighting = !secCatLighting }
+        ) {
+            DebugSliderRow(
+                label = "Яркость факела героя: ${"%.2f".format(lighting.heroTorchIntensity)}",
+                value = lighting.heroTorchIntensity,
+                valueRange = 0.5f..3.0f,
+                tag = "debug_cat_light_hero_int"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(heroTorchIntensity = v)))
+            }
+            DebugSliderRow(
+                label = "Множитель ambient: ${"%.2f".format(lighting.ambientScale)}×",
+                value = lighting.ambientScale,
+                valueRange = 0.25f..3.0f,
+                tag = "debug_cat_light_amb_scale"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(ambientScale = v)))
+            }
+            DebugSliderRow(
+                label = "Экспозиция: ${"%.2f".format(lighting.exposure)}",
+                value = lighting.exposure,
+                valueRange = 0.6f..2.0f,
+                tag = "debug_cat_light_exposure"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(exposure = v)))
+            }
+            DebugSliderRow(
+                label = "Пол минимальной яркости: ${"%.3f".format(lighting.minBrightness)}",
+                value = lighting.minBrightness,
+                valueRange = 0f..0.08f,
+                tag = "debug_cat_light_min_bright"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(minBrightness = v)))
+            }
+            DebugSliderRow(
+                label = "Заполняющий свет (fill): ${"%.2f".format(lighting.fillLightScale)}",
+                value = lighting.fillLightScale,
+                valueRange = 0f..1.0f,
+                tag = "debug_cat_light_fill"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(fillLightScale = v)))
+            }
+            DebugSliderRow(
+                label = "Дымка (начало): ${"%.1f".format(lighting.fogStartM)} м",
+                value = lighting.fogStartM,
+                valueRange = 5f..30f,
+                tag = "debug_cat_light_fog_start"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        lighting = lighting.copy(
+                            fogStartM = v,
+                            fogEndM = maxOf(lighting.fogEndM, v + 1f)
+                        )
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Дымка (конец): ${"%.1f".format(lighting.fogEndM)} м",
+                value = lighting.fogEndM,
+                valueRange = 8f..45f,
+                tag = "debug_cat_light_fog_end"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        lighting = lighting.copy(fogEndM = maxOf(v, lighting.fogStartM + 1f))
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Сила теней: ${"%.2f".format(lighting.shadowStrength)}",
+                value = lighting.shadowStrength,
+                valueRange = 0f..1.0f,
+                tag = "debug_cat_light_shadow_str"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(shadowStrength = v)))
+            }
+            DebugSliderRow(
+                label = "Гистерезис теневого факела: ${"%.2f".format(lighting.shadowHysteresis)}",
+                value = lighting.shadowHysteresis,
+                valueRange = 0f..0.25f,
+                tag = "debug_cat_light_shadow_hyst"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(shadowHysteresis = v)))
+            }
+            DebugSliderRow(
+                label = "Порог затухания для SDF: ${"%.3f".format(lighting.occMinAtt)}",
+                value = lighting.occMinAtt,
+                valueRange = 0f..0.15f,
+                tag = "debug_cat_light_occ_att"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(occMinAtt = v)))
+            }
+            DebugSliderRow(
+                label = "Мягкость SDF (низ): ${"%.3f".format(lighting.occSmoothLo)} м",
+                value = lighting.occSmoothLo,
+                valueRange = 0f..0.15f,
+                tag = "debug_cat_light_occ_lo"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        lighting = lighting.copy(
+                            occSmoothLo = v,
+                            occSmoothHi = maxOf(lighting.occSmoothHi, v + 0.01f)
+                        )
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Мягкость SDF (верх): ${"%.3f".format(lighting.occSmoothHi)} м",
+                value = lighting.occSmoothHi,
+                valueRange = 0.02f..0.40f,
+                tag = "debug_cat_light_occ_hi"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        lighting = lighting.copy(occSmoothHi = maxOf(v, lighting.occSmoothLo + 0.01f))
+                    )
+                )
+            }
+            DebugIntSlider(
+                label = "Шаги луча SDF: ${lighting.occMaxSteps}",
+                value = lighting.occMaxSteps,
+                range = 4..16,
+                step = 1,
+                tag = "debug_cat_light_occ_steps"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(occMaxSteps = v)))
+            }
+            DebugSwitchRow(
+                label = "Штраф LOS при выборе слотов света",
+                checked = lighting.losOcclusionPenalty,
+                tag = "debug_cat_light_los_pen"
+            ) { enabled ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(losOcclusionPenalty = enabled)))
+            }
+            DebugIntSlider(
+                label = "Доп. видимые пламена: ${lighting.extraVisibleFlamesMax}",
+                value = lighting.extraVisibleFlamesMax,
+                range = 0..24,
+                step = 1,
+                tag = "debug_cat_light_extra_flames"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(extraVisibleFlamesMax = v)))
+            }
+            DebugSliderRow(
+                label = "Яркость доп. пламен: ${"%.2f".format(lighting.extraFlameWeight)}",
+                value = lighting.extraFlameWeight,
+                valueRange = 0.2f..1.4f,
+                tag = "debug_cat_light_extra_weight"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(extraFlameWeight = v)))
+            }
+            DebugSliderRow(
+                label = "Углубление SDF колонн (авто-пересчёт): ${"%.2f".format(lighting.pillarMaskInsetM)} м",
+                value = lighting.pillarMaskInsetM,
+                valueRange = 0f..0.25f,
+                tag = "debug_cat_light_pillar_inset"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(pillarMaskInsetM = v)))
+            }
+            DebugSliderRow(
+                label = "Вынос факела на колонне · реген.: ${"%.2f".format(lighting.pillarTorchOffsetM)} м",
+                value = lighting.pillarTorchOffsetM,
+                valueRange = 0.46f..0.72f,
+                tag = "debug_cat_light_pillar_off"
+            ) { v ->
+                onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(pillarTorchOffsetM = v)))
+            }
+            DebugSliderRow(
+                label = "Шаг факелов мин · реген.: ${"%.1f".format(gen.torchSpacingMinM)} м",
+                value = gen.torchSpacingMinM,
+                valueRange = 4f..14f,
+                tag = "debug_cat_gen_torch_min"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        generation = gen.copy(
+                            torchSpacingMinM = v,
+                            torchSpacingMaxM = maxOf(gen.torchSpacingMaxM, v + 0.5f)
+                        )
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Шаг факелов макс · реген.: ${"%.1f".format(gen.torchSpacingMaxM)} м",
+                value = gen.torchSpacingMaxM,
+                valueRange = 5f..18f,
+                tag = "debug_cat_gen_torch_max"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        generation = gen.copy(torchSpacingMaxM = maxOf(v, gen.torchSpacingMinM + 0.5f))
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Высота дальних стен · реген.: ${"%.2f".format(gen.wallHeight)} м",
+                value = gen.wallHeight,
+                valueRange = 1.8f..3.6f,
+                tag = "debug_cat_gen_wall_h"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        generation = gen.copy(
+                            wallHeight = v,
+                            cameraSideWallHeight = minOf(gen.cameraSideWallHeight, v - 0.3f)
+                        )
+                    )
+                )
+            }
+            DebugSliderRow(
+                label = "Высота ближних стен · реген.: ${"%.2f".format(gen.cameraSideWallHeight)} м",
+                value = gen.cameraSideWallHeight,
+                valueRange = 0.6f..1.8f,
+                tag = "debug_cat_gen_wall_low"
+            ) { v ->
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        generation = gen.copy(cameraSideWallHeight = minOf(v, gen.wallHeight - 0.3f))
+                    )
+                )
+            }
+            SmallActionChip(
+                text = "Сброс света",
+                icon = Icons.Filled.RestartAlt,
+                accent = AshLinen,
+                tag = "debug_cat_light_reset",
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val defCat = CATACOMB_DEFAULT_CONFIG
+                val defL1 = Level1RuntimeDebugState()
+                onUpdateConfig(
+                    catacombConfig.copy(
+                        lighting = defCat.lighting,
+                        generation = gen.copy(
+                            torchSpacingMinM = defCat.generation.torchSpacingMinM,
+                            torchSpacingMaxM = defCat.generation.torchSpacingMaxM,
+                            wallHeight = defCat.generation.wallHeight,
+                            cameraSideWallHeight = defCat.generation.cameraSideWallHeight
+                        )
+                    )
+                )
+                onUpdateLevel1DebugState(
+                    level1DebugState.copy(
+                        maxDynamicLights = defL1.maxDynamicLights,
+                        playerTorchRadiusCells = defL1.playerTorchRadiusCells,
+                        envTorchRadiusCells = defL1.envTorchRadiusCells,
+                        perfLightShaderOpt = defL1.perfLightShaderOpt,
+                        torchWallOcclusionEnabled = defL1.torchWallOcclusionEnabled,
+                        perfShadowsEnabled = defL1.perfShadowsEnabled,
+                        perfShadowOpt = defL1.perfShadowOpt
+                    )
+                )
             }
         }
     }

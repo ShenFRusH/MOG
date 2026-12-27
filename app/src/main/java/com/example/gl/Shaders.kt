@@ -74,6 +74,8 @@ class LitProgram {
     val uWallMaskBounds: Int
     val uWallMaskMaxDist: Int
     val uWallMaskEnabled: Int
+    val uOccParams: Int
+    val uFillScale: Int
 
     private var lastCutMode = -1
     private var lastCutBlend = Float.NaN
@@ -171,6 +173,8 @@ class LitProgram {
         uWallMaskBounds = GLES30.glGetUniformLocation(programId, "uWallMaskBounds")
         uWallMaskMaxDist = GLES30.glGetUniformLocation(programId, "uWallMaskMaxDist")
         uWallMaskEnabled = GLES30.glGetUniformLocation(programId, "uWallMaskEnabled")
+        uOccParams = GLES30.glGetUniformLocation(programId, "uOccParams")
+        uFillScale = GLES30.glGetUniformLocation(programId, "uFillScale")
 
         defaultFlatNormalId = GlTextureHelper.upload2D(
             GlTextureHelper.createSolidBitmap(1, Color.rgb(128, 128, 255)),
@@ -225,6 +229,8 @@ class LitProgram {
         GLES30.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
         GLES30.glUniform1f(uCutDebugZone, 0f)
         GLES30.glUniform1f(uWallMaskEnabled, 0f)
+        GLES30.glUniform4f(uOccParams, 0.025f, 0.02f, 0.12f, 10f)
+        GLES30.glUniform1f(uFillScale, -1f)
     }
 
     fun setCutCone(
@@ -512,6 +518,8 @@ uniform sampler2D uWallMaskTex;
 uniform vec4 uWallMaskBounds;
 uniform float uWallMaskMaxDist;
 uniform float uWallMaskEnabled;
+uniform vec4 uOccParams; // x=minAtt, y=smoothLo, z=smoothHi, w=maxSteps
+uniform float uFillScale; // <0 means auto from uMoonIntensity
 
 in vec3 vWorldPos;
 in vec3 vNormal;
@@ -531,13 +539,16 @@ float sampleLightWallOcclusion(vec2 fragXZ, vec2 normalXZ, vec2 lightXZ) {
     float travel = max(distXZ - 0.16, 0.0);
     float t = 0.08;
     float minVis = 1.0;
-    for (int s = 0; s < 10; s++) {
-        if (t >= travel) return minVis;
+    float sLo = max(uOccParams.y, 0.0);
+    float sHi = max(uOccParams.z, sLo + 0.005);
+    int maxSteps = int(clamp(uOccParams.w + 0.5, 4.0, 16.0));
+    for (int s = 0; s < 16; s++) {
+        if (s >= maxSteps || t >= travel) return minVis;
         vec2 p = startXZ + dir * t;
         vec2 uv = (p - uWallMaskBounds.xy) * uWallMaskBounds.zw;
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
             float dWall = texture(uWallMaskTex, uv).r * uWallMaskMaxDist;
-            minVis = min(minVis, smoothstep(0.02, 0.12, dWall));
+            minVis = min(minVis, smoothstep(sLo, sHi, dWall));
             if (minVis <= 0.005) return 0.0;
             t += max(dWall * 0.90, 0.20);
         } else {
@@ -789,7 +800,7 @@ void main() {
                 // Apply directional shadow only to the actual shadow-casting brazier slot (never to held torch)
                 float casterAmt = (uShadowCasterWeight > 0.001 && abs(float(i) - uShadowCasterSlot) < 0.5) ? uShadowCasterWeight : 0.0;
                 float ptShadow = mix(1.0, shadow, casterAmt);
-                float wallOcc = (att > 0.025) ? sampleLightWallOcclusion(vWorldPos.xz, geomN.xz, uLightPos[i].xz) : 0.0;
+                float wallOcc = (att > uOccParams.x) ? sampleLightWallOcclusion(vWorldPos.xz, geomN.xz, uLightPos[i].xz) : 0.0;
 
                 vec3 lColLin = uLightColor[i];
                 vec3 radiance = lColLin * lightScale * att * ptShadow * wallOcc;
@@ -824,7 +835,7 @@ void main() {
     vec3 F_ibl = fresnelSchlickRoughness(ndv, F0, roughness);
     vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
 
-    float fillScale = clamp(uMoonIntensity * 3.0, 0.18, 1.0);
+    float fillScale = (uFillScale >= 0.0) ? uFillScale : clamp(uMoonIntensity * 3.0, 0.18, 1.0);
     vec3 irradiance = ambLin * hemiTint * (0.90 + 0.10 * shadow) + vec3(0.022, 0.030, 0.048) * fillDiff * fillScale + warmBounce;
     vec3 R = reflect(-V, N);
     vec3 prefiltered = sampleDungeonEnv(R, roughness, ambLin);

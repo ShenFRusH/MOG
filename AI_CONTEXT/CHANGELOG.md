@@ -1,5 +1,22 @@
 # Technical Changelog
 
+## 2026-12-27 — Level 2 Catacombs Lighting Fine-Tuning Debug Controls & Copy Changes Button
+### Summary
+Exposed all Level 2 Catacombs lighting, SDF wall occlusion, shadow, extra-flame, atmosphere, and wall/torch-generation parameters in the shared debug menu with live runtime updates, plus a «Копировать изменения» button that copies a Locale.US Kotlin snippet of only changed values for permanent hardcoding.
+
+### Code Changes
+- `app/src/main/java/com/example/game/CatacombConfig.kt`: Added `CatacombLightingParams` (18 fields, `<= 20`), attached `lighting` to `CatacombDebugConfig`, and added `buildChangesSnippet(seed, level1State, godMode)` (Locale.US decimal dots, emits only diffs vs defaults with `// regen` hints).
+- `app/src/main/java/com/example/game/CatacombRooms.kt`: Replaced hardcoded `0.54f` Great Hall pillar torch offset with `cfg.lighting.pillarTorchOffsetM.coerceIn(0.46f, 0.72f)`.
+- `app/src/main/java/com/example/gl/WallLightMaskBuilder.kt` & `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt`: Added optional `pillarInsetM` / `pillarMaskInsetM` parameter to `snapshotCatacombBlockers()`, `bakeCatacomb()`, `prepareCpuData()`, and `build()`.
+- `app/src/main/java/com/example/gl/Shaders.kt`: Added `uOccParams` (`minAtt`, `smoothLo`, `smoothHi`, `maxSteps`) and `uFillScale` (`<0` keeps auto formula) uniforms in `LitProgram` and `FRAGMENT_SRC`.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Wired all 18 `CatacombLightingParams` live into lighting, `beginLitPass()`, `updateEnvTorchLightSlots()`, `updateDominantShadowLight()`, `drawBatchedEnvTorchFlames()` (`maxExtraEnvFlames = 24`), and automatic async wall-light mask rebake on `pillarMaskInsetM` change.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Added «Копировать изменения» chip (`LocalClipboardManager` + 2.2s green confirmation), `playerTorchRadiusCells` slider in `«Свет и тени (производительность)»`, and new collapsible section «Тонкая настройка света (Катакомбы)» covering all 18 lighting params + 4 `gen` wall/torch sliders + «Сброс света».
+
+### Verification
+- `compile_applet`: Build succeeded.
+- `lint_applet`: `[check-kotlin] Verified 92 Kotlin files, 2 singleton(s), 282 class/object defs, and 11 XML files: OK`.
+- Gradle APK build & on-device visual check: Unavailable locally (requires GitHub Actions CI build).
+
 ## 2026-12-27 — Level 2 Catacombs Lighting Audit Fixes (10 Items)
 ### Summary
 Fixed the 10 highest-impact lighting issues identified in the Catacombs audit while preserving single-torch `SharedEnvTorchFire` calculation and dynamic light budget parity with Level 1.

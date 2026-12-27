@@ -4,7 +4,7 @@
 - **Root project name**: `IronVow` (`settings.gradle.kts`, includes `:app`).
 - **AGP / Kotlin / Compose**: AGP `9.1.1`, Kotlin `2.4.21`, KSP `2.3.14`, Compose BOM `2026.06.01`, `compileSdk = 37`, `targetSdk = 37`, `minSdk = 24`, Java 11 compatibility (`gradle/libs.versions.toml`, `app/build.gradle.kts`).
 - **Versioning (`gradle.properties` + `app/build.gradle.kts`)**:
-  - `app.versionMajor=1`, `app.versionMinor=2`, `app.versionPatch=15`, `app.versionStage=cemetery`.
+  - `app.versionMajor=1`, `app.versionMinor=3`, `app.versionPatch=0`, `app.versionStage=catacombs`.
   - CI overrides via `-PciBuildNumber` and `-PciVersionPatch`.
 - **Gradle properties (`gradle.properties`)**:
   - `org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8`, `org.gradle.parallel=true`, `org.gradle.caching=true`, `org.gradle.configuration-cache=true`, `kotlin.compiler.execution.strategy=in-process`.

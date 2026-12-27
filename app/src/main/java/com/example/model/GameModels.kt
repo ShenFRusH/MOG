@@ -483,12 +483,20 @@ enum class Biome(
         floorTintR = 0.90f, floorTintG = 0.88f, floorTintB = 0.86f,
         wallTintR = 0.88f, wallTintG = 0.84f, wallTintB = 0.82f,
         torchR = 1.0f, torchG = 0.60f, torchB = 0.24f
+    ),
+    CATACOMBS(
+        title = "Катакомбы",
+        ambientR = 0.06f, ambientG = 0.065f, ambientB = 0.08f,
+        fogR = 0.02f, fogG = 0.02f, fogB = 0.025f,
+        floorTintR = 0.88f, floorTintG = 0.86f, floorTintB = 0.85f,
+        wallTintR = 0.84f, wallTintG = 0.82f, wallTintB = 0.84f,
+        torchR = 1.0f, torchG = 0.62f, torchB = 0.26f
     );
 
     companion object {
         fun forFloor(floor: Int): Biome = when {
             floor == 1 -> CEMETERY
-            floor <= 2 -> CASEMATE
+            floor == 2 -> CATACOMBS
             floor <= 4 -> ARMORY
             else -> CITADEL
         }
@@ -590,7 +598,62 @@ sealed interface InteractPrompt {
     data class LightTorch(val torchX: Float, val torchZ: Float) : InteractPrompt
     data class UnlockCryptGate(val gateId: Int) : InteractPrompt
     data class DigGrave(val shovelId: Int) : InteractPrompt
+    data class OpenCatacombDoor(val doorId: Int, val isPrisonGate: Boolean) : InteractPrompt
+    data class UnlockCatacombExit(val doorId: Int, val hasKey: Boolean) : InteractPrompt
+    data class SearchWardrobe(val obsId: Int) : InteractPrompt
+    data class SearchWeaponRack(val obsId: Int) : InteractPrompt
+    data class OpenSafe(val obsId: Int, val isOfficerSafe: Boolean) : InteractPrompt
 }
+
+data class CatacombMapRoomUi(
+    val id: Int,
+    val typeName: String,
+    val labelRu: String,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val revealed: Boolean,
+    val hasSafe: Boolean,
+    val isOffice: Boolean
+)
+
+data class CatacombMapDoorUi(
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val opened: Boolean,
+    val broken: Boolean,
+    val lockedStorage: Boolean,
+    val isPrisonGate: Boolean,
+    val isExitDoor: Boolean
+)
+
+data class CatacombMapCorridorUi(
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float
+)
+
+data class CatacombMapSnapshot(
+    val seed: Long,
+    val width: Int,
+    val height: Int,
+    val heroX: Float,
+    val heroZ: Float,
+    val startX: Float,
+    val startZ: Float,
+    val exitX: Float,
+    val exitZ: Float,
+    val keyX: Float,
+    val keyZ: Float,
+    val hasKey: Boolean,
+    val rooms: List<CatacombMapRoomUi>,
+    val doors: List<CatacombMapDoorUi>,
+    val corridors: List<CatacombMapCorridorUi>
+)
 
 data class PerfMetricsSnapshot(
     val fps: Int = 0,
@@ -810,6 +873,11 @@ data class HudSnapshot(
     val level1FadeAlpha: Float = 0f,
     val level1NoteVisible: Boolean = false,
     val hasCryptKey: Boolean = false,
+    val hasCatacombKey: Boolean = false,
+    val isLevel2: Boolean = false,
+    val level2FadeAlpha: Float = 0f,
+    val isLevel2Ended: Boolean = false,
+    val catacombSeed: Long = 0L,
     val heroY: Float = 0f,
     val heroVy: Float = 0f,
     val heroGrounded: Boolean = true,

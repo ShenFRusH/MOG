@@ -193,6 +193,69 @@ object WallLightMaskBuilder {
         return BakedWallLightMask(texels, res, res, originX, originZ, spanX, spanZ, MAX_DIST_METERS)
     }
 
+    /**
+     * Bakes wall + closed-door light occlusion mask for Level 2 Catacombs (`96x96`).
+     * Solid doors (`CATACOMB_DOOR`, `CATACOMB_LOCKED_DOOR`, `CATACOMB_EXIT_DOOR`) block torchlight
+     * until opened/broken; `CATACOMB_PRISON_GATE` intentionally stays open to light bleed through bars.
+     */
+    fun bakeCatacomb(
+        floor: DungeonFloor,
+        cat: com.example.game.CatacombData,
+        resolution: Int = LEVEL1_RESOLUTION
+    ): BakedWallLightMask {
+        val pad = 1.0f
+        val cs = cat.cellSize
+        val originX = -pad
+        val originZ = -pad
+        val spanX = floor.width * cs + pad * 2f
+        val spanZ = floor.height * cs + pad * 2f
+        val res = resolution.coerceIn(128, 512)
+        val blocked = BooleanArray(res * res)
+
+        for (tz in 0 until floor.height) {
+            val z0 = tz * cs + 0.06f
+            val z1 = (tz + 1) * cs - 0.06f
+            for (tx in 0 until floor.width) {
+                if (floor.tileAt(tx, tz) == TILE_WALL) {
+                    stampAabb(
+                        blocked, res, res, originX, originZ, spanX, spanZ,
+                        tx * cs + 0.06f, z0, (tx + 1) * cs - 0.06f, z1
+                    )
+                }
+            }
+        }
+
+        val obs = floor.obstacles
+        for (i in obs.indices) {
+            val o = obs[i]
+            if (!o.alive) continue
+            when (o.kind) {
+                ObstacleKind.CATACOMB_DOOR,
+                ObstacleKind.CATACOMB_LOCKED_DOOR,
+                ObstacleKind.CATACOMB_EXIT_DOOR -> {
+                    val hw = (o.halfW - 0.03f).coerceAtLeast(0.08f)
+                    val hd = (o.halfD - 0.03f).coerceAtLeast(0.08f)
+                    stampAabb(
+                        blocked, res, res, originX, originZ, spanX, spanZ,
+                        o.x - hw, o.z - hd, o.x + hw, o.z + hd
+                    )
+                }
+                ObstacleKind.CATACOMB_PILLAR -> {
+                    val hw = (o.halfW - 0.05f).coerceAtLeast(0.16f)
+                    val hd = (o.halfD - 0.05f).coerceAtLeast(0.16f)
+                    stampAabb(
+                        blocked, res, res, originX, originZ, spanX, spanZ,
+                        o.x - hw, o.z - hd, o.x + hw, o.z + hd
+                    )
+                }
+                else -> Unit
+            }
+        }
+
+        val texels = computeChamferDistanceField(blocked, res, res, spanX, spanZ, MAX_DIST_METERS)
+        return BakedWallLightMask(texels, res, res, originX, originZ, spanX, spanZ, MAX_DIST_METERS)
+    }
+
     private fun stampAabb(
         blocked: BooleanArray,
         w: Int,

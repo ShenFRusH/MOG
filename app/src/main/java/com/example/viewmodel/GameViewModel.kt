@@ -17,6 +17,8 @@ import com.example.data.DevTuningRepository
 import com.example.data.GameRepository
 import com.example.data.PlayerProfileEntity
 import com.example.data.RunRecordEntity
+import com.example.game.CatacombDebugConfig
+import com.example.game.CatacombGenerator
 import com.example.game.DungeonSimulation
 import com.example.game.InputState
 import com.example.game.LEVEL1_CONFIG
@@ -27,6 +29,7 @@ import com.example.gl.SoakTestLogger
 import com.example.model.ActiveRunData
 import com.example.model.AnvilState
 import com.example.model.AudioEvent
+import com.example.model.CatacombMapSnapshot
 import com.example.model.DevTuningCategory
 import com.example.model.DevTuningConfig
 import com.example.model.ForgeUpgradeType
@@ -109,6 +112,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
 
     private val _stressTestStatus = MutableStateFlow<String?>(null)
     val stressTestStatus: StateFlow<String?> = _stressTestStatus.asStateFlow()
+
+    private val _catacombConfig = MutableStateFlow(simulation.catacombConfig)
+    val catacombConfig: StateFlow<CatacombDebugConfig> = _catacombConfig.asStateFlow()
+
+    private val _catacombMapSnapshot = MutableStateFlow<CatacombMapSnapshot?>(null)
+    val catacombMapSnapshot: StateFlow<CatacombMapSnapshot?> = _catacombMapSnapshot.asStateFlow()
 
     private var stressTestJob: Job? = null
 
@@ -463,6 +472,80 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
         _route.value = ScreenRoute.CAMP
     }
 
+    fun updateCatacombConfig(cfg: CatacombDebugConfig) {
+        _catacombConfig.value = cfg
+        simulation.updateCatacombConfig(cfg)
+    }
+
+    fun resetCatacombConfig() {
+        val def = com.example.game.CATACOMB_DEFAULT_CONFIG
+        _catacombConfig.value = def
+        simulation.updateCatacombConfig(def)
+    }
+
+    fun jumpToLevel2(seed: Long? = null) {
+        _devMenuOpen.value = false
+        _overlay.value = GameOverlay.None
+        _stressTestStatus.value = null
+        simulation.jumpToLevel2(seed, _catacombConfig.value)
+        _hud.value = simulation.buildHudSnapshot(includeLevel1Debug = _debugLevel1Enabled.value) { _, _, _ -> null }
+        if (_catacombMapSnapshot.value != null) {
+            _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
+        }
+        if (_route.value != ScreenRoute.GAME) {
+            _route.value = ScreenRoute.GAME
+        }
+    }
+
+    fun regenerateLevel2(seed: Long? = null) {
+        _overlay.value = GameOverlay.None
+        _stressTestStatus.value = null
+        if (simulation.floor.floorNumber == 2) {
+            simulation.regenerateLevel2(seed, _catacombConfig.value)
+        } else {
+            simulation.jumpToLevel2(seed, _catacombConfig.value)
+        }
+        _hud.value = simulation.buildHudSnapshot(includeLevel1Debug = _debugLevel1Enabled.value) { _, _, _ -> null }
+        if (_catacombMapSnapshot.value != null) {
+            _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
+        }
+    }
+
+    fun openCatacombMap() {
+        if (simulation.floor.catacomb == null) {
+            jumpToLevel2()
+        }
+        _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
+    }
+
+    fun refreshCatacombMap() {
+        _catacombMapSnapshot.value = simulation.getCatacombMapSnapshot()
+    }
+
+    fun closeCatacombMap() {
+        _catacombMapSnapshot.value = null
+    }
+
+    fun runCatacomb500SeedStressTest() {
+        if (stressTestJob?.isActive == true) return
+        _stressTestStatus.value = getApplication<Application>().getString(com.example.R.string.debug_stress_running_500)
+        val tuning = _devTuning.value
+        val cfg = _catacombConfig.value
+        stressTestJob = viewModelScope.launch(Dispatchers.Default) {
+            val rep = CatacombGenerator.run500SeedStressTest(
+                baseSeed = 1000L,
+                seedCount = 500,
+                tuning = tuning,
+                cfg = cfg
+            )
+            _stressTestStatus.value = if (rep.failedSeeds == 0) {
+                "500/500 OK · ср. ${"%.1f".format(rep.avgMs)} мс · макс ${rep.maxMs} мс"
+            } else {
+                "Провал: ${rep.passedSeeds}/${rep.totalSeeds} · сид ${rep.firstFailureSeed}: ${rep.firstFailureReason}"
+            }
+        }
+    }
+
     fun regenerateLevel1(newSeed: Long? = null) {
         _overlay.value = GameOverlay.None
         _stressTestStatus.value = null
@@ -471,6 +554,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun run500SeedStressTest() {
+        if (simulation.floor.catacomb != null) {
+            runCatacomb500SeedStressTest()
+            return
+        }
         if (stressTestJob?.isActive == true) return
         _stressTestStatus.value = getApplication<Application>().getString(com.example.R.string.level1_debug_stress_running)
         stressTestJob = viewModelScope.launch(Dispatchers.Default) {

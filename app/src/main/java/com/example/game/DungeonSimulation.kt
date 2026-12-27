@@ -4,6 +4,10 @@ import com.example.model.ActiveRunData
 import com.example.model.AnvilState
 import com.example.model.ArmorClass
 import com.example.model.AudioEvent
+import com.example.model.CatacombMapCorridorUi
+import com.example.model.CatacombMapDoorUi
+import com.example.model.CatacombMapRoomUi
+import com.example.model.CatacombMapSnapshot
 import com.example.model.ComputedHeroStats
 import com.example.model.DevTuningConfig
 import com.example.model.EnemyBarItem
@@ -93,6 +97,10 @@ class DungeonSimulation(
 
     @Volatile
     var tuning: DevTuningConfig = DevTuningConfig.DEFAULT
+        private set
+
+    @Volatile
+    var catacombConfig: CatacombDebugConfig = CATACOMB_DEFAULT_CONFIG
         private set
 
     @Volatile
@@ -439,6 +447,7 @@ class DungeonSimulation(
         private var lastHitCrit = false
         private var cachedPassableGenId: Long = Long.MIN_VALUE
         private var cachedAliveDestructibles: Int = -1
+        private var cachedCatacombStateVersion: Int = -1
         private var cachedPassableMask: BooleanArray = BooleanArray(0)
         // Fine 0.25-cell A* nav grid cache for Level 1 (keyed by enemy radius in mm)
         private var cachedNavGenId: Long = Long.MIN_VALUE
@@ -841,7 +850,7 @@ class DungeonSimulation(
     }
 
     private fun loadFloorInternal(floorNum: Int) {
-        floor = DungeonGenerator.generate(floorNum, runSeed, tuning)
+        floor = DungeonGenerator.generate(floorNum, runSeed, tuning, catacombConfig)
         lootDrops.clear()
         projectiles.clear()
         particles.clear()
@@ -935,7 +944,16 @@ class DungeonSimulation(
         hero.level1PrototypeEnded = false
         hero.level1ElapsedSec = 0f
         hero.hasCryptKey = false
+        hero.hasCatacombKey = false
+        hero.level2StairsTriggered = false
+        hero.level2FadeAlpha = 0f
+        hero.level2Ended = false
         hero.level1NoteVisible = (floor.level1 != null && !sandboxMode)
+        if (floor.catacomb != null) {
+            hero.hasTorch = true
+            hero.torchActive = true
+            hero.yaw = PI.toFloat()
+        }
         overrideDeathCause = null
         lightningActive = false
         lightningWarningRemaining = 0f
@@ -951,6 +969,7 @@ class DungeonSimulation(
         }
         cachedPassableGenId = Long.MIN_VALUE
         cachedAliveDestructibles = -1
+        cachedCatacombStateVersion = -1
         cachedNavGenId = Long.MIN_VALUE
         cachedNavAliveDestructibles = -1
         cachedNavAliveProps = -1
@@ -982,6 +1001,9 @@ class DungeonSimulation(
         ensureCollisionSpatialGrid()
         if (floor.level1 != null) {
             ensureLevel1NavGrid(EnemyKind.HOUND.radius)
+        }
+        if (floor.catacomb != null) {
+            updateCatacombFog(0f, instant = true)
         }
         hero.snapPrevState()
     }
@@ -1333,7 +1355,7 @@ class DungeonSimulation(
     fun toggleOffhandTorch(): Boolean {
         var changed = false
         synchronized(lock) {
-            if (paused || runEnded || !hero.hasTorch || hero.torchSwapTimer > 0f || hero.level1StairsTriggered) {
+            if (paused || runEnded || !hero.hasTorch || hero.torchSwapTimer > 0f || hero.level1StairsTriggered || hero.level2StairsTriggered) {
                 return false
             }
             hero.torchActive = !hero.torchActive
@@ -1366,10 +1388,102 @@ class DungeonSimulation(
         }
     }
 
+    fun updateCatacombConfig(cfg: CatacombDebugConfig) {
+        catacombConfig = cfg
+    }
+
+    fun jumpToLevel2(newSeed: Long? = null, cfg: CatacombDebugConfig? = null) {
+        synchronized(lock) {
+            sandboxMode = false
+            if (cfg != null) catacombConfig = cfg
+            if (newSeed != null) runSeed = newSeed
+            runEnded = false
+            paused = false
+            hero.hp = stats.maxHp.toFloat()
+            hero.stamina = stats.maxStamina
+            hero.flaskCharges = stats.maxFlasks
+            loadFloorInternal(2)
+            toastMessage = "Этаж 2 · Катакомбы"
+            toastTimer = 2.4f
+            input.clearAll()
+        }
+    }
+
+    fun regenerateLevel2(newSeed: Long? = null, cfg: CatacombDebugConfig? = null) {
+        synchronized(lock) {
+            sandboxMode = false
+            if (cfg != null) catacombConfig = cfg
+            runSeed = newSeed ?: Random(runSeed xor System.nanoTime() xor 0x517CC1B727220A95L).nextLong()
+            runEnded = false
+            paused = false
+            hero.hp = stats.maxHp.toFloat()
+            hero.stamina = stats.maxStamina
+            hero.flaskCharges = stats.maxFlasks
+            loadFloorInternal(2)
+            toastMessage = "Катакомбы перегенерированы"
+            toastTimer = 2.0f
+            input.clearAll()
+        }
+    }
+
+    fun getCatacombMapSnapshot(): CatacombMapSnapshot? = synchronized(lock) {
+        val cat = floor.catacomb ?: return@synchronized null
+        val cs = cat.cellSize
+        CatacombMapSnapshot(
+            seed = cat.seed,
+            width = cat.gridWidth,
+            height = cat.gridHeight,
+            heroX = hero.x / cs,
+            heroZ = hero.z / cs,
+            startX = cat.startX / cs,
+            startZ = cat.startZ / cs,
+            exitX = cat.exitX / cs,
+            exitZ = cat.exitZ / cs,
+            keyX = cat.officeSafeX / cs,
+            keyZ = cat.officeSafeZ / cs,
+            hasKey = hero.hasCatacombKey,
+            rooms = cat.rooms.map { r ->
+                CatacombMapRoomUi(
+                    id = r.id,
+                    typeName = r.type.name,
+                    labelRu = r.type.labelRu,
+                    x = r.cellX.toFloat(),
+                    y = r.cellY.toFloat(),
+                    w = r.widthCells.toFloat(),
+                    h = r.depthCells.toFloat(),
+                    revealed = r.revealed,
+                    hasSafe = r.hasSafe,
+                    isOffice = (r.type == CatacombRoomType.OFFICER_OFFICE)
+                )
+            },
+            doors = cat.doors.map { d ->
+                CatacombMapDoorUi(
+                    x = d.cellX.toFloat(),
+                    y = d.cellY.toFloat(),
+                    w = if (d.horizontal) d.widthCells.toFloat() else 1f,
+                    h = if (d.horizontal) 1f else d.widthCells.toFloat(),
+                    opened = d.opened,
+                    broken = d.broken,
+                    lockedStorage = (d.kind == CatacombDoorKind.STORAGE_LOCKED),
+                    isPrisonGate = (d.kind == CatacombDoorKind.PRISON_BAR_GATE),
+                    isExitDoor = (d.kind == CatacombDoorKind.EXIT_KEY_LOCKED)
+                )
+            },
+            corridors = cat.corridorRects.map {
+                CatacombMapCorridorUi(
+                    x = it.x.toFloat(),
+                    y = it.y.toFloat(),
+                    w = it.w.toFloat(),
+                    h = it.h.toFloat()
+                )
+            }
+        )
+    }
+
     fun triggerInteract() {
         var descendedSnapshot: ActiveRunData? = null
         synchronized(lock) {
-            if (paused || runEnded || hero.level1StairsTriggered) return
+            if (paused || runEnded || hero.level1StairsTriggered || hero.level2StairsTriggered) return
             when (val prompt = computeInteractPromptInternal()) {
                 is InteractPrompt.PickupGear -> {
                     if (bag.size >= BAG_CAPACITY) {
@@ -1474,8 +1588,149 @@ class DungeonSimulation(
                         listener?.onHaptic(false)
                     }
                 }
+                is InteractPrompt.OpenCatacombDoor -> {
+                    val cat = floor.catacomb
+                    val door = cat?.doors?.firstOrNull { it.id == prompt.doorId && !it.opened && !it.broken }
+                    val obs = if (door != null) floor.obstacles.firstOrNull { it.id == door.obstacleId && it.alive } else null
+                    if (cat != null && door != null && obs != null) {
+                        door.opened = true
+                        obs.alive = false
+                        obs.breakAnim = 0.01f
+                        revealCatacombRoomById(cat, door.roomAId)
+                        revealCatacombRoomById(cat, door.roomBId)
+                        cat.stateVersion++
+                        updateCatacombFog(0f, instant = false)
+                        spawnDustPuff(obs.x, 0.75f, obs.z, 5, 0.30f, 0.9f, 0.56f, 0.52f, 0.44f, 0.28f, 0.26f)
+                        listener?.onAudio(if (door.kind == CatacombDoorKind.PRISON_BAR_GATE) AudioEvent.HIT_METAL_ENV else AudioEvent.CHEST_OPEN)
+                        listener?.onHaptic(false)
+                    }
+                }
+                is InteractPrompt.UnlockCatacombExit -> {
+                    val cat = floor.catacomb
+                    val door = cat?.doors?.firstOrNull { it.id == prompt.doorId && !it.opened && !it.broken }
+                    val obs = if (door != null) floor.obstacles.firstOrNull { it.id == door.obstacleId && it.alive } else null
+                    if (cat != null && door != null && obs != null) {
+                        if (!hero.hasCatacombKey) {
+                            toastMessage = "Нужен ключ из кабинета офицера"
+                            toastTimer = 2.6f
+                            listener?.onAudio(AudioEvent.HIT_METAL_ENV)
+                            listener?.onHaptic(false)
+                        } else {
+                            hero.hasCatacombKey = false
+                            door.opened = true
+                            obs.alive = false
+                            obs.breakAnim = 0.01f
+                            revealCatacombRoomById(cat, door.roomAId)
+                            revealCatacombRoomById(cat, door.roomBId)
+                            cat.stateVersion++
+                            updateCatacombFog(0f, instant = false)
+                            toastMessage = "Дверь выхода открыта ключом офицера"
+                            toastTimer = 2.6f
+                            spawnSparks(obs.x, 1.0f, obs.z, 0f, 1f, 8, 3.2f)
+                            listener?.onAudio(AudioEvent.CHEST_OPEN)
+                            listener?.onHaptic(true)
+                        }
+                    }
+                }
+                is InteractPrompt.SearchWardrobe -> {
+                    val cat = floor.catacomb
+                    val obs = floor.obstacles.firstOrNull { it.id == prompt.obsId && it.kind == ObstacleKind.CATACOMB_WARDROBE && it.alive }
+                    if (cat != null && obs != null && cat.searchedInteractiveIds.add(obs.id)) {
+                        val frontX = sin(obs.rotY)
+                        val frontZ = cos(obs.rotY)
+                        val (dx, dz) = findDropSpotNear(obs.x, obs.z, frontX, frontZ, 0, minDist = 0.55f)
+                        if (rng.nextFloat() < catacombConfig.rooms.wardrobeLootChance) {
+                            val roll = rng.nextFloat()
+                            when {
+                                roll < 0.45f -> {
+                                    lootDrops.add(LootDropSim(nextId++, LootKind.BANDAGE, dx, dz, y = 0.36f, vy = 2.4f, amount = 1))
+                                    toastMessage = "В шкафу найдена повязка"
+                                }
+                                roll < 0.80f -> {
+                                    val gold = rng.nextInt(8, 18)
+                                    lootDrops.add(LootDropSim(nextId++, LootKind.GOLD, dx, dz, y = 0.36f, vy = 2.4f, amount = gold))
+                                    toastMessage = "В шкафу найдено золото: $gold"
+                                }
+                                else -> {
+                                    val item = LootAndPerks.generateLoot(floor.floorNumber, stats.qualityBonus, rng, minRarity = ItemRarity.WORN, tuning = tuning)
+                                    lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, dx, dz, y = 0.40f, vy = 2.6f, item = item))
+                                    toastMessage = "В шкафу найдено снаряжение"
+                                }
+                            }
+                        } else {
+                            toastMessage = "В шкафу пусто"
+                        }
+                        toastTimer = 2.0f
+                        spawnDustPuff(obs.x, 0.8f, obs.z, 4, 0.25f, 0.8f, 0.52f, 0.46f, 0.38f, 0.26f, 0.24f)
+                        listener?.onAudio(AudioEvent.CHEST_OPEN)
+                        listener?.onHaptic(false)
+                    }
+                }
+                is InteractPrompt.SearchWeaponRack -> {
+                    val cat = floor.catacomb
+                    val obs = floor.obstacles.firstOrNull { it.id == prompt.obsId && it.kind == ObstacleKind.CATACOMB_WEAPON_RACK && it.alive }
+                    if (cat != null && obs != null && cat.searchedInteractiveIds.add(obs.id)) {
+                        val frontX = sin(obs.rotY)
+                        val frontZ = cos(obs.rotY)
+                        val (dx, dz) = findDropSpotNear(obs.x, obs.z, frontX, frontZ, 0, minDist = 0.55f)
+                        if (rng.nextFloat() < catacombConfig.rooms.weaponRackLootChance) {
+                            val weapon = LootAndPerks.generateLoot(
+                                floor = floor.floorNumber,
+                                qualityBonus = stats.qualityBonus,
+                                rng = rng,
+                                minRarity = ItemRarity.FORGED,
+                                forcedSlot = EquipSlot.WEAPON,
+                                tuning = tuning
+                            )
+                            lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, dx, dz, y = 0.42f, vy = 2.7f, item = weapon))
+                            toastMessage = "Со стойки снято оружие: ${weapon.name}"
+                        } else {
+                            toastMessage = "Стойка оружия пуста"
+                        }
+                        toastTimer = 2.2f
+                        spawnSparks(obs.x, 0.9f, obs.z, frontX, frontZ, 5, 2.8f)
+                        listener?.onAudio(AudioEvent.HIT_METAL_ENV)
+                        listener?.onHaptic(false)
+                    }
+                }
+                is InteractPrompt.OpenSafe -> {
+                    val cat = floor.catacomb
+                    val obs = floor.obstacles.firstOrNull { it.id == prompt.obsId && it.kind == ObstacleKind.CATACOMB_SAFE && it.alive }
+                    if (cat != null && obs != null && cat.openedSafeIds.add(obs.id)) {
+                        val frontX = sin(obs.rotY)
+                        val frontZ = cos(obs.rotY)
+                        val isOfficerSafe = obs.variant == 1
+                        val minG = catacombConfig.loot.safeMinGold.coerceAtLeast(1)
+                        val maxG = catacombConfig.loot.safeMaxGold.coerceAtLeast(minG + 1)
+                        val gold = rng.nextInt(minG, maxG + 1) * (if (isOfficerSafe) 2 else 1)
+                        val (gx, gz) = findDropSpotNear(obs.x, obs.z, frontX, frontZ, 0, minDist = 0.62f)
+                        lootDrops.add(LootDropSim(nextId++, LootKind.GOLD, gx, gz, y = 0.36f, vy = 2.5f, amount = gold))
+                        val gearFloor = if (isOfficerSafe) floor.floorNumber + 1 else floor.floorNumber
+                        val gear = LootAndPerks.generateLoot(
+                            floor = gearFloor,
+                            qualityBonus = stats.qualityBonus + (if (isOfficerSafe) 0.15f else 0.04f),
+                            rng = rng,
+                            minRarity = ItemRarity.FORGED,
+                            tuning = tuning
+                        )
+                        val (ix, iz) = findDropSpotNear(obs.x, obs.z, frontX, frontZ, 1, minDist = 0.66f)
+                        lootDrops.add(LootDropSim(nextId++, LootKind.GEAR, ix, iz, y = 0.42f, vy = 2.7f, item = gear))
+                        if (isOfficerSafe) {
+                            hero.hasCatacombKey = true
+                            spawnText(obs.x, 1.60f, obs.z, "Ключ офицера!", FloatingTextKind.STATUS, 1.15f)
+                            toastMessage = "Найден ключ офицера и снаряжение!"
+                            toastTimer = 3.0f
+                        } else {
+                            toastMessage = "Сейф вскрыт (+$gold золота)"
+                            toastTimer = 2.4f
+                        }
+                        spawnSparks(obs.x, 0.72f, obs.z, frontX, frontZ, 9, 3.6f)
+                        listener?.onAudio(AudioEvent.CHEST_OPEN)
+                        listener?.onHaptic(true)
+                    }
+                }
                 is InteractPrompt.DescendStairs -> {
-                    if (floor.level1 != null) return
+                    if (floor.level1 != null || floor.catacomb != null) return
                     if (prompt.lockedByBoss) {
                         toastMessage = "Сначала повергните стража этажа"
                         toastTimer = 2.0f
@@ -1542,6 +1797,7 @@ class DungeonSimulation(
         val dt = rawDt.coerceIn(0f, 0.04f)
         var pendingOffer: LevelUpOffer? = null
         var deathSummary: RunSummaryData? = null
+        var floorChangedSnapshot: ActiveRunData? = null
         val audioQueue = audioQueueBuffer
         audioQueue.clear()
         scaledAudioQueueBuffer.clear()
@@ -1646,8 +1902,47 @@ class DungeonSimulation(
                 }
                 if (hero.level1StairsTriggered) {
                     hero.level1FadeAlpha = (hero.level1FadeAlpha + dt / 0.85f).coerceAtMost(1f)
-                    if (hero.level1FadeAlpha >= 1f && !hero.level1PrototypeEnded) {
-                        hero.level1PrototypeEnded = true
+                    if (hero.level1FadeAlpha >= 1f) {
+                        hero.hp = (hero.hp + stats.maxHp * 0.15f).coerceAtMost(stats.maxHp.toFloat())
+                        loadFloorInternal(2)
+                        toastMessage = "Этаж 2 · Катакомбы"
+                        toastTimer = 2.8f
+                        audioQueue.add(AudioEvent.STAIRS)
+                        hapticHeavy = true
+                        floorChangedSnapshot = exportSnapshot()
+                    }
+                }
+            } else if (floor.catacomb != null) {
+                val cat = floor.catacomb!!
+                if (input.consumeTorch() && hero.hasTorch && hero.torchSwapTimer <= 0f && !hero.level2StairsTriggered) {
+                    hero.torchActive = !hero.torchActive
+                    hero.torchSwapTimer = LEVEL1_CONFIG.torchSwapDurationSec
+                    if (hero.torchActive) {
+                        hero.isBlocking = false
+                        hero.parryWindowTimer = 0f
+                    }
+                    audioQueue.add(AudioEvent.TORCH_EQUIP)
+                }
+                updateCatacombFog(dt, instant = false)
+                val exitDoorOpen = cat.doors.firstOrNull { it.id == cat.exitDoorId }?.let { it.opened || it.broken } == true
+                if (!hero.level2StairsTriggered && exitDoorOpen) {
+                    val es = cat.exitStairs
+                    val padW = 0.22f
+                    val inX = hero.x >= es.minX - padW && hero.x <= es.maxX + padW
+                    val inZ = hero.z >= es.minZ - padW && hero.z <= es.maxZ + padW
+                    if (inX && inZ && (es.tAt(hero.x, hero.z) >= 0.72f || hero.y <= es.endY * 0.70f)) {
+                        hero.level2StairsTriggered = true
+                        hero.vx = 0f
+                        hero.vz = 0f
+                        input.clearAll()
+                        audioQueue.add(AudioEvent.STAIRS)
+                        hapticHeavy = true
+                    }
+                }
+                if (hero.level2StairsTriggered) {
+                    hero.level2FadeAlpha = (hero.level2FadeAlpha + dt / 0.85f).coerceAtMost(1f)
+                    if (hero.level2FadeAlpha >= 1f && !hero.level2Ended) {
+                        hero.level2Ended = true
                         paused = true
                         input.clearAll()
                     }
@@ -1668,8 +1963,9 @@ class DungeonSimulation(
             // Isometric move mapping: camera at (+X, +Y, +Z) -> screen right = (+X, -Z), screen up = (-X, -Z)
             val cfg = tuning
             val deadzone = cfg.joystickDeadzone
-            val jx = if (hero.level1StairsTriggered) 0f else input.moveScreenX
-            val jy = if (hero.level1StairsTriggered) 0f else input.moveScreenY
+            val stairsLocked = hero.level1StairsTriggered || hero.level2StairsTriggered
+            val jx = if (stairsLocked) 0f else input.moveScreenX
+            val jy = if (stairsLocked) 0f else input.moveScreenY
             var worldMoveX = (jx - jy) * INV_SQRT2
             var worldMoveZ = (-jx - jy) * INV_SQRT2
             val rawMoveLen = hypot(worldMoveX, worldMoveZ)
@@ -1708,7 +2004,7 @@ class DungeonSimulation(
                 worldMoveZ = 0f
             }
 
-            if (hero.level1StairsTriggered) {
+            if (hero.level1StairsTriggered || hero.level2StairsTriggered) {
                 input.consumeFlask()
                 input.consumeCry()
                 input.consumeDash()
@@ -1729,7 +2025,7 @@ class DungeonSimulation(
                 input.consumeFlask()
                 input.consumeCry()
                 input.consumeBlockStart()
-            } else if (jumpEnabled && !hero.level1StairsTriggered && !hero.isBlocking && hero.dashPhase == DashPhase.NONE &&
+            } else if (jumpEnabled && !hero.level1StairsTriggered && !hero.level2StairsTriggered && !hero.isBlocking && hero.dashPhase == DashPhase.NONE &&
                 input.consumeJump() && (hero.grounded || hero.coyoteTimer > 0f)
             ) {
                 val prepD = LocomotionProfile.jumpPrepSec(stepLengthM, jumpAirDistM, jumpVelocity, verticalGravity)
@@ -2791,6 +3087,7 @@ class DungeonSimulation(
         l.onTorchLoopGain(torchGainToEmit)
         if (hapticHeavy) l.onHaptic(true) else if (hapticLight) l.onHaptic(false)
         pendingOffer?.let { l.onLevelUp(it) }
+        floorChangedSnapshot?.let { l.onFloorChanged(it) }
         deathSummary?.let { l.onRunEnded(it) }
     }
 
@@ -3279,10 +3576,23 @@ class DungeonSimulation(
             }
             spawnSplinters(o.x, (effHeight * 0.48f).coerceAtLeast(0.45f), o.z, 15)
             spawnDustPuff(o.x, 0.34f, o.z, 7, 0.45f, 1.5f, 0.52f, 0.44f, 0.34f, 0.32f, 0.36f)
-            val breakEv = if (o.kind == ObstacleKind.STOREHOUSE_DOOR || o.kind == ObstacleKind.CRYPT_GATE) {
+            val breakEv = if (o.kind == ObstacleKind.STOREHOUSE_DOOR || o.kind == ObstacleKind.CRYPT_GATE || o.kind == ObstacleKind.CATACOMB_LOCKED_DOOR) {
                 AudioEvent.GATE_BREAK
             } else {
                 AudioEvent.CRATE_BREAK
+            }
+            if (o.kind == ObstacleKind.CATACOMB_LOCKED_DOOR) {
+                val cat = floor.catacomb
+                if (cat != null) {
+                    val door = cat.doors.firstOrNull { it.obstacleId == o.id || it.id == o.variant }
+                    if (door != null) {
+                        door.broken = true
+                        revealCatacombRoomById(cat, door.roomAId)
+                        revealCatacombRoomById(cat, door.roomBId)
+                        cat.stateVersion++
+                        updateCatacombFog(0f, instant = false)
+                    }
+                }
             }
             audioQueue.add(breakEv)
             shakeIntensity = maxOf(shakeIntensity, 0.085f)
@@ -3880,7 +4190,7 @@ class DungeonSimulation(
                 if (runAiThisStep) {
                     lastStepAiUpdates++
                     e.aiHasDecision = true
-                    if (distSq <= aggroRange * aggroRange) {
+                    if (distSq <= aggroRange * aggroRange && hasCatacombSight(e.x, e.z, hero.x, hero.z)) {
                         e.aggroed = true
                         e.state = EnemyAiState.CHASE
                         if (e.kind == EnemyKind.HOUND && e.packId > 0) {
@@ -3913,7 +4223,7 @@ class DungeonSimulation(
                     if (runAiThisStep) {
                         lastStepAiUpdates++
                         e.aiHasDecision = true
-                        if (e.aggroed || distSq <= aggroRange * aggroRange) {
+                        if (e.aggroed || (distSq <= aggroRange * aggroRange && hasCatacombSight(e.x, e.z, hero.x, hero.z))) {
                             val newlyAggroed = !e.aggroed
                             e.aggroed = true
                             e.wolfReturningHome = false
@@ -4263,9 +4573,11 @@ class DungeonSimulation(
                         if (dist <= desiredRange * 1.15f) atan2(toHeroX, toHeroZ) else atan2(moveX, moveZ),
                         (9f * dt).coerceAtMost(1f)
                     )
-                    if (dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f) {
+                    val canHitTarget = dist <= desiredRange && abs(e.y - hero.y) <= 1.60f && e.attackCooldown <= 0f &&
+                        (!e.kind.isRanged || hasCatacombSight(e.x, e.z, hero.x, hero.z))
+                    if (canHitTarget) {
                         beginEnemyWindup(e, toHeroX, toHeroZ)
-                    } else if (e.kind.isRanged && dist < 3.4f) {
+                    } else if (e.kind.isRanged && dist < 3.4f && hasCatacombSight(e.x, e.z, hero.x, hero.z)) {
                         val spd = e.kind.moveSpeed * tuning.enemySpeedFactor
                         val tx = -toHeroX * spd * 0.7f
                         val tz = -toHeroZ * spd * 0.7f
@@ -6167,8 +6479,10 @@ class DungeonSimulation(
         for (i in obs.indices) {
             if (obs[i].isDestructible && obs[i].alive) aliveDestructibles++
         }
+        val catVer = floor.catacomb?.stateVersion ?: -1
         if (cachedPassableGenId == floor.generationId &&
             cachedAliveDestructibles == aliveDestructibles &&
+            cachedCatacombStateVersion == catVer &&
             cachedPassableMask.size == total
         ) {
             return cachedPassableMask
@@ -6197,6 +6511,7 @@ class DungeonSimulation(
         cachedPassableMask = mask
         cachedPassableGenId = floor.generationId
         cachedAliveDestructibles = aliveDestructibles
+        cachedCatacombStateVersion = catVer
         return mask
     }
 
@@ -7041,6 +7356,65 @@ class DungeonSimulation(
                 return InteractPrompt.UnlockCryptGate(nearGate.id)
             }
         }
+        // Priority 1.55: Catacomb interactive doors, safes, wardrobes, and weapon racks
+        val cat = floor.catacomb
+        if (cat != null) {
+            val obs = floor.obstacles
+            var nearExitObs: ObstacleSim? = null
+            var nearExitDistSq = 2.15f * 2.15f
+            var nearDoorObs: ObstacleSim? = null
+            var nearDoorDistSq = 2.15f * 2.15f
+            var nearSafeObs: ObstacleSim? = null
+            var nearSafeDistSq = 1.85f * 1.85f
+            var nearSearchObs: ObstacleSim? = null
+            var nearSearchDistSq = 1.85f * 1.85f
+
+            for (i in obs.indices) {
+                val o = obs[i]
+                if (!o.alive) continue
+                val dx = o.x - hx
+                val dz = o.z - hz
+                val dSq = dx * dx + dz * dz
+                when (o.kind) {
+                    ObstacleKind.CATACOMB_EXIT_DOOR -> if (dSq <= nearExitDistSq) {
+                        nearExitDistSq = dSq
+                        nearExitObs = o
+                    }
+                    ObstacleKind.CATACOMB_DOOR, ObstacleKind.CATACOMB_PRISON_GATE -> if (dSq <= nearDoorDistSq) {
+                        nearDoorDistSq = dSq
+                        nearDoorObs = o
+                    }
+                    ObstacleKind.CATACOMB_SAFE -> if (o.id !in cat.openedSafeIds && dSq <= nearSafeDistSq) {
+                        nearSafeDistSq = dSq
+                        nearSafeObs = o
+                    }
+                    ObstacleKind.CATACOMB_WARDROBE, ObstacleKind.CATACOMB_WEAPON_RACK ->
+                        if (o.id !in cat.searchedInteractiveIds && dSq <= nearSearchDistSq) {
+                            nearSearchDistSq = dSq
+                            nearSearchObs = o
+                        }
+                    else -> Unit
+                }
+            }
+            if (nearExitObs != null) {
+                val doorId = cat.doors.firstOrNull { it.obstacleId == nearExitObs.id || it.id == nearExitObs.variant }?.id ?: nearExitObs.variant
+                return InteractPrompt.UnlockCatacombExit(doorId, hasKey = hero.hasCatacombKey)
+            }
+            if (nearDoorObs != null) {
+                val doorId = cat.doors.firstOrNull { it.obstacleId == nearDoorObs.id || it.id == nearDoorObs.variant }?.id ?: nearDoorObs.variant
+                return InteractPrompt.OpenCatacombDoor(doorId, isPrisonGate = nearDoorObs.kind == ObstacleKind.CATACOMB_PRISON_GATE)
+            }
+            if (nearSafeObs != null) {
+                return InteractPrompt.OpenSafe(nearSafeObs.id, isOfficerSafe = nearSafeObs.variant == 1)
+            }
+            if (nearSearchObs != null) {
+                return if (nearSearchObs.kind == ObstacleKind.CATACOMB_WARDROBE) {
+                    InteractPrompt.SearchWardrobe(nearSearchObs.id)
+                } else {
+                    InteractPrompt.SearchWeaponRack(nearSearchObs.id)
+                }
+            }
+        }
         // Priority 1.7: Grave plot with planted shovel (5% spawn) -> "Выкопать" level-1 gear
         if (floor.level1 != null) {
             var nearShovel: GraveShovelSim? = null
@@ -7106,8 +7480,8 @@ class DungeonSimulation(
         if (nearChest != null) {
             return InteractPrompt.OpenChest(nearChest.id, nearChest.guaranteedNextLevel)
         }
-        // Priority 4: Stairs down (legacy dungeon floors only; Level 1 triggers automatically at crypt stair bottom)
-        if (floor.level1 == null) {
+        // Priority 4: Stairs down (legacy dungeon floors only; Level 1 & Level 2 trigger automatically at stair bottom)
+        if (floor.level1 == null && floor.catacomb == null) {
             val sdx = floor.stairsX - hx
             val sdz = floor.stairsZ - hz
             if (sdx * sdx + sdz * sdz <= 1.65f * 1.65f) {
@@ -7270,6 +7644,9 @@ class DungeonSimulation(
             sig = sig * 31L + (hero.level1FadeAlpha * 30f).toInt()
             sig = sig * 31L + (if (hero.level1PrototypeEnded) 1 else 0)
             sig = sig * 31L + (if (hero.level1NoteVisible) 2 else 0) + (if (hero.hasCryptKey) 4 else 0)
+            sig = sig * 31L + (hero.level2FadeAlpha * 30f).toInt()
+            sig = sig * 31L + (if (hero.level2Ended) 1 else 0) + (if (hero.hasCatacombKey) 2 else 0) + (if (floor.catacomb != null) 4 else 0)
+            sig = sig * 31L + (floor.catacomb?.stateVersion ?: 0)
             sig = sig * 31L + (hero.y * 50f).toInt()
             sig = sig * 31L + (hero.vy * 20f).toInt()
             sig = sig * 31L + (if (hero.grounded) 1 else 0) + (if (hero.onStairs) 2 else 0) + (if (sandboxMode) 4 else 0)
@@ -7466,6 +7843,11 @@ class DungeonSimulation(
             level1FadeAlpha = hero.level1FadeAlpha,
             level1NoteVisible = hero.level1NoteVisible,
             hasCryptKey = hero.hasCryptKey,
+            hasCatacombKey = hero.hasCatacombKey,
+            isLevel2 = floor.catacomb != null,
+            level2FadeAlpha = hero.level2FadeAlpha,
+            isLevel2Ended = hero.level2Ended,
+            catacombSeed = floor.catacomb?.seed ?: 0L,
             heroY = hero.y,
             heroVy = hero.vy,
             heroGrounded = hero.grounded,
@@ -7478,6 +7860,82 @@ class DungeonSimulation(
             perfMetrics = if (includePerfMetrics) perfMetrics else null,
             fps = fps
         )
+    }
+
+    private fun revealCatacombRoomById(cat: CatacombData, roomId: Int) {
+        if (roomId <= 0) return
+        for (i in cat.rooms.indices) {
+            val r = cat.rooms[i]
+            if (r.id == roomId) {
+                r.revealed = true
+                r.partiallyVisibleThroughBars = false
+            }
+        }
+    }
+
+    private fun updateCatacombFog(dt: Float, instant: Boolean) {
+        val cat = floor.catacomb ?: return
+        for (i in cat.rooms.indices) {
+            val r = cat.rooms[i]
+            if (!r.revealed) {
+                val inRoom = hero.x >= r.minX + 0.15f && hero.x <= r.maxX - 0.15f &&
+                    hero.z >= r.minY + 0.15f && hero.z <= r.maxY - 0.15f
+                var doorOpened = false
+                for (di in r.doorIds.indices) {
+                    val did = r.doorIds[di]
+                    for (dj in cat.doors.indices) {
+                        val d = cat.doors[dj]
+                        if (d.id == did && (d.opened || d.broken)) {
+                            doorOpened = true
+                            break
+                        }
+                    }
+                    if (doorOpened) break
+                }
+                if (inRoom || doorOpened) {
+                    r.revealed = true
+                    r.partiallyVisibleThroughBars = false
+                }
+            }
+            val targetAlpha = when {
+                r.revealed -> 0f
+                r.type == CatacombRoomType.PRISON && r.partiallyVisibleThroughBars -> 0.50f
+                else -> 1.0f
+            }
+            if (instant) {
+                r.fogAlpha = targetAlpha
+            } else {
+                val rate = if (targetAlpha < r.fogAlpha) 5.5f else 3.5f
+                r.fogAlpha += (targetAlpha - r.fogAlpha) * (rate * dt).coerceAtMost(1f)
+                if (abs(targetAlpha - r.fogAlpha) < 0.01f) r.fogAlpha = targetAlpha
+            }
+        }
+    }
+
+    private fun hasCatacombSight(x0: Float, z0: Float, x1: Float, z1: Float): Boolean {
+        val cat = floor.catacomb ?: return true
+        val cs = floor.cellSizeMeters
+        val dist = hypot(x1 - x0, z1 - z0)
+        if (dist <= 0.1f) return true
+        val steps = (dist / 0.35f).toInt().coerceIn(1, 64)
+        for (s in 1 until steps) {
+            val t = s.toFloat() / steps
+            val sx = x0 + (x1 - x0) * t
+            val sz = z0 + (z1 - z0) * t
+            val tx = kotlin.math.floor(sx / cs).toInt()
+            val tz = kotlin.math.floor(sz / cs).toInt()
+            if (!floor.isWalkable(tx, tz)) return false
+            for (di in cat.doors.indices) {
+                val d = cat.doors[di]
+                if (d.opened || d.broken || d.kind == CatacombDoorKind.PRISON_BAR_GATE) continue
+                if (sx >= d.worldX - d.halfW - 0.08f && sx <= d.worldX + d.halfW + 0.08f &&
+                    sz >= d.worldZ - d.halfD - 0.08f && sz <= d.worldZ + d.halfD + 0.08f
+                ) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     private fun refreshFenceNeighbors(broken: ObstacleSim) {

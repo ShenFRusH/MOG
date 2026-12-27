@@ -500,4 +500,32 @@
     <string name="debug_pack_min_sep">Мин. дистанция волков: %1$.2f м</string>
     <string name="debug_pack_path_cd">Кулдаун A* волка: %1$.2f с</string>
     <string name="debug_pack_center_smooth">Сглаживание центра кольца: %1$.1f</string>
+
+    <!-- Level 2 Catacombs (v1.3.0) -->
+    <string name="hud_open_catacomb_door_prompt">Открыть дверь</string>
+    <string name="hud_open_prison_gate_prompt">Открыть решётку</string>
+    <string name="hud_unlock_catacomb_exit_prompt">Открыть выход ключом</string>
+    <string name="hud_need_officer_key_prompt">Нужен ключ из кабинета офицера</string>
+    <string name="hud_search_wardrobe_prompt">Обыскать шкаф</string>
+    <string name="hud_search_weapon_rack_prompt">Обыскать стойку</string>
+    <string name="hud_open_safe_prompt">Открыть сейф</string>
+    <string name="hud_open_officer_safe_prompt">Открыть сейф офицера</string>
+    <string name="hud_officer_key_badge">Ключ офицера</string>
+    <string name="level2_end_title">Конец локации 2</string>
+    <string name="level2_end_subtitle">Вы спустились в глубины за выходом из катакомб. Следующий этаж будет добавлен позже.</string>
+    <string name="level2_end_restart">Начать заново</string>
+
+    <!-- Cleaned Unified Debug Menu (Level 2 Catacombs) -->
+    <string name="debug_catacomb_title">Отладка · Катакомбы</string>
+    <string name="debug_seed_label">Сид</string>
+    <string name="debug_btn_regen">Перегенерировать</string>
+    <string name="debug_btn_jump_l2">Перейти на уровень 2</string>
+    <string name="debug_btn_show_map">Показать карту</string>
+    <string name="debug_sec_generation">Генерация</string>
+    <string name="debug_sec_enemies">Враги</string>
+    <string name="debug_btn_stress_500">Тест 500 сидов</string>
+    <string name="debug_stress_running_500">Проверка 500 сидов…</string>
+    <string name="debug_map_title">Карта катакомб</string>
+    <string name="debug_map_only_revealed">Только открытые</string>
+    <string name="debug_map_show_all">Вся карта</string>
 </resources>

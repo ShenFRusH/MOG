@@ -35,7 +35,12 @@
   - Duplicate post-cache `enemyCullSq` check removed from visible enemy render loop (frustum test kept).
 - **GL Attribute State Deduplication**: `LitProgram.aColorConstReady` skips redundant `glDisableVertexAttribArray(prog.aColor)` + `glVertexAttrib3f(1,1,1)` calls across `GlMesh.drawLit()` once set for the pass (invalidated on `resetFrameState()` and after `BatchedGlMesh.drawLit()`).
 
-### 4. Pre-Existing Rendering Optimizations
+### 4. Level 2 Catacombs Optimization (`CatacombGenerator.kt`, `CatacombMeshBuilder.kt`, `IsometricGLRenderer.kt`)
+- **16x16 Spatial Chunking & Cutaway Split**: `CatacombMeshBuilder` partitions the 96x96 maze into 6x6 = 36 `CatacombChunkGeometry` batches (floor, camera-side `1.0m` lower walls, `2.5m` cone-cut upper walls) culled by frustum + distance each frame, avoiding per-cell draw calls.
+- **Distance-Activated `GroupSpawn`s**: Catacomb enemies spawn lazily via `GroupSpawn` (grouped by `EnemyKind`) rather than instantiating 60+ active AI actors on floor entry.
+- **Cached Wall-Light Occlusion Mask**: `WallLightMaskBuilder.bakeCatacomb()` runs at floor load and re-bakes only when `CatacombData.stateVersion` increments (door opened/broken), preventing per-frame mask regeneration.
+
+### 5. Pre-Existing Rendering Optimizations
 - Flat 4-quad floor around crypt stairwell, chunked static world batching (`StaticBatchChunk`), single-batch `SharedEnvTorchFire` (max 4 map flames in FOV), 512x512 2x2 PCF `ShadowMap`, `sampleSize = 2` normal maps.
 
 ## Remaining Future Device-Level Items (From README Roadmap)

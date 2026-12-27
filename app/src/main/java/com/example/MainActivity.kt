@@ -73,6 +73,8 @@ private fun IronVowApp(viewModel: GameViewModel) {
     val qualityMode by viewModel.qualityMode.collectAsStateWithLifecycle()
     val soakActive by viewModel.soakActive.collectAsStateWithLifecycle()
     val stressTestStatus by viewModel.stressTestStatus.collectAsStateWithLifecycle()
+    val catacombConfig by viewModel.catacombConfig.collectAsStateWithLifecycle()
+    val catacombMapSnapshot by viewModel.catacombMapSnapshot.collectAsStateWithLifecycle()
 
     // Keep screen awake during active 3D descent
     val view = LocalView.current
@@ -193,7 +195,17 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 onToggleSoakTest = viewModel::toggleSoakTest,
                 onJump = viewModel::triggerJump,
                 onResetSandbox = viewModel::resetSandbox,
-                onExitSandbox = viewModel::exitSandboxToCamp
+                onExitSandbox = viewModel::exitSandboxToCamp,
+                catacombConfig = catacombConfig,
+                catacombMapSnapshot = catacombMapSnapshot,
+                onUpdateCatacombConfig = viewModel::updateCatacombConfig,
+                onResetCatacombConfig = viewModel::resetCatacombConfig,
+                onRegenerateCatacomb = { viewModel.regenerateLevel2(it) },
+                onJumpToLevel2 = { viewModel.jumpToLevel2(it) },
+                onShowCatacombMap = viewModel::openCatacombMap,
+                onCloseCatacombMap = viewModel::closeCatacombMap,
+                onRefreshCatacombMap = viewModel::refreshCatacombMap,
+                onRestartLevel2 = { viewModel.regenerateLevel2() }
                 )
             }
         }
@@ -201,13 +213,22 @@ private fun IronVowApp(viewModel: GameViewModel) {
 
         if (BuildConfig.DEBUG) {
             DevTuningOverlay(
-            visible = devMenuOpen,
-            config = devTuning,
-            isSandbox = viewModel.simulation.sandboxMode,
-            onUpdate = viewModel::updateDevTuning,
-            onResetCategory = viewModel::resetDevCategory,
-            onResetAll = viewModel::resetAllDevTuning,
-            onDismiss = viewModel::closeDevMenu
+                visible = devMenuOpen,
+                config = devTuning,
+                isSandbox = viewModel.simulation.sandboxMode,
+                onUpdate = viewModel::updateDevTuning,
+                onResetCategory = viewModel::resetDevCategory,
+                onResetAll = viewModel::resetAllDevTuning,
+                onDismiss = viewModel::closeDevMenu,
+                catacombConfig = catacombConfig,
+                catacombSeed = viewModel.simulation.floor.catacomb?.seed ?: viewModel.simulation.floor.generationId,
+                stressTestStatus = stressTestStatus,
+                onUpdateCatacombConfig = viewModel::updateCatacombConfig,
+                onResetCatacombConfig = viewModel::resetCatacombConfig,
+                onRegenerateCatacomb = { viewModel.regenerateLevel2(it) },
+                onJumpToLevel2 = { viewModel.jumpToLevel2(it) },
+                onShowCatacombMap = viewModel::openCatacombMap,
+                onRunCatacombStressTest = viewModel::runCatacomb500SeedStressTest
             )
         }
 

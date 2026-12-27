@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.game.BrazierLight
+import com.example.game.CatacombData
 import com.example.game.CutawayController
 import com.example.game.DungeonFloor
 import com.example.game.DungeonSimulation
@@ -139,7 +140,9 @@ class IsometricGLRenderer(
 
     private var dungeonMeshes: GreyboxMeshSet? = null
     private var cemeteryMeshes: CemeteryMeshSet? = null
+    private var catacombMeshes: CatacombMeshSet? = null
     private var builtGenerationId: Long = -1L
+    private var lastCatacombStateVersion: Int = -1
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -329,8 +332,10 @@ class IsometricGLRenderer(
         weaponTrailRenderer = WeaponTrailRenderer()
 
         builtGenerationId = -1L
+        lastCatacombStateVersion = -1
         dungeonMeshes = null
         cemeteryMeshes = null
+        catacombMeshes = null
         camInitialized = false
         camVelX = 0f
         camVelY = 0f
@@ -456,6 +461,7 @@ class IsometricGLRenderer(
             val hero = simulation.hero
             val biome = floor.biome
             val l1 = floor.level1
+            val cat = floor.catacomb
             val vramMiB = textures.estimatedVramBytes / (1024f * 1024f)
 
             val useInterp = dbgFlags.perfFixedTimestep && !simulation.paused && !simulation.runEnded
@@ -473,8 +479,10 @@ class IsometricGLRenderer(
             if (builtGenerationId != floor.generationId) {
                 dungeonMeshes?.dispose()
                 cemeteryMeshes?.dispose()
+                catacombMeshes?.dispose()
                 if (l1 != null) {
                     dungeonMeshes = null
+                    catacombMeshes = null
                     val dbgInit = level1DebugState
                     cemeteryMeshes = MeshBuilder.buildCemeteryMeshes(
                         level1 = l1,
@@ -484,8 +492,14 @@ class IsometricGLRenderer(
                         sliceMidY = dbgInit.fogCollisionSliceMidY,
                         sliceHighY = dbgInit.fogCollisionSliceHighY
                     )
+                } else if (cat != null) {
+                    dungeonMeshes = null
+                    cemeteryMeshes = null
+                    catacombMeshes = CatacombMeshBuilder.build(floor, cat)
+                    lastCatacombStateVersion = cat.stateVersion
                 } else {
                     cemeteryMeshes = null
+                    catacombMeshes = null
                     dungeonMeshes = MeshBuilder.buildGreyboxArena(floor)
                 }
                 builtGenerationId = floor.generationId
@@ -542,6 +556,7 @@ class IsometricGLRenderer(
             val dbg = level1DebugState
             simulation.updateVerticalDebugSettings(dbg)
             val isLevel1 = l1 != null
+            val isCatacombs = cat != null
             if (!greyboxMode) {
                 perfProfiler.beginFrame(now)
                 perfProfiler.beginStage(PerfProfiler.STAGE_PREP)
@@ -550,7 +565,7 @@ class IsometricGLRenderer(
             val heroGroundY = visualHeroY
             val camTargetY = if (greyboxMode || simulation.sandboxMode) heroGroundY else hero.supportGroundY
             val torchTarget = if (hero.torchActive) 1f else 0f
-            val torchFadeSec = if (isLevel1) LEVEL1_CONFIG.lightFadeDurationSec else LEVEL1_CONFIG.torchSwapDurationSec
+            val torchFadeSec = if (isLevel1 || isCatacombs) LEVEL1_CONFIG.lightFadeDurationSec else LEVEL1_CONFIG.torchSwapDurationSec
             val torchRate = 1f / torchFadeSec.coerceAtLeast(0.05f)
             if (torchLightBlend < torchTarget) {
                 torchLightBlend = (torchLightBlend + dt * torchRate).coerceAtMost(torchTarget)
@@ -650,6 +665,19 @@ class IsometricGLRenderer(
                         lastWallMaskStoreDoorAlive = storeDoorAlive
                     }
                 }
+            } else if (cat != null && !greyboxMode) {
+                cutawayController.reset()
+                val cmCat = catacombMeshes
+                if (cmCat != null && cmCat.wallLightMaskTexId != 0 && cat.stateVersion != lastCatacombStateVersion) {
+                    val rebaked = WallLightMaskBuilder.bakeCatacomb(floor, cat, cmCat.wallLightMaskWidth)
+                    GlTextureHelper.updateLuminanceMask(
+                        cmCat.wallLightMaskTexId,
+                        rebaked.texels,
+                        rebaked.width,
+                        rebaked.height
+                    )
+                    lastCatacombStateVersion = cat.stateVersion
+                }
             } else {
                 cutawayController.reset()
             }
@@ -731,17 +759,17 @@ class IsometricGLRenderer(
             val heroFlicker = 1.0f + sin(time * 5.7f) * 0.045f + sin(time * 13.3f) * 0.025f + sin(time * 23.1f) * 0.015f
             val heroSwayX = sin(time * 3.1f) * 0.05f
             val heroSwayZ = cos(time * 2.7f) * 0.05f
-            if (isLevel1) {
+            if (isLevel1 || isCatacombs) {
                 val tb = torchLightBlend
                 val useTip = hero.torchActive && heroRenderer.hasTorchTip
                 lightPos[0] = if (useTip) heroRenderer.torchTipX else renderHeroX + heroSwayX
                 lightPos[1] = if (useTip) heroRenderer.torchTipY else heroGroundY + 1.65f + sin(time * 4.3f) * 0.03f
                 lightPos[2] = if (useTip) heroRenderer.torchTipZ else renderHeroZ + heroSwayZ
-                val k = 1.52f * tb
+                val k = (if (isCatacombs) 1.65f else 1.52f) * tb
                 lightCol[0] = biome.torchR * k * heroFlicker
                 lightCol[1] = biome.torchG * (k * 0.90f) * heroFlicker
                 lightCol[2] = biome.torchB * (k * 0.86f) * heroFlicker
-                val playerRadM = dbg.playerTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters
+                val playerRadM = if (isCatacombs) 10.5f else dbg.playerTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters
                 lightRad[0] = if (dbg.maxDynamicLights > 0 && tb > 0.005f) playerRadM * (0.55f + 0.45f * tb) else 0f
             } else {
                 lightPos[0] = renderHeroX + heroSwayX
@@ -753,8 +781,8 @@ class IsometricGLRenderer(
                 lightRad[0] = 9.8f
             }
 
-            val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else 4
-            val envRadM = if (isLevel1) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else 7.8f
+            val envSlotsBudget = if (isLevel1) (dbg.maxDynamicLights - 1).coerceIn(0, 7) else if (isCatacombs) 7 else 4
+            val envRadM = if (isLevel1) dbg.envTorchRadiusCells * LEVEL1_CONFIG.cellSizeMeters else if (isCatacombs) 9.4f else 7.8f
             updateEnvTorchLightSlots(floor.braziers, renderHeroX, renderHeroZ, time, dt, envSlotsBudget, envRadM, cemeteryMeshes?.spatialGrid)
             updateDominantShadowLight(floor.braziers, renderHeroX, heroGroundY, renderHeroZ, dt, envRadM)
 
@@ -809,7 +837,7 @@ class IsometricGLRenderer(
                 val shadowCheckRadSq = shadowCheckRad * shadowCheckRad
                 for (ei in enemiesForVis.indices) {
                     val e = enemiesForVis[ei]
-                    if (isHiddenInUnenteredRoom(e.x, e.z, l1, dbg)) continue
+                    if (isHiddenInUnenteredRoom(e.x, e.z, l1, cat, dbg)) continue
                     val dxRaw = e.x - renderHeroX
                     val dzRaw = e.z - renderHeroZ
                     val dSqRaw = dxRaw * dxRaw + dzRaw * dzRaw
@@ -820,7 +848,7 @@ class IsometricGLRenderer(
                     val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
                     val ex = e.prevX + edx * eAlpha
                     val ez = e.prevZ + edz * eAlpha
-                    if (isHiddenInUnenteredRoom(ex, ez, l1, dbg)) continue
+                    if (isHiddenInUnenteredRoom(ex, ez, l1, cat, dbg)) continue
                     val dx = ex - renderHeroX
                     val dz = ez - renderHeroZ
                     val dSq = dx * dx + dz * dz
@@ -943,31 +971,31 @@ class IsometricGLRenderer(
 
             // Stage: Opaque world (Terrain + Buildings + Environment)
             perfProfiler.beginStage(PerfProfiler.STAGE_OPAQUE)
-            val clearR = if (isLevel1) 0.09f else biome.fogR
-            val clearG = if (isLevel1) 0.11f else biome.fogG
-            val clearB = if (isLevel1) 0.15f else biome.fogB
+            val clearR = if (isLevel1) 0.09f else if (isCatacombs) 0.016f else biome.fogR
+            val clearG = if (isLevel1) 0.11f else if (isCatacombs) 0.016f else biome.fogG
+            val clearB = if (isLevel1) 0.15f else if (isCatacombs) 0.020f else biome.fogB
             GLES20.glEnable(GLES20.GL_CULL_FACE)
             GLES20.glCullFace(GLES20.GL_BACK)
             GLES20.glClearColor(clearR, clearG, clearB, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-            val ambR = if (isLevel1) dbg.ambientIntensity * 0.92f else biome.ambientR
-            val ambG = if (isLevel1) dbg.ambientIntensity * 1.00f else biome.ambientG
-            val ambB = if (isLevel1) dbg.ambientIntensity * 1.18f else biome.ambientB
-            val moonIntensity = if (isLevel1) dbg.moonIntensity else 0.16f
-            val exposure = if (isLevel1) dbg.exposure else 1.02f
-            val minBrightness = if (isLevel1) LEVEL1_CONFIG.minBrightnessFloor else 0.0f
+            val ambR = if (isLevel1) dbg.ambientIntensity * 0.92f else if (isCatacombs) 0.055f else biome.ambientR
+            val ambG = if (isLevel1) dbg.ambientIntensity * 1.00f else if (isCatacombs) 0.058f else biome.ambientG
+            val ambB = if (isLevel1) dbg.ambientIntensity * 1.18f else if (isCatacombs) 0.068f else biome.ambientB
+            val moonIntensity = if (isLevel1) dbg.moonIntensity else if (isCatacombs) 0.0f else 0.16f
+            val exposure = if (isLevel1) dbg.exposure else if (isCatacombs) 1.08f else 1.02f
+            val minBrightness = if (isLevel1) LEVEL1_CONFIG.minBrightnessFloor else if (isCatacombs) 0.012f else 0.0f
             val fogDistScale = if (isLevel1 && dbg.distFogDensity > 0.01f) (1f / dbg.distFogDensity).coerceIn(0.25f, 8.0f) else 1f
             val torchStartBonus = LEVEL1_CONFIG.fogStartTorch - LEVEL1_CONFIG.fogStartDim
             val torchEndBonus = LEVEL1_CONFIG.fogEndTorch - LEVEL1_CONFIG.fogEndDim
             val fogStart = if (isLevel1) {
                 if (dbg.distFogDensity <= 0.01f) 140f
                 else (dbg.fogStartDim + torchStartBonus * torchLightBlend) * fogDistScale
-            } else 8.2f
+            } else if (isCatacombs) 12.5f else 8.2f
             val fogEnd = if (isLevel1) {
                 if (dbg.distFogDensity <= 0.01f) 220f
                 else (dbg.fogEndDim + torchEndBonus * torchLightBlend) * fogDistScale
-            } else 15.8f
+            } else if (isCatacombs) 23.0f else 15.8f
             val shadowStrength = if (shadowsActive) 0.72f else 0f
 
             // Level 1 multi-texture terrain heightmap pass (16x16 terrain chunks when enabled)
@@ -1004,12 +1032,37 @@ class IsometricGLRenderer(
             }
 
             // Begin lit PBR pass with baked 2D wall light-occlusion mask
-            val activeWallMaskTex = if (isLevel1) cm?.wallLightMaskTexId ?: 0 else dungeonMeshes?.wallLightMaskTexId ?: 0
-            val activeWallMaskOriginX = if (isLevel1) cm?.wallLightMaskOriginX ?: 0f else dungeonMeshes?.wallLightMaskOriginX ?: 0f
-            val activeWallMaskOriginZ = if (isLevel1) cm?.wallLightMaskOriginZ ?: 0f else dungeonMeshes?.wallLightMaskOriginZ ?: 0f
-            val activeWallMaskInvX = if (isLevel1) cm?.wallLightMaskInvSizeX ?: 1f else dungeonMeshes?.wallLightMaskInvSizeX ?: 1f
-            val activeWallMaskInvZ = if (isLevel1) cm?.wallLightMaskInvSizeZ ?: 1f else dungeonMeshes?.wallLightMaskInvSizeZ ?: 1f
-            val activeWallMaskMaxDist = if (isLevel1) cm?.wallLightMaskMaxDist ?: 1.6f else dungeonMeshes?.wallLightMaskMaxDist ?: 1.6f
+            val cmCat = catacombMeshes
+            val activeWallMaskTex = when {
+                isCatacombs -> cmCat?.wallLightMaskTexId ?: 0
+                isLevel1 -> cm?.wallLightMaskTexId ?: 0
+                else -> dungeonMeshes?.wallLightMaskTexId ?: 0
+            }
+            val activeWallMaskOriginX = when {
+                isCatacombs -> cmCat?.wallLightMaskOriginX ?: 0f
+                isLevel1 -> cm?.wallLightMaskOriginX ?: 0f
+                else -> dungeonMeshes?.wallLightMaskOriginX ?: 0f
+            }
+            val activeWallMaskOriginZ = when {
+                isCatacombs -> cmCat?.wallLightMaskOriginZ ?: 0f
+                isLevel1 -> cm?.wallLightMaskOriginZ ?: 0f
+                else -> dungeonMeshes?.wallLightMaskOriginZ ?: 0f
+            }
+            val activeWallMaskInvX = when {
+                isCatacombs -> cmCat?.wallLightMaskInvSizeX ?: 1f
+                isLevel1 -> cm?.wallLightMaskInvSizeX ?: 1f
+                else -> dungeonMeshes?.wallLightMaskInvSizeX ?: 1f
+            }
+            val activeWallMaskInvZ = when {
+                isCatacombs -> cmCat?.wallLightMaskInvSizeZ ?: 1f
+                isLevel1 -> cm?.wallLightMaskInvSizeZ ?: 1f
+                else -> dungeonMeshes?.wallLightMaskInvSizeZ ?: 1f
+            }
+            val activeWallMaskMaxDist = when {
+                isCatacombs -> cmCat?.wallLightMaskMaxDist ?: 1.6f
+                isLevel1 -> cm?.wallLightMaskMaxDist ?: 1.6f
+                else -> dungeonMeshes?.wallLightMaskMaxDist ?: 1.6f
+            }
             beginLitPass(
                 camEyeX, camEyeY, camEyeZ,
                 renderHeroX, renderHeroZ,
@@ -1036,7 +1089,7 @@ class IsometricGLRenderer(
                 wallMaskInvSizeX = activeWallMaskInvX,
                 wallMaskInvSizeZ = activeWallMaskInvZ,
                 wallMaskMaxDist = activeWallMaskMaxDist,
-                wallMaskEnabled = !isLevel1 || dbg.torchWallOcclusionEnabled
+                wallMaskEnabled = isCatacombs || !isLevel1 || dbg.torchWallOcclusionEnabled
             )
 
             var visibleCount = 0
@@ -1384,6 +1437,101 @@ class IsometricGLRenderer(
                     envRenderer.drawGraveShovel(lit, vpMatrix, s, 0f)
                     visibleCount++
                 }
+            } else if (cat != null && cmCat != null) {
+                lit.setCutCone(
+                    heroRadiusM = 1.65f,
+                    screenRadiusM = 2.75f,
+                    rimM = 0.14f,
+                    behindGuardM = 0.22f,
+                    targetX = renderHeroX,
+                    targetY = heroGroundY + 0.55f,
+                    targetZ = renderHeroZ,
+                    debugZone = false
+                )
+                lit.setCutBoxes(0)
+
+                val chunkCullDist = 26f
+                val chunks = cmCat.chunks
+                for (ci in chunks.indices) {
+                    val ch = chunks[ci]
+                    val cdx = ch.centerX - renderHeroX
+                    val cdz = ch.centerZ - renderHeroZ
+                    val maxR = chunkCullDist + ch.boundingRadius
+                    if (cdx * cdx + cdz * cdz > maxR * maxR) continue
+                    if (!PerfMath.isSphereInFrustum(frustumPlanes, ch.centerX, 1.25f, ch.centerZ, ch.boundingRadius + 2.5f)) continue
+
+                    lit.setCutMode(0)
+                    ch.floorMesh?.let { drawStaticLit(it, textures.stoneFloor, biome.floorTintR, biome.floorTintG, biome.floorTintB, 0.04f); visibleCount++ }
+                    ch.stairsMesh?.let { drawStaticLit(it, textures.cryptSteps, 0.78f, 0.78f, 0.80f, 0.10f); visibleCount++ }
+                    ch.wallLower1mMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                    ch.wallCapMesh?.let { drawStaticLit(it, textures.iron, 0.22f, 0.21f, 0.24f, 0.02f); visibleCount++ }
+                    ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 0.76f, 0.76f, 0.74f, 0.06f); visibleCount++ }
+                    ch.staticWoodMesh?.let { drawStaticLit(it, textures.weatheredWood, 0.86f, 0.78f, 0.68f, 0.08f); visibleCount++ }
+                    ch.staticIronMesh?.let { drawStaticLit(it, textures.rustedIron, 0.62f, 0.60f, 0.60f, 0.56f); visibleCount++ }
+
+                    if (ch.wallUpperCutMesh != null || ch.wallFullMesh != null) {
+                        lit.setCutMode(1, 1f)
+                        GLES20.glDisable(GLES20.GL_CULL_FACE)
+                        try {
+                            ch.wallUpperCutMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                            ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                        } finally {
+                            GLES20.glEnable(GLES20.GL_CULL_FACE)
+                        }
+                    }
+                }
+                lit.setCutMode(0)
+
+                val torchCullSq = 20f * 20f
+                for (bi in floor.braziers.indices) {
+                    val b = floor.braziers[bi]
+                    if (isHiddenInCatacombRoom(b.x, b.z, cat)) continue
+                    val dx = b.x - renderHeroX; val dz = b.z - renderHeroZ
+                    if (dx * dx + dz * dz > torchCullSq) continue
+                    if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
+                    envRenderer.drawWallTorch(lit, vpMatrix, b)
+                    visibleCount++
+                }
+
+                val obsCullSq = 22f * 22f
+                for (oi in floor.obstacles.indices) {
+                    val o = floor.obstacles[oi]
+                    val isDoor = o.kind == ObstacleKind.CATACOMB_DOOR ||
+                        o.kind == ObstacleKind.CATACOMB_LOCKED_DOOR ||
+                        o.kind == ObstacleKind.CATACOMB_PRISON_GATE ||
+                        o.kind == ObstacleKind.CATACOMB_EXIT_DOOR
+                    if (!isDoor && isHiddenInCatacombRoom(o.x, o.z, cat)) continue
+                    when (o.kind) {
+                        ObstacleKind.CATACOMB_DOOR,
+                        ObstacleKind.CATACOMB_LOCKED_DOOR,
+                        ObstacleKind.CATACOMB_PRISON_GATE,
+                        ObstacleKind.CATACOMB_EXIT_DOOR,
+                        ObstacleKind.CATACOMB_BARRICADE,
+                        ObstacleKind.CATACOMB_DUMMY,
+                        ObstacleKind.CATACOMB_WARDROBE,
+                        ObstacleKind.CATACOMB_WEAPON_RACK,
+                        ObstacleKind.CATACOMB_SAFE -> {
+                            val dx = o.x - renderHeroX; val dz = o.z - renderHeroZ
+                            if (dx * dx + dz * dz > obsCullSq) continue
+                            if (!PerfMath.isSphereInFrustum(frustumPlanes, o.x, 1.0f, o.z, 2.2f)) continue
+                            val searched = (o.id in cat.searchedInteractiveIds) || (o.id in cat.openedSafeIds)
+                            envRenderer.drawCatacombDynamicObstacle(lit, vpMatrix, o, time, searched)
+                            visibleCount++
+                        }
+                        else -> Unit
+                    }
+                }
+
+                val propCullSq = 22f * 22f
+                for (pi in floor.props.indices) {
+                    val p = floor.props[pi]
+                    if (isHiddenInCatacombRoom(p.x, p.z, cat)) continue
+                    val dx = p.x - renderHeroX; val dz = p.z - renderHeroZ
+                    if (dx * dx + dz * dz > propCullSq) continue
+                    if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
+                    drawLevel1CrateOrDebris(p, 0f)
+                    visibleCount++
+                }
             } else {
                 dungeonMeshes?.let { dm ->
                     drawStaticLit(dm.floorMesh, textures.stoneFloor, biome.floorTintR, biome.floorTintG, biome.floorTintB, 0.04f)
@@ -1466,7 +1614,7 @@ class IsometricGLRenderer(
             val lootDrops = simulation.lootDrops
             for (di in lootDrops.indices) {
                 val d = lootDrops[di]
-                if (isHiddenInUnenteredRoom(d.x, d.z, l1, dbg)) continue
+                if (isHiddenInUnenteredRoom(d.x, d.z, l1, cat, dbg)) continue
                 val dy = floor.terrainHeightAtSim(d.x, d.z)
                 val bob = dy + d.y + sin(time * 3.4f + d.id) * 0.045f
                 when (d.kind) {
@@ -1794,6 +1942,27 @@ class IsometricGLRenderer(
                         debugZone = dbg.showCutDebug
                     )
                 }
+            } else if (cat != null) {
+                val rooms = cat.rooms
+                for (ri in rooms.indices) {
+                    val room = rooms[ri]
+                    if (room.fogAlpha <= 0.02f) continue
+                    val rcx = (room.minX + room.maxX) * 0.5f
+                    val rcz = (room.minY + room.maxY) * 0.5f
+                    val dx = rcx - renderHeroX
+                    val dz = rcz - renderHeroZ
+                    if (dx * dx + dz * dz > 34f * 34f) continue
+                    drawBuildingFogOfWar(
+                        minX = room.minX + 0.04f,
+                        maxX = room.maxX - 0.04f,
+                        minZ = room.minY + 0.04f,
+                        maxZ = room.maxY - 0.04f,
+                        floorY = 0f,
+                        height = cat.wallHeight * 0.94f,
+                        alpha = room.fogAlpha,
+                        time = time
+                    )
+                }
             }
 
             // Stage: Debug Visual Overlays
@@ -1830,7 +1999,7 @@ class IsometricGLRenderer(
             val decals = simulation.groundDecals
             for (di in decals.indices) {
                 val dec = decals[di]
-                if (isHiddenInUnenteredRoom(dec.x, dec.z, l1, dbg)) continue
+                if (isHiddenInUnenteredRoom(dec.x, dec.z, l1, cat, dbg)) continue
                 val frac = (dec.life / dec.maxLife).coerceIn(0f, 1f)
                 val alpha = dec.maxAlpha * (if (frac > 0.85f) 1f else frac / 0.85f)
                 val d = dec.radius * 2f
@@ -1842,16 +2011,19 @@ class IsometricGLRenderer(
             if (!isLevel1) {
                 for (di in lootDrops.indices) {
                     val d = lootDrops[di]
+                    if (isHiddenInUnenteredRoom(d.x, d.z, l1, cat, dbg)) continue
                     val s = if (d.kind == LootKind.GEAR) 0.78f else 0.48f
                     drawGroundSprite(d.x, 0.025f, d.z, s, s, 0f, textures.radialGlow, 0f, 0f, 0f, 0.46f)
                 }
-                var bossAlive = false
-                for (ei in floor.enemies.indices) {
-                    if (floor.enemies[ei].kind.isBoss) { bossAlive = true; break }
-                }
-                if (!bossAlive) {
-                    val pulse = 0.35f + sin(time * 3.2f) * 0.12f
-                    drawGroundSprite(floor.stairsX, 0.03f, floor.stairsZ, 1.55f, 1.55f, 0f, textures.radialGlow, 0.92f, 0.66f, 0.28f, pulse)
+                if (!isCatacombs) {
+                    var bossAlive = false
+                    for (ei in floor.enemies.indices) {
+                        if (floor.enemies[ei].kind.isBoss) { bossAlive = true; break }
+                    }
+                    if (!bossAlive) {
+                        val pulse = 0.35f + sin(time * 3.2f) * 0.12f
+                        drawGroundSprite(floor.stairsX, 0.03f, floor.stairsZ, 1.55f, 1.55f, 0f, textures.radialGlow, 0.92f, 0.66f, 0.28f, pulse)
+                    }
                 }
             }
 
@@ -2079,12 +2251,26 @@ class IsometricGLRenderer(
         lit.drawBatched(cm.treeCache.getOrBuildBush(np.variant), modelMatrix, activeVp, textures.oakBark, 1f, 1f, 1f, 0.04f, 0f, alphaCutoff = 0f)
     }
 
+    private fun isHiddenInCatacombRoom(x: Float, z: Float, cat: CatacombData?): Boolean {
+        if (cat == null) return false
+        val rooms = cat.rooms
+        for (i in rooms.indices) {
+            val r = rooms[i]
+            if (r.fogAlpha > 0.85f && x >= r.minX && x <= r.maxX && z >= r.minY && z <= r.maxY) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun isHiddenInUnenteredRoom(
         x: Float,
         z: Float,
         l1: com.example.game.Level1Data?,
+        cat: CatacombData?,
         dbg: Level1RuntimeDebugState
     ): Boolean {
+        if (cat != null) return isHiddenInCatacombRoom(x, z, cat)
         if (l1 == null || !dbg.roomFogEnabled) return false
         if (cutawayController.cryptInteriorFogAlpha > 0.85f) {
             val c = l1.crypt
@@ -2872,7 +3058,9 @@ class IsometricGLRenderer(
         try {
             val floor = simulation.floor
             val l1 = floor.level1
+            val cat = floor.catacomb
             val cm = cemeteryMeshes
+            val cmCat = catacombMeshes
             if (l1 != null && cm != null) {
                 val shPad = ShadowMap.DEFAULT_HALF_EXTENT + 2.5f
                 val crypt = l1.crypt
@@ -2894,6 +3082,20 @@ class IsometricGLRenderer(
                     drawStaticLit(cm.storeWallWest, textures.brickPillar, 1f, 1f, 1f, 0f)
                     drawStaticLit(cm.storeWallEast, textures.brickPillar, 1f, 1f, 1f, 0f)
                     drawStaticLit(cm.storeRoofMesh, textures.weatheredWood, 1f, 1f, 1f, 0f)
+                }
+            } else if (cat != null && cmCat != null) {
+                val shRad = ShadowMap.DEFAULT_HALF_EXTENT + 2.5f
+                val chunks = cmCat.chunks
+                for (ci in chunks.indices) {
+                    val ch = chunks[ci]
+                    val cdx = ch.centerX - heroX
+                    val cdz = ch.centerZ - heroZ
+                    val maxR = shRad + ch.boundingRadius
+                    if (cdx * cdx + cdz * cdz > maxR * maxR) continue
+                    ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallLower1mMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallUpperCutMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 1f, 1f, 1f, 0f) }
                 }
             } else {
                 dungeonMeshes?.let { dm ->
@@ -2978,7 +3180,22 @@ class IsometricGLRenderer(
                         val dx = o.x - heroX; val dz = o.z - heroZ
                         if (dx * dx + dz * dz > obsSq) continue
                         if (l1 != null) envRenderer.drawLevel1Obstacle(lit, activeVp, o, floor.terrainHeightAtSim(o.x, o.z), time)
-                        else drawObstacle(o, time)
+                        else if (cat != null) {
+                            if (o.kind == ObstacleKind.CATACOMB_DOOR ||
+                                o.kind == ObstacleKind.CATACOMB_LOCKED_DOOR ||
+                                o.kind == ObstacleKind.CATACOMB_PRISON_GATE ||
+                                o.kind == ObstacleKind.CATACOMB_EXIT_DOOR ||
+                                o.kind == ObstacleKind.CATACOMB_BARRICADE ||
+                                o.kind == ObstacleKind.CATACOMB_DUMMY ||
+                                o.kind == ObstacleKind.CATACOMB_WARDROBE ||
+                                o.kind == ObstacleKind.CATACOMB_WEAPON_RACK ||
+                                o.kind == ObstacleKind.CATACOMB_SAFE
+                            ) {
+                                if (!isHiddenInCatacombRoom(cat, o.x, o.z)) {
+                                    envRenderer.drawCatacombDynamicObstacle(lit, activeVp, o, time, false)
+                                }
+                            }
+                        } else drawObstacle(o, time)
                     }
                     val propSq = 10.5f * 10.5f
                     for (pi in floor.props.indices) {

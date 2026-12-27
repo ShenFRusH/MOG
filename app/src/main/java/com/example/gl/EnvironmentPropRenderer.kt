@@ -505,6 +505,7 @@ internal class EnvironmentPropRenderer(
                 emitCylRot(w * 0.14f, h * 0.82f, d * 0.22f, d * 0.42f, d * 1.15f, d * 0.42f, textures.oakBark, 0.68f, 0.58f, 0.47f, 0.04f, pitchLocal = 38f, rollLocal = -22f)
             }
             ObstacleKind.WALL_SEGMENT, ObstacleKind.TREE_TRUNK -> Unit
+            else -> Unit
         }
     }
 
@@ -669,4 +670,168 @@ internal class EnvironmentPropRenderer(
         Matrix.scaleM(model, 0, 0.92f, 0.92f, 0.92f)
         lit.draw(textures.shovelMesh, model, vpMatrix, textures.shovelTex, 0.94f, 0.92f, 0.88f, 0.44f, 0f)
     }
+
+    /**
+     * Renders dynamic, breakable, or interactive Level 2 Catacomb obstacles
+     * (doors, prison gates, exit lock, barricades, training dummies, wardrobes, weapon racks, safes).
+     */
+    fun drawCatacombDynamicObstacle(
+        lit: LitProgram,
+        vpMatrix: FloatArray,
+        o: ObstacleSim,
+        time: Float,
+        isSearched: Boolean
+    ) {
+        val w = o.halfW * 2f
+        val d = o.halfD * 2f
+        val h = o.height.coerceAtLeast(1.1f)
+        val horiz = w >= d
+        val span = if (horiz) w else d
+        val thick = (if (horiz) d else w).coerceIn(0.14f, 0.28f)
+        val yawDeg = o.rotY * (180f / PI.toFloat())
+        val shakeX = if (o.hitShake > 0f && o.alive) sin(time * 66f + o.id) * 0.04f * (o.hitShake / 0.16f) else 0f
+        val shakeZ = if (o.hitShake > 0f && o.alive) cos(time * 54f + o.id) * 0.03f * (o.hitShake / 0.16f) else 0f
+        val flash = if (o.hitShake > 0.06f && o.alive) 0.18f else 0f
+
+        when (o.kind) {
+            ObstacleKind.CATACOMB_DOOR,
+            ObstacleKind.CATACOMB_LOCKED_DOOR,
+            ObstacleKind.CATACOMB_EXIT_DOOR -> {
+                val isLocked = o.kind == ObstacleKind.CATACOMB_LOCKED_DOOR
+                val isExit = o.kind == ObstacleKind.CATACOMB_EXIT_DOOR
+                if (!o.alive && isLocked) {
+                    drawLevel1ObstacleDebris(lit, vpMatrix, o, 0f)
+                    return
+                }
+                val doorYaw = (if (horiz) 0f else 90f) + if (!o.alive) 86f else 0f
+                val pivotOffX = if (!o.alive) (if (horiz) -span * 0.45f else 0f) else 0f
+                val pivotOffZ = if (!o.alive) (if (horiz) 0f else -span * 0.45f) else 0f
+                val bx = o.x + shakeX + pivotOffX
+                val bz = o.z + shakeZ + pivotOffZ
+                val leafShift = if (!o.alive) span * 0.45f else 0f
+                val doorH = h.coerceAtMost(2.35f)
+                val tex = when {
+                    isExit -> textures.cryptGate
+                    isLocked -> textures.storehouseDoor
+                    else -> textures.weatheredWood
+                }
+                val tr = if (isExit) 0.72f else if (isLocked) 0.78f else 0.88f
+                val tg = if (isExit) 0.68f else if (isLocked) 0.72f else 0.80f
+                val tb = if (isExit) 0.66f else if (isLocked) 0.68f else 0.70f
+
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, bx, doorH * 0.5f, bz)
+                Matrix.rotateM(model, 0, doorYaw, 0f, 1f, 0f)
+                Matrix.translateM(model, 0, leafShift, 0f, 0f)
+                Matrix.scaleM(model, 0, span, doorH, thick)
+                lit.draw(cube, model, vpMatrix, tex, tr, tg, tb, if (isExit) 0.25f else 0.12f, flash)
+
+                // Iron cross-straps and lock badge
+                for (bandY in floatArrayOf(0.28f, 0.72f)) {
+                    Matrix.setIdentityM(model, 0)
+                    Matrix.translateM(model, 0, bx, doorH * bandY, bz)
+                    Matrix.rotateM(model, 0, doorYaw, 0f, 1f, 0f)
+                    Matrix.translateM(model, 0, leafShift, 0f, 0f)
+                    Matrix.scaleM(model, 0, span * 1.01f, 0.11f, thick + 0.04f)
+                    lit.draw(cube, model, vpMatrix, textures.rustedIron, 0.60f, 0.56f, 0.52f, 0.55f, flash)
+                }
+                if (isExit || isLocked) {
+                    val badgeR = if (isExit) 0.96f else 0.68f
+                    val badgeG = if (isExit) 0.78f else 0.64f
+                    val badgeB = if (isExit) 0.28f else 0.60f
+                    Matrix.setIdentityM(model, 0)
+                    Matrix.translateM(model, 0, bx, doorH * 0.48f, bz)
+                    Matrix.rotateM(model, 0, doorYaw, 0f, 1f, 0f)
+                    Matrix.translateM(model, 0, leafShift + span * 0.26f, 0f, 0f)
+                    Matrix.scaleM(model, 0, 0.18f, 0.22f, thick + 0.07f)
+                    lit.draw(cube, model, vpMatrix, textures.rustedIron, badgeR, badgeG, badgeB, 0.72f, flash)
+                }
+            }
+            ObstacleKind.CATACOMB_PRISON_GATE -> {
+                val gateH = h.coerceAtMost(2.35f)
+                val gateYaw = (if (horiz) 0f else 90f) + if (!o.alive) 86f else 0f
+                val pivotOffX = if (!o.alive) (if (horiz) -span * 0.45f else 0f) else 0f
+                val pivotOffZ = if (!o.alive) (if (horiz) 0f else -span * 0.45f) else 0f
+                val bx = o.x + pivotOffX
+                val bz = o.z + pivotOffZ
+                val leafShift = if (!o.alive) span * 0.45f else 0f
+
+                for (railY in floatArrayOf(0.16f, gateH * 0.5f, gateH - 0.16f)) {
+                    Matrix.setIdentityM(model, 0)
+                    Matrix.translateM(model, 0, bx, railY, bz)
+                    Matrix.rotateM(model, 0, gateYaw, 0f, 1f, 0f)
+                    Matrix.translateM(model, 0, leafShift, 0f, 0f)
+                    Matrix.scaleM(model, 0, span, 0.07f, 0.08f)
+                    lit.draw(cube, model, vpMatrix, textures.iron, 0.54f, 0.54f, 0.56f, 0.60f, 0f)
+                }
+                val bars = 6
+                for (bi in 0..bars) {
+                    val off = -span * 0.44f + (span * 0.88f) * bi / bars.toFloat()
+                    Matrix.setIdentityM(model, 0)
+                    Matrix.translateM(model, 0, bx, gateH * 0.5f, bz)
+                    Matrix.rotateM(model, 0, gateYaw, 0f, 1f, 0f)
+                    Matrix.translateM(model, 0, leafShift + off, 0f, 0f)
+                    Matrix.scaleM(model, 0, 0.055f, gateH, 0.055f)
+                    lit.draw(cylinder, model, vpMatrix, textures.rustedIron, 0.50f, 0.50f, 0.52f, 0.62f, 0f)
+                }
+            }
+            ObstacleKind.CATACOMB_BARRICADE -> {
+                if (!o.alive) {
+                    drawLevel1ObstacleDebris(lit, vpMatrix, o, 0f)
+                    return
+                }
+                val bx = o.x + shakeX
+                val bz = o.z + shakeZ
+                val barLen = maxOf(w, d)
+                drawLitBoxLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, 0f, 0.36f, 0f, barLen, 0.16f, 0.16f, textures.weatheredWood, 0.78f, 0.66f, 0.52f, 0.06f)
+                drawLitBoxLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, 0f, 0.76f, 0f, barLen * 0.96f, 0.15f, 0.15f, textures.weatheredWood, 0.74f, 0.62f, 0.48f, 0.06f)
+                drawLitBoxLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, -barLen * 0.28f, 0.52f, 0f, 0.16f, 1.15f, 0.16f, textures.oakBark, 0.68f, 0.56f, 0.44f, 0.05f, rollDeg = 22f)
+                drawLitBoxLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, barLen * 0.28f, 0.52f, 0f, 0.16f, 1.15f, 0.16f, textures.oakBark, 0.68f, 0.56f, 0.44f, 0.05f, rollDeg = -22f)
+            }
+            ObstacleKind.CATACOMB_DUMMY -> {
+                if (!o.alive) {
+                    drawLevel1ObstacleDebris(lit, vpMatrix, o, 0f)
+                    return
+                }
+                val bx = o.x + shakeX
+                val bz = o.z + shakeZ
+                drawLitCylLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, 0f, 0.78f, 0f, 0.16f, 1.56f, textures.oakBark, 0.72f, 0.60f, 0.46f, 0.05f)
+                drawLitCylLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, 0f, 0.96f, 0f, 0.44f, 0.62f, heroTextures.linen, 0.86f, 0.78f, 0.62f, 0.04f)
+                drawLitBoxLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, 0f, 1.24f, 0f, 0.96f, 0.11f, 0.11f, textures.weatheredWood, 0.80f, 0.68f, 0.52f, 0.05f)
+                drawLitCylLocal(lit, vpMatrix, bx, 0f, bz, yawDeg, 0f, 1.54f, 0f, 0.30f, 0.28f, textures.rustedIron, 0.62f, 0.60f, 0.58f, 0.48f)
+            }
+            ObstacleKind.CATACOMB_WARDROBE -> {
+                val wh = h.coerceIn(1.5f, 2.0f)
+                val shade = if (isSearched) 0.64f else 0.88f
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, wh * 0.5f, 0f, w, wh, d, textures.weatheredWood, shade, shade * 0.86f, shade * 0.72f, 0.10f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, wh - 0.06f, 0f, w * 1.06f, 0.10f, d * 1.06f, textures.oakBark, shade * 0.85f, shade * 0.72f, shade * 0.58f, 0.08f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, -w * 0.08f, wh * 0.52f, d * 0.52f, 0.05f, 0.14f, 0.04f, textures.rustedIron, 0.82f, 0.74f, 0.48f, 0.60f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, w * 0.08f, wh * 0.52f, d * 0.52f, 0.05f, 0.14f, 0.04f, textures.rustedIron, 0.82f, 0.74f, 0.48f, 0.60f)
+            }
+            ObstacleKind.CATACOMB_WEAPON_RACK -> {
+                val rh = h.coerceIn(1.2f, 1.55f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, -w * 0.42f, rh * 0.5f, 0f, 0.10f, rh, d * 0.7f, textures.oakBark, 0.74f, 0.62f, 0.50f, 0.06f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, w * 0.42f, rh * 0.5f, 0f, 0.10f, rh, d * 0.7f, textures.oakBark, 0.74f, 0.62f, 0.50f, 0.06f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, rh * 0.34f, 0f, w, 0.09f, d * 0.6f, textures.weatheredWood, 0.84f, 0.72f, 0.58f, 0.08f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, rh * 0.78f, 0f, w, 0.09f, d * 0.6f, textures.weatheredWood, 0.84f, 0.72f, 0.58f, 0.08f)
+                if (!isSearched) {
+                    drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, -w * 0.18f, rh * 0.56f, 0.05f, 0.07f, 0.92f, 0.04f, textures.iron, 0.78f, 0.80f, 0.84f, 0.72f, rollDeg = 10f)
+                    drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, w * 0.16f, rh * 0.56f, 0.05f, 0.07f, 0.88f, 0.04f, textures.iron, 0.76f, 0.78f, 0.82f, 0.72f, rollDeg = -8f)
+                }
+            }
+            ObstacleKind.CATACOMB_SAFE -> {
+                val sh = h.coerceIn(0.85f, 1.25f)
+                val isOfficerSafe = o.variant == 1
+                val bodyShade = if (isSearched) 0.44f else 0.58f
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, sh * 0.5f, 0f, w, sh, d, textures.iron, bodyShade, bodyShade, bodyShade + 0.04f, 0.58f)
+                val trimR = if (isOfficerSafe && !isSearched) 0.98f else 0.68f
+                val trimG = if (isOfficerSafe && !isSearched) 0.80f else 0.64f
+                val trimB = if (isOfficerSafe && !isSearched) 0.30f else 0.58f
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, sh * 0.54f, d * 0.52f, w * 0.24f, sh * 0.24f, 0.06f, textures.rustedIron, trimR, trimG, trimB, 0.78f)
+                drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, w * 0.24f, sh * 0.50f, d * 0.52f, 0.07f, 0.18f, 0.06f, textures.rustedIron, trimR, trimG, trimB, 0.74f)
+            }
+            else -> Unit
+        }
+    }
 }
+

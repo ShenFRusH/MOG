@@ -1,5 +1,23 @@
 # Technical Changelog
 
+## 2026-12-27 — Level 2 «Катакомбы» (v1.3.0)
+### Summary
+Implemented procedural Level 2 «Катакомбы» (`Biome.CATACOMBS`, `floorNumber == 2`, version `1.3.0`) connected seamlessly from Level 1 Crypt's descending staircase without altering Level 1 cemetery gameplay or `signingConfigs`. Includes deterministic `96x96` dungeon generation with 3-4 turn spine + dead-end branches, 6 room archetypes with >= 3 variants each and 1.5 m clearance validation, distance-activated `GroupSpawn` patrols & garrisons, destructible barricades/dummies/locked storage doors, Officer Office safe/key gating, Prison bar-sight & per-room fog-of-war, physical `0.20x0.25m` exit stairs, OpenGL chunked 3D cutaway rendering + wall-occlusion masks, cleaned Russian debug menu (`CatacombUnifiedDebugContent`), interactive Canvas top-down map (`CatacombMapDialog`), and automated 500-seed & simulation unit tests.
+
+### Code Changes
+- **New files**:
+  - `app/src/main/java/com/example/game/CatacombConfig.kt` — compact modular configs (`<= 20` fields/class) and Catacomb entities/reports.
+  - `app/src/main/java/com/example/game/CatacombRooms.kt` — room variant templates and BFS >= 1.5 m clearance verification.
+  - `app/src/main/java/com/example/game/CatacombGenerator.kt` — deterministic 96x96 generator, validator, and 500-seed stress harness.
+  - `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt` — 16x16 chunked mesh builder, 1.0m/2.5m wall split, exit shaft & physical stairs, fog quads.
+- **Modified files**:
+  - `gradle.properties`: Bumped `app.versionMajor=1, app.versionMinor=3, app.versionPatch=0, app.versionStage=catacombs`.
+  - `app/src/main/java/com/example/game/DungeonGenerator.kt` & `DungeonSimulation.kt`: Routed `floorNumber == 2` to `CatacombGenerator`, connected Level 1 crypt fade transition -> Level 2, added room FoW + Prison bar-sight (`0.50f`), doors/wardrobes/weapon racks/safes/Officer Key interactions, exit stair descent -> `level2Ended`, and `getCatacombMapSnapshot()`.
+  - `app/src/main/java/com/example/game/SimEntities.kt` & `app/src/main/java/com/example/model/GameModels.kt`: Added Catacomb obstacle kinds (`200/120/60` HP destructibles), `HeroSim.hasCatacombKey` / `level2Ended`, `InteractPrompt` subtypes, and `CatacombMapSnapshot` DTOs.
+  - `app/src/main/java/com/example/gl/WallLightMaskBuilder.kt`, `EnvironmentPropRenderer.kt`, `IsometricGLRenderer.kt`: Added Catacomb wall-occlusion baking/rebaking, dynamic obstacles & shadow pass, `moonIntensity = 0f`, chunk culling, and room fog overlays.
+  - `app/src/main/res/values/strings.xml`, `app/src/main/java/com/example/viewmodel/GameViewModel.kt`, `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`, `DevMenuSheet.kt`, `GameScreen.kt`, `MainActivity.kt`: Added Russian prompts/badges/end screen, cleaned debug drawer & `CatacombMapDialog`.
+  - `app/src/test/java/com/example/DungeonAndRpgTest.kt`: Updated Level 1 crypt descent test for Level 2 transition and added 5 Catacomb tests (determinism, structure/safe-zone, 500-seed stress, FoW/bars, destructibles/key/exit).
+
 ## 2026-12-26 — Physical Descending Crypt Staircase & Duplicate Block Cleanup
 ### Summary
 Replaced the flat-walked Level 1 crypt staircase with a real physical 3D descending staircase (14 steps, exact `0.20m` rise × `0.25m` tread length, descending from `0.00m` to `-2.80m`) with terrain cutout, distinct dark risers and cut-stone treads, grounded step-by-step physics, sideways ledge guard, and automatic fade-to-black transition triggered deep inside the staircase (without creating the next location). Also removed 5 accidental duplicate blocks introduced prior to resuming.

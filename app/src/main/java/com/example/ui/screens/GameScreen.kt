@@ -36,8 +36,11 @@ import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMartialArts
 import androidx.compose.material.icons.filled.Stairs
@@ -71,12 +74,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.CATACOMB_DEFAULT_CONFIG
+import com.example.game.CatacombDebugConfig
 import com.example.game.DungeonSimulation
 import com.example.game.Level1RuntimeDebugState
 import com.example.game.QualityMode
 import com.example.gl.HeroPreviewController
 import com.example.gl.IsometricGameView
 import com.example.gl.SoakTestLogger
+import com.example.model.CatacombMapSnapshot
 import com.example.model.FloatingTextKind
 import com.example.model.GameOverlay
 import com.example.model.HeroOrigin
@@ -85,6 +91,7 @@ import com.example.model.InteractPrompt
 import com.example.model.PerfMetricsSnapshot
 import com.example.model.PerkId
 import com.example.model.StatAttribute
+import com.example.ui.components.CatacombMapDialog
 import com.example.ui.components.CombatActionButton
 import com.example.ui.components.CurrencyPill
 import com.example.ui.components.GearItemIcon
@@ -161,7 +168,17 @@ fun GameScreen(
     onToggleSoakTest: () -> Unit = {},
     onJump: () -> Unit = {},
     onResetSandbox: () -> Unit = {},
-    onExitSandbox: () -> Unit = {}
+    onExitSandbox: () -> Unit = {},
+    catacombConfig: CatacombDebugConfig = CATACOMB_DEFAULT_CONFIG,
+    catacombMapSnapshot: CatacombMapSnapshot? = null,
+    onUpdateCatacombConfig: (CatacombDebugConfig) -> Unit = {},
+    onResetCatacombConfig: () -> Unit = {},
+    onRegenerateCatacomb: (Long?) -> Unit = {},
+    onJumpToLevel2: (Long?) -> Unit = {},
+    onShowCatacombMap: () -> Unit = {},
+    onCloseCatacombMap: () -> Unit = {},
+    onRefreshCatacombMap: () -> Unit = {},
+    onRestartLevel2: () -> Unit = {}
 ) {
     BackHandler(enabled = overlay is GameOverlay.None) {
         onOpenPause()
@@ -339,6 +356,34 @@ fun GameScreen(
                         }
 
                         CurrencyPill(gold = hud.runGold, iron = hud.runIron, compact = true)
+
+                        if (hud.isLevel2 && hud.hasCatacombKey) {
+                            Surface(
+                                color = ObsidianVoid.copy(alpha = 0.78f),
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(1.dp, BrassBright),
+                                modifier = Modifier.testTag("hud_officer_key_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VpnKey,
+                                        contentDescription = null,
+                                        tint = BrassBright,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.hud_officer_key_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrassBright,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Top-right: FPS badge, Bag, and Pause
@@ -690,6 +735,40 @@ fun GameScreen(
                             BrassBright,
                             Icons.Filled.Hardware
                         )
+                        is InteractPrompt.OpenCatacombDoor -> Triple(
+                            stringResource(
+                                if (prompt.isPrisonGate) R.string.hud_open_prison_gate_prompt
+                                else R.string.hud_open_catacomb_door_prompt
+                            ),
+                            BrassBright,
+                            Icons.Filled.LockOpen
+                        )
+                        is InteractPrompt.UnlockCatacombExit -> Triple(
+                            stringResource(
+                                if (prompt.hasKey) R.string.hud_unlock_catacomb_exit_prompt
+                                else R.string.hud_need_officer_key_prompt
+                            ),
+                            if (prompt.hasKey) BrassBright else CrimsonBright,
+                            if (prompt.hasKey) Icons.Filled.VpnKey else Icons.Filled.Lock
+                        )
+                        is InteractPrompt.SearchWardrobe -> Triple(
+                            stringResource(R.string.hud_search_wardrobe_prompt),
+                            AntiqueBrass,
+                            Icons.Filled.Search
+                        )
+                        is InteractPrompt.SearchWeaponRack -> Triple(
+                            stringResource(R.string.hud_search_weapon_rack_prompt),
+                            AntiqueBrass,
+                            Icons.Filled.Search
+                        )
+                        is InteractPrompt.OpenSafe -> Triple(
+                            stringResource(
+                                if (prompt.isOfficerSafe) R.string.hud_open_officer_safe_prompt
+                                else R.string.hud_open_safe_prompt
+                            ),
+                            BrassBright,
+                            Icons.Filled.VpnKey
+                        )
                     }
                     Surface(
                         modifier = Modifier
@@ -857,6 +936,13 @@ fun GameScreen(
                         onRunStressTest = onRunStressTest,
                         soakActive = soakActive,
                         onToggleSoakTest = onToggleSoakTest,
+                        catacombConfig = catacombConfig,
+                        catacombSeed = if (hud.isLevel2) hud.catacombSeed else dbg.seed,
+                        onUpdateCatacombConfig = onUpdateCatacombConfig,
+                        onResetCatacombConfig = onResetCatacombConfig,
+                        onRegenerateCatacomb = onRegenerateCatacomb,
+                        onJumpToLevel2 = onJumpToLevel2,
+                        onShowCatacombMap = onShowCatacombMap,
                         modifier = if (isCompactPortrait) {
                             Modifier
                                 .align(Alignment.BottomStart)
@@ -1046,6 +1132,62 @@ fun GameScreen(
                     }
                 }
             }
+        }
+
+        // Level 2 Catacombs fade-to-black & end-of-location overlay
+        if (hud.level2FadeAlpha > 0.01f || hud.isLevel2Ended) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (hud.isLevel2Ended) 1f else hud.level2FadeAlpha.coerceIn(0f, 1f)))
+                    .safeDrawingPadding()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hud.isLevel2Ended) {
+                    GothicPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 380.dp)
+                            .testTag("level2_end_overlay"),
+                        borderColor = AntiqueBrass
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.level2_end_title),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = BrassBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = stringResource(R.string.level2_end_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AshLinen
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            IronPrimaryButton(
+                                text = stringResource(R.string.level2_end_restart),
+                                onClick = onRestartLevel2,
+                                icon = Icons.Filled.Refresh,
+                                modifier = Modifier.fillMaxWidth(),
+                                tag = "level2_restart_button"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (catacombMapSnapshot != null) {
+            CatacombMapDialog(
+                mapSnapshot = catacombMapSnapshot,
+                onDismiss = onCloseCatacombMap,
+                onRefresh = onRefreshCatacombMap
+            )
         }
     }
 }

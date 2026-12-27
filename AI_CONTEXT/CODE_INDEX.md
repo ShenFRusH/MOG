@@ -40,16 +40,28 @@
   - Key lifecycle & loop: `startSandbox()`, `startNewRun(chosenOrigin, upgrades)`, `loadFloorInternal(...)`, `step(rawDt: Float)`.
   - AI & grouping: `updateGroupActivation(dt: Float)` (single linear pass with primitive scratch arrays), `updateEnemies(dt: Float, audioQueue)`, `smoothWolfMove(...)` (exponential steering, velocity & yaw smoothing).
   - Loot & interactions: `onEnemyKilled(...)` (species-specific loot tables), `InteractPrompt.DigGrave` handling in `computeInteractPromptInternal()` / `triggerInteract()`.
-  - Crypt stair trigger & collision: automatic transition deep inside the descending crypt stairwell (`hero.y <= floorZ - stairDrop * stairTriggerDepthFrac`); `canStandWithoutProps()` allows up/down walking on discrete descending stairs (`stepRise <= maxStepUpHeightM`) while blocking sideways drops off crypt ledges.
+  - Crypt stair trigger & collision: automatic transition deep inside the descending crypt stairwell (`hero.y <= floorZ - stairDrop * stairTriggerDepthFrac`) fades to black and calls `loadFloorInternal(2)` (`Biome.CATACOMBS`).
+  - Catacombs (Level 2) APIs: `updateCatacombConfig(cfg)`, `jumpToLevel2(newSeed, cfg)`, `regenerateLevel2(newSeed, cfg)`, `getCatacombMapSnapshot()`, `updateCatacombFog(dt, instant)`, `hasCatacombSight(...)`, plus `OpenCatacombDoor`, `UnlockCatacombExit`, `SearchWardrobe`, `SearchWeaponRack`, `OpenSafe`, destructible doors (`200f`), barricades (`120f`), dummies (`60f`), and automatic `level2Ended` on exit stair descent.
   - Spatial collision grid (2.0 m cells): `ensureCollisionSpatialGrid()`, called inside `startSandbox()`, `loadFloorInternal()`, and `canStandWithoutProps(...)` / `canStepTo(...)`. Also prewarms `ensureLevel1NavGrid(EnemyKind.HOUND.radius)` in `loadFloorInternal()`.
+
+### `CatacombConfig.kt`, `CatacombRooms.kt`, `CatacombGenerator.kt`
+- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`): strictly `<= 20` fields per class.
+- `CatacombRoomType` (`START`, `STORAGE`, `RUBBLE`, `PRISON`, `LATRINE`, `GREAT_HALL`, `OFFICER_OFFICE`, `EXIT_ALCOVE`), `CatacombDoorKind` (`WOOD_UNLOCKED`, `STORAGE_LOCKED`, `PRISON_BAR_GATE`, `EXIT_KEY_LOCKED`).
+- `CatacombRooms.populateRoom(...)` & `findUnreachableInteractableOrExit(...)`: 3+ variants per room type enforcing `>= 1.5 m` unobstructed paths.
+- `CatacombGenerator.generate(seed, tuning, cfg)`, `generateWithReport(...)`, `run500SeedStressTest(...)`: deterministic 96x96 Catacomb layout with `GroupSpawn` patrols (`populationMultiplier`, `strongShareScale`), 12 m spawn safe zone, BFS reachability without Exit Door, and `< 2000 ms` timing guard.
 
 ## `com.example.gl`
 
-### `IsometricGLRenderer.kt`
+### `CatacombMeshBuilder.kt` & `WallLightMaskBuilder.kt`
+- `CatacombChunkGeometry(chunkX, chunkZ, minX, minZ, maxX, maxZ, floorMesh, lowerWallMesh, upperWallMesh)` & `CatacombMeshSet`.
+- `CatacombMeshBuilder.build(floor)`: builds 16x16 culled terrain/wall chunks (camera-side `1.0 m` `lowerWallMesh`, `2.5 m` cone-cut `upperWallMesh`, exit pit cutout, `0.20x0.25 m` stone exit stairs, and per-room fog overlay quads).
+- `WallLightMaskBuilder.bakeCatacomb(cat)`: rasterizes wall/closed-door occlusion texture (`updateCatacombWallLightMask` updates on `cat.stateVersion` changes).
+
+### `IsometricGLRenderer.kt` & `EnvironmentPropRenderer.kt`
 - `class IsometricGLRenderer` (`GLSurfaceView.Renderer`)
-  - Drives fixed-timestep simulation (`FixedTimestepAccumulator`), pose interpolation, `CutawayController`, dynamic torch slots (`updateEnvTorchLightSlots`), single-pass enemy visibility cache (`visibleEnemyIndices`), shadow pass, terrain pass, lit PBR pass, ground fog pass, and unlit VFX pass.
-  - Caches `cryptGateObsIdx` & `storeDoorObsIdx` on `builtGenerationId` change instead of scanning `floor.obstacles` every frame.
-  - `renderShadowPass(...)` culls distant `crypt*` / `store*` meshes against `ShadowMap.DEFAULT_HALF_EXTENT + 2.5f`; throttles enemy-only shadow rebuilds to 30 Hz with jitter deadzone (`> 0.006f` m, `> 0.025f` rad, `vx^2+vz^2 > 0.0004f`).
+  - Drives fixed-timestep simulation (`FixedTimestepAccumulator`), pose interpolation, `CutawayController`, dynamic torch slots (`updateEnvTorchLightSlots`), single-pass enemy visibility cache (`visibleEnemyIndices`), shadow pass (including Level 2 dynamic obstacle shadows), terrain pass, lit PBR pass, ground fog pass, and unlit VFX pass.
+  - Level 2 rendering: `moonIntensity = 0f` underground, dynamic chunk frustum/distance culling, per-room `fogAlpha` overlays (`Prison` at `0.50f` through bars), dynamic `WallLightMaskBuilder.bakeCatacomb` rebaking.
+- `EnvironmentPropRenderer.drawCatacombDynamicObstacle(...)`: renders Catacomb doors, prison bars, wardrobes, shelves, weapon racks, barricades, training dummies, and safes (gold highlight for Officer Safe).
 
 ### `Shaders.kt`, `MeshBuilder.kt`, `BatchedGlMesh.kt`
 - `class LitProgram` — manages PBR uniforms, cutaway uniforms, material normal/ORM lookup, and `aColorConstReady: Boolean` state cache (reset in `resetFrameState()`).
@@ -63,3 +75,8 @@
 ### `PerfProfiler.kt` & `PerfMath.kt`
 - `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, GC/alloc tracking.
 - `object PerfMath` — `extractFrustumPlanes`, `isSphereInFrustum`, `shouldRebuildShadowMap`.
+
+## `com.example.ui` & `com.example.viewmodel`
+- `GameViewModel`: manages `catacombConfig`, `catacombMapSnapshot`, `updateCatacombConfig`, `resetCatacombConfig`, `jumpToLevel2`, `regenerateLevel2`, `openCatacombMap`, `refreshCatacombMap`, `closeCatacombMap`, `runCatacomb500SeedStressTest`.
+- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified cleaned Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state + `CatacombMapDialog` top-down Canvas map).
+- `GameScreen.kt` & `MainActivity.kt`: Level 2 officer key HUD pill, Russian interaction prompts (`OpenCatacombDoor`, `UnlockCatacombExit`, `SearchWardrobe`, `SearchWeaponRack`, `OpenSafe`), Level 2 fade/end overlay, and `CatacombMapDialog` wiring.

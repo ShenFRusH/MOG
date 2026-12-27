@@ -182,10 +182,14 @@ object DungeonGenerator {
     fun generate(
         floorNumber: Int,
         seed: Long,
-        tuning: DevTuningConfig = DevTuningConfig.DEFAULT
+        tuning: DevTuningConfig = DevTuningConfig.DEFAULT,
+        catacombCfg: CatacombDebugConfig = CATACOMB_DEFAULT_CONFIG
     ): DungeonFloor {
         if (floorNumber == 1) {
             return Level1CemeteryGenerator.generate(seed, tuning, LEVEL1_CONFIG)
+        }
+        if (floorNumber == 2) {
+            return CatacombGenerator.generate(seed, tuning, catacombCfg)
         }
         val w = 24
         val h = 24

@@ -179,7 +179,24 @@ enum class ObstacleKind(val material: ObstacleMaterial) {
     GRAVE_STONE(ObstacleMaterial.STONE),
     BOULDER(ObstacleMaterial.STONE),
     STUMP(ObstacleMaterial.WOOD),
-    FALLEN_LOG(ObstacleMaterial.WOOD)
+    FALLEN_LOG(ObstacleMaterial.WOOD),
+    CATACOMB_DOOR(ObstacleMaterial.WOOD),
+    CATACOMB_LOCKED_DOOR(ObstacleMaterial.WOOD),
+    CATACOMB_PRISON_GATE(ObstacleMaterial.METAL),
+    CATACOMB_EXIT_DOOR(ObstacleMaterial.METAL),
+    CATACOMB_BARRICADE(ObstacleMaterial.WOOD),
+    CATACOMB_DUMMY(ObstacleMaterial.WOOD),
+    CATACOMB_SHELF(ObstacleMaterial.WOOD),
+    CATACOMB_PILLAR(ObstacleMaterial.STONE),
+    CATACOMB_DESK(ObstacleMaterial.WOOD),
+    CATACOMB_CHAIR(ObstacleMaterial.WOOD),
+    CATACOMB_BUNK(ObstacleMaterial.WOOD),
+    CATACOMB_LATRINE(ObstacleMaterial.WOOD),
+    CATACOMB_RUBBLE_DEBRIS(ObstacleMaterial.STONE),
+    CATACOMB_WARDROBE(ObstacleMaterial.WOOD),
+    CATACOMB_WEAPON_RACK(ObstacleMaterial.WOOD),
+    CATACOMB_SAFE(ObstacleMaterial.METAL),
+    CATACOMB_CELL_BARS(ObstacleMaterial.METAL)
 }
 
 class ObstacleSim(
@@ -364,13 +381,17 @@ class ObstacleSim(
         fun isDestructibleKind(kind: ObstacleKind): Boolean = when (kind) {
             ObstacleKind.WOOD_FENCE,
             ObstacleKind.STOREHOUSE_DOOR,
-            ObstacleKind.CRYPT_GATE -> true
+            ObstacleKind.CRYPT_GATE,
+            ObstacleKind.CATACOMB_LOCKED_DOOR,
+            ObstacleKind.CATACOMB_BARRICADE,
+            ObstacleKind.CATACOMB_DUMMY -> true
             else -> false
         }
 
         fun isPlayerOnlyDamageKind(kind: ObstacleKind): Boolean = when (kind) {
             ObstacleKind.STOREHOUSE_DOOR,
-            ObstacleKind.CRYPT_GATE -> true
+            ObstacleKind.CRYPT_GATE,
+            ObstacleKind.CATACOMB_LOCKED_DOOR -> true
             else -> false
         }
 
@@ -378,6 +399,9 @@ class ObstacleSim(
             ObstacleKind.WOOD_FENCE -> LEVEL1_CONFIG.woodFenceHp
             ObstacleKind.STOREHOUSE_DOOR -> LEVEL1_CONFIG.storehouseDoorHp
             ObstacleKind.CRYPT_GATE -> LEVEL1_CONFIG.cryptGateHp
+            ObstacleKind.CATACOMB_LOCKED_DOOR -> CATACOMB_DEFAULT_CONFIG.loot.storageDoorHp
+            ObstacleKind.CATACOMB_BARRICADE -> CATACOMB_DEFAULT_CONFIG.loot.barricadeHp
+            ObstacleKind.CATACOMB_DUMMY -> CATACOMB_DEFAULT_CONFIG.loot.dummyHp
             else -> 20f
         }
     }
@@ -881,6 +905,11 @@ class HeroSim(
     var level1ElapsedSec: Float = 0f,
     var level1NoteVisible: Boolean = false,
     var hasCryptKey: Boolean = false,
+    // Level 2 Catacombs Officer Key & Exit staircase state
+    var hasCatacombKey: Boolean = false,
+    var level2StairsTriggered: Boolean = false,
+    var level2FadeAlpha: Float = 0f,
+    var level2Ended: Boolean = false,
     // Melee auto-aim rapid turn state (v1.2.1)
     var autoAimTargetYaw: Float? = null,
     var autoAimTurnTimer: Float = 0f,
@@ -1164,7 +1193,8 @@ class DungeonFloor(
     val ramps: List<RampSurface> = emptyList(),
     val heightField: PolygonHeightField? = null,
     val groupSpawns: MutableList<GroupSpawn> = mutableListOf(),
-    val graveShovels: MutableList<GraveShovelSim> = mutableListOf()
+    val graveShovels: MutableList<GraveShovelSim> = mutableListOf(),
+    val catacomb: CatacombData? = null
 ) {
     val cellSizeMeters: Float get() = level1?.cellSize ?: 1.0f
 

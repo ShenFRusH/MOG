@@ -1897,15 +1897,20 @@ class DungeonAndRpgTest {
         assertTrue("Hero must remain grounded on descending crypt steps", !fellOnCryptStairs)
         assertTrue("Transition must NOT trigger near top/mid of crypt stairs", !earlyTrigger)
 
-        // Continue descending deep into the crypt staircase -> automatic fade-to-black transition
+        // Continue descending deep into the crypt staircase -> automatic fade-to-black transition to Level 2 Catacombs
+        var sawFadeOut = false
         repeat(90) {
             nowMs += 25L
             sim.step(0.025f)
+            if (sim.hero.level1FadeAlpha > 0.25f) sawFadeOut = true
         }
         input.setMove(0f, 0f)
         val endSnap = sim.buildHudSnapshot { _, _, _ -> null }
-        assertTrue("Walking deep into the crypt staircase must trigger fade to end prototype (y=${sim.hero.y}, triggered=${sim.hero.level1StairsTriggered}, fade=${endSnap.level1FadeAlpha})",
-            endSnap.level1FadeAlpha >= 0.99f && endSnap.isLevel1PrototypeEnded)
+        assertTrue("Expected Level 1 fade-to-black before Level 2 transition", sawFadeOut)
+        assertTrue(
+            "Walking deep into the crypt staircase must transition to Level 2 Catacombs (floor=${endSnap.floor}, isLevel2=${endSnap.isLevel2}, biome=${sim.floor.biome})",
+            endSnap.isLevel2 && endSnap.floor == 2 && sim.floor.biome == Biome.CATACOMBS && sim.floor.catacomb != null
+        )
     }
 
     @Test
@@ -4165,8 +4170,213 @@ class DungeonAndRpgTest {
         assertTrue("Wolf must close in and trigger windup without long stall", sawWindup)
         assertTrue("Wolf must enter retreat phase immediately after pouncing", sawRetreat)
     }
+
+    @Test
+    fun catacombGeneratorIsDeterministicBySeed() {
+        val cfg = com.example.game.CATACOMB_DEFAULT_CONFIG
+        val f1 = com.example.game.CatacombGenerator.generate(424242L, DevTuningConfig.DEFAULT, cfg)
+        val f2 = com.example.game.CatacombGenerator.generate(424242L, DevTuningConfig.DEFAULT, cfg)
+        val c1 = f1.catacomb!!
+        val c2 = f2.catacomb!!
+
+        assertEquals(c1.seed, c2.seed)
+        assertEquals(c1.rooms.size, c2.rooms.size)
+        assertEquals(c1.doors.size, c2.doors.size)
+        assertEquals(c1.startX, c2.startX, 0.001f)
+        assertEquals(c1.startZ, c2.startZ, 0.001f)
+        assertEquals(c1.exitX, c2.exitX, 0.001f)
+        assertEquals(c1.exitZ, c2.exitZ, 0.001f)
+        assertEquals(c1.officeSafeX, c2.officeSafeX, 0.001f)
+        assertEquals(c1.officeSafeZ, c2.officeSafeZ, 0.001f)
+        assertEquals(f1.groupSpawns.size, f2.groupSpawns.size)
+        assertTrue(f1.tiles.contentEquals(f2.tiles))
+    }
+
+    @Test
+    fun catacombGeneratorSatisfiesStructuralCountsAndExclusionZone() {
+        val cfg = com.example.game.CATACOMB_DEFAULT_CONFIG
+        for (s in listOf(1000L, 1017L, 7777L, 12345L, 99991L)) {
+            val (floor, report) = com.example.game.CatacombGenerator.generateWithReport(s, DevTuningConfig.DEFAULT, cfg)
+            assertTrue("Seed $s validation errors: ${report.errors}", report.ok)
+            val cat = floor.catacomb!!
+            assertEquals(96, floor.width)
+            assertEquals(96, floor.height)
+            assertEquals(Biome.CATACOMBS, floor.biome)
+            assertTrue("Start zone must be in south half (z=${cat.startZ})", cat.startZ > floor.height * 0.5f)
+
+            val offices = cat.rooms.filter { it.type == com.example.game.CatacombRoomType.OFFICER_OFFICE }
+            val prisons = cat.rooms.filter { it.type == com.example.game.CatacombRoomType.PRISON }
+            val greatHalls = cat.rooms.filter { it.type == com.example.game.CatacombRoomType.GREAT_HALL }
+            val storages = cat.rooms.filter { it.type == com.example.game.CatacombRoomType.STORAGE }
+            val rubbles = cat.rooms.filter { it.type == com.example.game.CatacombRoomType.RUBBLE }
+            val latrines = cat.rooms.filter { it.type == com.example.game.CatacombRoomType.LATRINE }
+            val exitDoors = cat.doors.filter { it.kind == com.example.game.CatacombDoorKind.EXIT_KEY_LOCKED }
+            val officerSafes = floor.obstacles.filter { it.kind == com.example.game.ObstacleKind.CATACOMB_SAFE && it.variant == 1 }
+
+            assertEquals(1, offices.size)
+            assertEquals(1, prisons.size)
+            assertEquals(1, exitDoors.size)
+            assertEquals(1, officerSafes.size)
+            assertTrue(greatHalls.size in 1..2)
+            assertTrue(storages.size in 2..4)
+            assertTrue(rubbles.size in 3..5)
+            assertTrue(latrines.size in 1..3)
+            assertTrue(report.prisonCellsCount in 6..10)
+
+            // Verify >= 12m safe exclusion around player spawn
+            for (g in floor.groupSpawns) {
+                for (m in g.members) {
+                    val dist = hypot(m.x - cat.startX, m.z - cat.startZ)
+                    assertTrue("Enemy spawned too close to start: ${dist}m at (${m.x},${m.z})", dist >= 12.0f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun catacomb500SeedStressTestZeroFailuresUnder2s() {
+        val rep = com.example.game.CatacombGenerator.run500SeedStressTest(
+            baseSeed = 1000L,
+            seedCount = 500,
+            tuning = DevTuningConfig.DEFAULT,
+            cfg = com.example.game.CATACOMB_DEFAULT_CONFIG
+        )
+        assertEquals("Failed seed ${rep.firstFailureSeed}: ${rep.firstFailureReason}", 0, rep.failedSeeds)
+        assertEquals(500, rep.passedSeeds)
+        assertTrue("Max generation time ${rep.maxMs}ms exceeded 2000ms limit", rep.maxMs < 2000L)
+    }
+
+    @Test
+    fun catacombFogStartsOpaqueAndPrisonOpensPartialOnGate() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        sim.jumpToLevel2(newSeed = 1000L)
+        val cat = sim.floor.catacomb!!
+
+        val prison = cat.rooms.first { it.type == com.example.game.CatacombRoomType.PRISON }
+        val nonStart = cat.rooms.first { it.type == com.example.game.CatacombRoomType.RUBBLE }
+        assertTrue("Non-start room must begin concealed", !nonStart.revealed && nonStart.fogAlpha >= 0.99f)
+        assertTrue("Prison must begin unrevealed", !prison.revealed && prison.fogAlpha >= 0.99f)
+
+        // Move hero in front of Prison bar gate on corridor side (outside prison) -> partial reveal at 0.50f
+        val prisonGate = cat.doors.first { it.kind == com.example.game.CatacombDoorKind.PRISON_BAR_GATE }
+        val corrSideX = if (!prisonGate.horizontal) {
+            if (prisonGate.worldX - 1.0f in prison.minX..prison.maxX) 1.15f else -1.15f
+        } else 0f
+        val corrSideZ = if (prisonGate.horizontal) {
+            if (prisonGate.worldZ - 1.0f in prison.minY..prison.maxY) 1.15f else -1.15f
+        } else 0f
+        sim.hero.x = prisonGate.worldX + corrSideX
+        sim.hero.z = prisonGate.worldZ + corrSideZ
+        sim.hero.y = 0f
+        repeat(35) {
+            sim.step(0.03f)
+        }
+        assertTrue("Prison bar gate must grant partial line-of-sight before opening", prison.partiallyVisibleThroughBars || prison.revealed)
+        if (!prison.revealed) {
+            assertEquals(0.50f, prison.fogAlpha, 0.08f)
+        }
+
+        // Open gate -> full reveal
+        sim.hero.x = prisonGate.worldX + corrSideX * 0.8f
+        sim.hero.z = prisonGate.worldZ + corrSideZ * 0.8f
+        sim.triggerInteract()
+        repeat(30) { sim.step(0.03f) }
+        assertTrue("Opening prison bar gate must fully reveal Prison", prisonGate.opened && prison.revealed && prison.fogAlpha < 0.05f)
+    }
+
+    @Test
+    fun catacombDestructiblesKeySafeAndExitStairsTransition() {
+        val input = InputState(clockMs = { 1_000L })
+        val sim = DungeonSimulation(input)
+        sim.startNewRun(HeroOrigin.MAN_AT_ARMS, emptyMap())
+        // Pick a seed that has a STORAGE_LOCKED door and barricades/dummies
+        var chosenSeed = 1000L
+        for (i in 0 until 25) {
+            val cand = 1000L + i * 17L
+            val f = com.example.game.CatacombGenerator.generate(cand)
+            val c = f.catacomb!!
+            val hasLockedStorage = c.doors.any { it.kind == com.example.game.CatacombDoorKind.STORAGE_LOCKED }
+            val hasBarricade = f.obstacles.any { it.kind == com.example.game.ObstacleKind.CATACOMB_BARRICADE }
+            val hasDummy = f.obstacles.any { it.kind == com.example.game.ObstacleKind.CATACOMB_DUMMY }
+            if (hasLockedStorage && hasBarricade && hasDummy) {
+                chosenSeed = cand
+                break
+            }
+        }
+        sim.jumpToLevel2(newSeed = chosenSeed)
+        val cat = sim.floor.catacomb!!
+
+        // Verify destructible HP budgets (200 / 120 / 60) and melee breaking of locked storage door
+        val lockedDoor = cat.doors.firstOrNull { it.kind == com.example.game.CatacombDoorKind.STORAGE_LOCKED }
+        if (lockedDoor != null) {
+            val doorObs = sim.floor.obstacles.first { it.id == lockedDoor.obstacleId }
+            assertEquals(200f, doorObs.hp, 0.1f)
+            assertTrue(doorObs.isDestructible && doorObs.playerOnlyDamage)
+            val offX = if (lockedDoor.horizontal) 0f else 1.15f
+            val offZ = if (lockedDoor.horizontal) 1.15f else 0f
+            val standX = doorObs.x + offX
+            val standZ = doorObs.z + offZ
+            val usePosSide = sim.floor.isWalkable(kotlin.math.floor(standX).toInt(), kotlin.math.floor(standZ).toInt())
+            val finalOffX = if (usePosSide) offX else -offX
+            val finalOffZ = if (usePosSide) offZ else -offZ
+            sim.hero.x = doorObs.x + finalOffX
+            sim.hero.z = doorObs.z + finalOffZ
+            sim.hero.yaw = kotlin.math.atan2(-finalOffX, -finalOffZ)
+            // Repeatedly swing until broken
+            for (step in 0 until 320) {
+                sim.hero.stamina = sim.stats.maxStamina
+                if (step % 22 == 0) input.triggerAttack()
+                sim.step(0.025f)
+                if (!doorObs.alive) break
+            }
+            assertTrue("Locked storage door must break under player melee attacks", !doorObs.alive && lockedDoor.broken)
+        }
+        sim.floor.obstacles.firstOrNull { it.kind == com.example.game.ObstacleKind.CATACOMB_BARRICADE }?.let { bar ->
+            assertEquals(120f, bar.hp, 0.1f)
+        }
+        sim.floor.obstacles.firstOrNull { it.kind == com.example.game.ObstacleKind.CATACOMB_DUMMY }?.let { dum ->
+            assertEquals(60f, dum.hp, 0.1f)
+        }
+
+        // Exit door must stay locked without Officer Key
+        val exitDoor = cat.doors.first { it.kind == com.example.game.CatacombDoorKind.EXIT_KEY_LOCKED }
+        val exitObs = sim.floor.obstacles.first { it.id == exitDoor.obstacleId }
+        val exitAlcove = cat.rooms.first { it.type == com.example.game.CatacombRoomType.EXIT_ALCOVE }
+        val exitStandX = if (!exitDoor.horizontal) {
+            if (exitDoor.worldX - 1.05f in exitAlcove.minX..exitAlcove.maxX) 1.05f else -1.05f
+        } else 0f
+        val exitStandZ = if (exitDoor.horizontal) {
+            if (exitDoor.worldZ - 1.05f in exitAlcove.minY..exitAlcove.maxY) 1.05f else -1.05f
+        } else 0f
+        sim.hero.x = exitDoor.worldX + exitStandX
+        sim.hero.z = exitDoor.worldZ + exitStandZ
+        sim.triggerInteract()
+        assertTrue("Exit door must NOT open without Officer Key", !exitDoor.opened && exitObs.alive)
+
+        // Open Officer Safe -> grants Officer Key -> unlocks Exit Door
+        val officerSafe = sim.floor.obstacles.first { it.kind == com.example.game.ObstacleKind.CATACOMB_SAFE && it.variant == 1 }
+        sim.hero.x = officerSafe.x + kotlin.math.sin(officerSafe.rotY) * 0.9f
+        sim.hero.z = officerSafe.z + kotlin.math.cos(officerSafe.rotY) * 0.9f
+        sim.triggerInteract()
+        assertTrue("Officer safe must grant Officer Key", sim.hero.hasCatacombKey)
+
+        sim.hero.x = exitDoor.worldX + exitStandX
+        sim.hero.z = exitDoor.worldZ + exitStandZ
+        sim.triggerInteract()
+        assertTrue("Exit door must unlock with Officer Key", exitDoor.opened && !exitObs.alive && !sim.hero.hasCatacombKey)
+
+        // Move deep down Exit Stairs -> triggers fade & Level 2 End screen
+        val es = cat.exitStairs
+        val rawT = if (es.dirSign >= 0) 0.88f else 0.12f
+        sim.hero.x = if (es.alongX) es.minX + (es.maxX - es.minX) * rawT else (es.minX + es.maxX) * 0.5f
+        sim.hero.z = if (!es.alongX) es.minZ + (es.maxZ - es.minZ) * rawT else (es.minZ + es.maxZ) * 0.5f
+        sim.hero.y = es.heightAt(sim.hero.x, sim.hero.z)
+        repeat(60) {
+            sim.step(0.03f)
+        }
+        val endHud = sim.buildHudSnapshot { _, _, _ -> null }
+        assertTrue("Reaching bottom of Catacomb Exit stairs must end Level 2", endHud.isLevel2Ended && endHud.level2FadeAlpha >= 0.99f)
+    }
 }
-
-
-
-

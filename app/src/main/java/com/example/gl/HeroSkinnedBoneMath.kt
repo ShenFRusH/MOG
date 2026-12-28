@@ -115,7 +115,6 @@ object HeroSkinnedBoneMath {
     const val BONE_CAPE = 15
 
     private val tmpSpineBase = FloatArray(16)
-    private val tmpMat = FloatArray(16)
     private val RAD_TO_DEG = 180f / PI.toFloat()
 
     /** Resolves whether an offhand shield uses the compact buckler silhouette. */
@@ -296,12 +295,10 @@ object HeroSkinnedBoneMath {
         SkinnedBoneMath.rotateY(bonesOut, bRFoot, 2f)
 
         if (worldWeaponOut != null) {
-            SkinnedBoneMath.multiply(modelOut, 0, bonesOut, bWeapon, tmpMat, 0)
-            SkinnedBoneMath.copyMatrix(tmpMat, 0, worldWeaponOut, 0)
+            SkinnedBoneMath.multiply(worldWeaponOut, 0, modelOut, 0, bonesOut, bWeapon)
         }
         if (worldOffhandOut != null) {
-            SkinnedBoneMath.multiply(modelOut, 0, bonesOut, bOff, tmpMat, 0)
-            SkinnedBoneMath.copyMatrix(tmpMat, 0, worldOffhandOut, 0)
+            SkinnedBoneMath.multiply(worldOffhandOut, 0, modelOut, 0, bonesOut, bOff)
         }
     }
 

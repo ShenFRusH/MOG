@@ -22,8 +22,6 @@ class CatacombChunkMesh(
     val boundingRadius: Float,
     val floorMesh: GlMesh?,
     val wallFullMesh: GlMesh?,
-    val wallLower1mMesh: GlMesh?,
-    val wallCapMesh: GlMesh?,
     val staticStoneMesh: GlMesh?,
     val staticWoodMesh: GlMesh?,
     val staticIronMesh: GlMesh?,
@@ -32,8 +30,6 @@ class CatacombChunkMesh(
     fun dispose() {
         floorMesh?.dispose()
         wallFullMesh?.dispose()
-        wallLower1mMesh?.dispose()
-        wallCapMesh?.dispose()
         staticStoneMesh?.dispose()
         staticWoodMesh?.dispose()
         staticIronMesh?.dispose()
@@ -93,8 +89,6 @@ class PreparedCatacombChunkData(
     val boundingRadius: Float,
     var floorData: FloatArray?,
     var wallFullData: FloatArray?,
-    var wallLower1mData: FloatArray?,
-    var wallCapData: FloatArray?,
     var staticStoneData: FloatArray?,
     var staticWoodData: FloatArray?,
     var staticIronData: FloatArray?,
@@ -103,8 +97,6 @@ class PreparedCatacombChunkData(
     fun releaseCpuArrays() {
         floorData = null
         wallFullData = null
-        wallLower1mData = null
-        wallCapData = null
         staticStoneData = null
         staticWoodData = null
         staticIronData = null
@@ -130,7 +122,7 @@ class PreparedCatacombCpuData(
 
 /**
  * Builds frustum-cullable 16x16 cell static chunks for Level 2 Catacombs (`96x96` -> `6x6` chunks):
- * - Separates non-cutaway 2.5m stone walls from camera-side cutaway walls split at `cameraSideWallHeight` (`1.0m` base + `1.0..2.5m` cuttable upper band).
+ * - Emits only single full-height passage-facing wall faces (`wallFullMesh`) with no top caps and no cutaway split.
  * - Batches indestructible interior furniture (`CATACOMB_PILLAR`, `CATACOMB_SHELF`, `CATACOMB_DESK`, `CATACOMB_CHAIR`, `CATACOMB_BUNK`, `CATACOMB_LATRINE`, `CATACOMB_RUBBLE_DEBRIS`, `CATACOMB_CELL_BARS`) into per-chunk meshes.
  * - Generates physical `0.20m x 0.25m` staircase meshes for both entrance (sealed upward) and exit (downward shaft).
  * - Supports background CPU preparation ([prepareCpuData]) + time-budgeted GL-thread upload ([uploadPreparedChunk]).
@@ -150,15 +142,12 @@ object CatacombMeshBuilder {
 
         val floorAccs = Array(chunkCount) { VertexAcc(1024) }
         val wallFullAccs = Array(chunkCount) { VertexAcc(1024) }
-        val wallLowerAccs = Array(chunkCount) { VertexAcc(512) }
-        val wallCapAccs = Array(chunkCount) { VertexAcc(512) }
         val stoneAccs = Array(chunkCount) { VertexAcc(256) }
         val woodAccs = Array(chunkCount) { VertexAcc(256) }
         val ironAccs = Array(chunkCount) { VertexAcc(256) }
         val stairAccs = Array(chunkCount) { VertexAcc(256) }
 
         val fullH = cat.wallHeight
-        val lowH = cat.cameraSideWallHeight.coerceIn(0.6f, fullH - 0.1f)
         val uvScale = 0.5f
 
         val exitSt = cat.exitStairs
@@ -200,14 +189,8 @@ object CatacombMeshBuilder {
                         emitFloorAroundHole(floorAccs[ci], x0, z0, x1, z1, exitSt.minX, exitSt.minZ, exitSt.maxX, exitSt.maxZ, uvScale)
                     }
                 } else if (t == TILE_WALL) {
-                    val cutaway = floor.isCutawayWall(tx, tz)
-                    if (cutaway) {
-                        // Screen-facing (closer) walls: single 1.0m solid wall capped cleanly at 1.0m (no upper double wall)
-                        addWallColumnFaces(wallLowerAccs[ci], wallLowerAccs[ci], x0, 0f, z0, x1, lowH, z1, floor, tx, tz, uvScale, cutawayBand = true)
-                    } else {
-                        // Far-from-screen walls: single full 2.5m wall capped at 2.5m
-                        addWallColumnFaces(wallFullAccs[ci], wallCapAccs[ci], x0, 0f, z0, x1, fullH, z1, floor, tx, tz, uvScale, cutawayBand = false)
-                    }
+                    // Single unified passage-facing wall mesh with no top cap and no cutaway split.
+                    addWallColumnFaces(wallFullAccs[ci], x0, 0f, z0, x1, fullH, z1, floor, tx, tz, uvScale)
                 }
             }
         }
@@ -337,8 +320,6 @@ object CatacombMeshBuilder {
                         boundingRadius = chunkRad,
                         floorData = toArrOrNull(floorAccs[ci]),
                         wallFullData = toArrOrNull(wallFullAccs[ci]),
-                        wallLower1mData = toArrOrNull(wallLowerAccs[ci]),
-                        wallCapData = toArrOrNull(wallCapAccs[ci]),
                         staticStoneData = toArrOrNull(stoneAccs[ci]),
                         staticWoodData = toArrOrNull(woodAccs[ci]),
                         staticIronData = toArrOrNull(ironAccs[ci]),
@@ -377,8 +358,6 @@ object CatacombMeshBuilder {
             boundingRadius = chunk.boundingRadius,
             floorMesh = up(chunk.floorData),
             wallFullMesh = up(chunk.wallFullData),
-            wallLower1mMesh = up(chunk.wallLower1mData),
-            wallCapMesh = up(chunk.wallCapData),
             staticStoneMesh = up(chunk.staticStoneData),
             staticWoodMesh = up(chunk.staticWoodData),
             staticIronMesh = up(chunk.staticIronData),
@@ -505,31 +484,18 @@ object CatacombMeshBuilder {
 
     private fun addWallColumnFaces(
         sides: VertexAcc,
-        caps: VertexAcc,
         x0: Float, y0: Float, z0: Float,
         x1: Float, y1: Float, z1: Float,
         floor: DungeonFloor,
         tx: Int, tz: Int,
-        uvScale: Float,
-        cutawayBand: Boolean
+        uvScale: Float
     ) {
         val vBot = (y1 - y0) * uvScale
         val uX0 = x0 * uvScale
         val uX1 = x1 * uvScale
         val uZ0 = z0 * uvScale
         val uZ1 = z1 * uvScale
-        // Top cap
-        caps.quad(
-            x0, y1, z0, uX0, uZ0,
-            x0, y1, z1, uX0, uZ1,
-            x1, y1, z1, uX1, uZ1,
-            x1, y1, z0, uX1, uZ0,
-            0f, 1f, 0f
-        )
-        fun needsFace(nx: Int, nz: Int): Boolean {
-            if (floor.tileAt(nx, nz) != TILE_WALL) return true
-            return floor.isCutawayWall(nx, nz) != cutawayBand
-        }
+        fun needsFace(nx: Int, nz: Int): Boolean = floor.tileAt(nx, nz) == TILE_FLOOR
         if (needsFace(tx, tz + 1)) {
             sides.quad(x0, y0, z1, uX0, vBot, x1, y0, z1, uX1, vBot, x1, y1, z1, uX1, 0f, x0, y1, z1, uX0, 0f, 0f, 0f, 1f)
         }

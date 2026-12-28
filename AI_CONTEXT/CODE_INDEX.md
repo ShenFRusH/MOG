@@ -53,9 +53,9 @@
 ## `com.example.gl`
 
 ### `CatacombMeshBuilder.kt` & `WallLightMaskBuilder.kt`
-- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallFullMesh, wallLower1mMesh, wallCapMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — single-height walls (no `wallUpperCutMesh`).
+- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallFullMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — single unified full-height wall mesh (no `wallLower1mMesh`, no `wallCapMesh`, no top caps, no cutaway split; faces emitted strictly toward `TILE_FLOOR`).
 - `CatacombMeshSet` — adds `cellSize`, `brazierBuckets`, `dynamicObsBuckets`, `propBuckets`, and `chunkRangeForRadius(wx, wz, radius, out4)`.
-- `CatacombMeshBuilder.prepareCpuData(floor, cat, pillarMaskInsetM)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks (`1.0 m` screen-facing walls, `2.5 m` far walls, exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `512x512` wall-light SDF (`WallLightMaskBuilder.LEVEL1_RESOLUTION`).
+- `CatacombMeshBuilder.prepareCpuData(floor, cat, pillarMaskInsetM)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks (unified `wallHeight` passage-facing walls, exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `512x512` wall-light SDF (`WallLightMaskBuilder.LEVEL1_RESOLUTION`).
 - `WallLightMaskBuilder.snapshotCatacombBlockers(floor, pillarInsetM)` / `bakeCatacomb(floor, cat, resolution, pillarInsetM)` / `bakeCatacombFromSnapshot(...)`: rasterizes wall/closed-door/pillar occlusion texture asynchronously on `meshBuildExecutor` when `cat.stateVersion` or `pillarMaskInsetM` changes.
 
 ### `IsometricGLRenderer.kt` & `EnvironmentPropRenderer.kt`

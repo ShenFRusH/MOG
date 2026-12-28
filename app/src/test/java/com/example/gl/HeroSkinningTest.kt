@@ -108,6 +108,11 @@ class HeroSkinningTest {
             assertAllFinite(bones, "pose#$idx.bones")
             assertAllFinite(worldWeapon, "pose#$idx.worldWeapon")
             assertAllFinite(worldOffhand, "pose#$idx.worldOffhand")
+            assertEquals("pose#$idx.model.tx", 1.5f, model[12], 1e-4f)
+            assertEquals("pose#$idx.model.ty", 0.0f, model[13], 1e-4f)
+            assertEquals("pose#$idx.model.tz", -2.25f, model[14], 1e-4f)
+            assertEquals("pose#$idx.model.sy", 0.92f, model[5], 1e-4f)
+            assertEquals("pose#$idx.model.w", 1.0f, model[15], 1e-4f)
         }
     }
 

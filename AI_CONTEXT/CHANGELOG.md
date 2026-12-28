@@ -313,3 +313,11 @@ Diagnosed and resolved the 30-40 FPS drop during wolf pack activation/combat, an
 - `app/src/main/java/com/example/gl/HeroRenderer.kt`: Added `overrideTorchTip(x, y, z)` so both flame sprites and `uLightPos[0]` share the clamped flame tip coordinates on both skinned and legacy hero paths.
 - `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Clamped `torchTipX/Y/Z` inside `drawHero()` using pre-allocated `torchTipClampOut`.
 - `app/src/test/java/com/example/DungeonAndRpgTest.kt`: Added unit test verifying torch tip clamping at walls, no-op far from walls, and smooth recovery over ~0.15 s.
+
+## 2026-12-28 — Fix Invisible Hero & Catacombs Passage-Only Walls (`app.versionPatch=6`)
+- `gradle.properties`: Bumped `app.versionPatch` `5 -> 6`.
+- `app/src/main/java/com/example/gl/HeroSkinnedBoneMath.kt`: Fixed critical matrix multiply argument order bug (`multiply(modelOut, 0, bonesOut, bWeapon, tmpMat, 0)` overwrote `modelOut` with zeros from uninitialized `tmpMat`, collapsing the hero to `(0,0,0)`); now writes directly into `worldWeaponOut`/`worldOffhandOut` as `modelOut * bonesOut[bone]` and removes unused `tmpMat`.
+- `app/src/test/java/com/example/gl/HeroSkinningTest.kt`: Added regression assertions verifying `modelOut` preserves translation, `0.92f` scale, and `w = 1.0f` when `worldWeaponOut`/`worldOffhandOut` are requested.
+- `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt`: Removed wall top caps (`caps.quad`), removed `wallLower1m*`/`wallCap*`/cutaway split (`isCutawayWall`, `cutawayBand`, `lowH`), unified all walls into `wallFullMesh` at `cat.wallHeight`, and restricted `needsFace()` strictly to `floor.tileAt(nx, nz) == TILE_FLOOR` (drops outer `TILE_VOID` boundary faces as well).
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Set `clearR/G/B = 0f` for `isCatacombs` (pure black `glClearColor` and fog color, Level 1 unchanged), kept `setCutMode(0)`, and removed `wallLower1mMesh`/`wallCapMesh` draw calls (opaque & shadow passes).
+- `app/src/main/java/com/example/model/GameModels.kt`: Set `Biome.CATACOMBS` `fogR = 0.0f, fogG = 0.0f, fogB = 0.0f`.

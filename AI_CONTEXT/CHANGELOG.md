@@ -1,5 +1,23 @@
 # Technical Changelog
 
+## 2026-12-28 — Static Directional Wall Heights, Corridor Turn Transitions & Low Wall Caps (`v1.3.7-catacombs`)
+### Summary
+Replaced both dynamic cutaway walls and the previous passage-face-only/black-void experiment on Level 2 (Catacombs) with a static spawn-locked wall architecture (`CatacombWallLayout` + `CatacombMeshBuilder`): `+X/-Y` straight walls at `2.5 m` (inward normal, no top cap), `-X/+Y` straight walls at `1.2 m` (outward normal, reversed winding, `0.22 m` top cap), general `(incomingDir D, turnSign)` corridor turn rules across all 4 axes (3 m smooth `2.5→1.2 m` inner corner ramp, `1.5 m` outer corner approach with sharp `2.5 m` corner jump), `min`-candidate junction continuity across T-junctions/4-way crosses/dead-ends, unchanged physical tile collision, and a live «Показать категории стен» debug toggle. Kept `HeroSkinnedBoneMath.kt` hero visibility fix intact and bumped `app.versionPatch` (`6` -> `7`).
+
+### Code Changes
+- `gradle.properties`: Bumped `app.versionPatch=6` -> `7`.
+- `app/src/main/java/com/example/game/CatacombWallLayout.kt` *(new)*: Pure-Kotlin wall solver (`computeSpawnAxes`, `build`, `CatacombWallCategory`, `CatacombWallSide`, `CatacombWallFaceSpec`).
+- `app/src/main/java/com/example/game/CatacombConfig.kt` & `Level1Config.kt`: Added `CatacombData.spawnYaw`, `Level1RuntimeDebugState.debugShowWallCategories`, and diff snippet export.
+- `app/src/main/java/com/example/model/GameModels.kt`: Restored `Biome.CATACOMBS` `fogR/G/B = (0.02f, 0.02f, 0.025f)`.
+- `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt`: Emits per-category wall VBOs (`wallHighMesh`, `wallLowMesh`, `wallOuterCornerMesh`, `wallInnerCornerMesh`) and `wallLowCapMesh` strictly for `< 2.5 m` edges + low convex corner squares.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Restored `biome.fog*` clear color and wired per-category rendering, debug category tinting, and shadow pass.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Added «Показать категории стен» switch and color legend.
+- `app/src/test/java/com/example/game/CatacombWallLayoutTest.kt` *(new)*: Unit tests for spawn axes, straight walls, all 8 corridor turn `(D, turnSign)` cases, T-junctions/dead-ends, low-wall caps, collision grid, and debug diff.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle unit tests (`CatacombWallLayoutTest`, `HeroSkinningTest`) & APK build (`assembleDebug`): Require GitHub Actions CI + Android device verification.
+
 ## 2026-12-28 — GPU Vertex Skinning for Catacombs Enemies (`PERF_ENEMY_SKINNED`, `v1.3.3-catacombs`)
 ### Summary
 Implemented 1-draw-call GPU dual-bone vertex skinning for all 11 enemy archetypes on Level 2 (Catacombs) & greybox mode behind runtime toggle `perfEnemySkinned` (default `true`), leaving Level 1 rendering, `HeroRenderer`/`HeroAnimator`, AI, collisions, and animation formulas unchanged. Also completed `PerfMetricsSnapshot` / `PerfProfiler` Catacomb actor subcategory wiring (`Chests`, `Shovels`, `Hero`, `ProjPart`, `Loot`, `Ui`) and bumped `app.versionPatch` (`2` -> `3`).

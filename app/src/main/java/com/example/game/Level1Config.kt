@@ -421,6 +421,7 @@ data class Level1RuntimeDebugState(
     val perfEnemiesEnabled: Boolean = true,
     val perfEnemySkinned: Boolean = true,
     val perfHeroSkinned: Boolean = true,
+    val debugShowWallCategories: Boolean = false,
 
     // Optimization Feature Flags (Steps B & C, all ON by default)
     val perfMergedFence: Boolean = true,
@@ -647,6 +648,7 @@ data class Level1RuntimeDebugState(
         appendLine("showPackDebug = $showPackDebug,")
         appendLine("perfEnemySkinned = $perfEnemySkinned,")
         appendLine("perfHeroSkinned = $perfHeroSkinned,")
+        appendLine("debugShowWallCategories = $debugShowWallCategories,")
         append("maxDynamicLights = $maxDynamicLights")
     }
 }

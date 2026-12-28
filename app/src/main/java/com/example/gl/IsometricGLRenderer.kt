@@ -1327,9 +1327,9 @@ class IsometricGLRenderer(
 
             // Stage: Opaque world (Terrain + Buildings + Environment)
             perfProfiler.beginStage(PerfProfiler.STAGE_OPAQUE)
-            val clearR = if (isLevel1) 0.09f else if (isCatacombs) 0f else biome.fogR
-            val clearG = if (isLevel1) 0.11f else if (isCatacombs) 0f else biome.fogG
-            val clearB = if (isLevel1) 0.15f else if (isCatacombs) 0f else biome.fogB
+            val clearR = if (isLevel1) 0.09f else biome.fogR
+            val clearG = if (isLevel1) 0.11f else biome.fogG
+            val clearB = if (isLevel1) 0.15f else biome.fogB
             GLES30.glEnable(GLES30.GL_CULL_FACE)
             GLES30.glCullFace(GLES30.GL_BACK)
             GLES30.glClearColor(clearR, clearG, clearB, 1f)
@@ -1801,7 +1801,7 @@ class IsometricGLRenderer(
                     visibleCount++
                 }
             } else if (cat != null && cmCat != null) {
-                // Single unified passage-facing walls with no top cap and no cutaway split (solid black void behind).
+                // Static spawn-locked wall heights & orientations (2.5 m / 1.2 m / 1.5 m / sloped turns) with no cutaway.
                 lit.setCutMode(0)
                 lit.setCutBoxes(0)
 
@@ -1810,6 +1810,7 @@ class IsometricGLRenderer(
                 var chunkVis = 0
                 val chunkCullDist = 26f
                 val chunks = cmCat.chunks
+                val showWallCats = dbg.debugShowWallCategories
                 for (ci in chunks.indices) {
                     val ch = chunks[ci]
                     val cdx = ch.centerX - renderHeroX
@@ -1821,7 +1822,19 @@ class IsometricGLRenderer(
 
                     ch.floorMesh?.let { drawStaticLit(it, textures.stoneFloor, biome.floorTintR, biome.floorTintG, biome.floorTintB, 0.04f); visibleCount++ }
                     ch.stairsMesh?.let { drawStaticLit(it, textures.cryptSteps, 0.78f, 0.78f, 0.80f, 0.10f); visibleCount++ }
-                    ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                    if (showWallCats) {
+                        ch.wallHighMesh?.let { drawStaticLit(it, textures.white, 0.24f, 0.68f, 1.00f, 0.04f); visibleCount++ }
+                        ch.wallLowMesh?.let { drawStaticLit(it, textures.white, 0.26f, 0.92f, 0.42f, 0.04f); visibleCount++ }
+                        ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.white, 1.00f, 0.62f, 0.14f, 0.04f); visibleCount++ }
+                        ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.white, 0.94f, 0.30f, 0.96f, 0.04f); visibleCount++ }
+                        ch.wallLowCapMesh?.let { drawStaticLit(it, textures.white, 0.96f, 0.92f, 0.56f, 0.04f); visibleCount++ }
+                    } else {
+                        ch.wallHighMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                        ch.wallLowMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                        ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                        ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                        ch.wallLowCapMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR * 0.78f, biome.wallTintG * 0.78f, biome.wallTintB * 0.80f, 0.06f); visibleCount++ }
+                    }
                     ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 0.76f, 0.76f, 0.74f, 0.06f); visibleCount++ }
                     ch.staticWoodMesh?.let { drawStaticLit(it, textures.weatheredWood, 0.86f, 0.78f, 0.68f, 0.08f); visibleCount++ }
                     ch.staticIronMesh?.let { drawStaticLit(it, textures.rustedIron, 0.62f, 0.60f, 0.60f, 0.56f); visibleCount++ }
@@ -3684,7 +3697,11 @@ class IsometricGLRenderer(
                     val cdz = ch.centerZ - heroZ
                     val maxR = shRad + ch.boundingRadius
                     if (cdx * cdx + cdz * cdz > maxR * maxR) continue
-                    ch.wallFullMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallHighMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallLowMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    ch.wallLowCapMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
                     ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 1f, 1f, 1f, 0f) }
                 }
             } else {

@@ -44,18 +44,19 @@
   - Catacombs (Level 2) APIs: `updateCatacombConfig(cfg)`, `jumpToLevel2(newSeed, cfg)`, `regenerateLevel2(newSeed, cfg)`, `getCatacombMapSnapshot()`, `updateCatacombFog(dt, instant)`, `hasCatacombSight(...)`, plus `OpenCatacombDoor`, `UnlockCatacombExit`, `SearchWardrobe`, `SearchWeaponRack`, `OpenSafe`, destructible doors (`200f`), barricades (`120f`), dummies (`60f`), and automatic `level2Ended` on exit stair descent.
   - Spatial collision grid (2.0 m cells): `ensureCollisionSpatialGrid()`, called inside `startSandbox()`, `loadFloorInternal()`, and `canStandWithoutProps(...)` / `canStepTo(...)`. Also prewarms `ensureLevel1NavGrid(EnemyKind.HOUND.radius)` in `loadFloorInternal()`.
 
-### `CatacombConfig.kt`, `CatacombRooms.kt`, `CatacombGenerator.kt`
-- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombLightingParams` (18 fields), `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`, `buildChangesSnippet(seed, level1State, godMode)`): strictly `<= 20` fields per class; `CatacombStairMeta` exposes `tAt(wx, wz)` and `heightAt(wx, wz)`.
+### `CatacombConfig.kt`, `CatacombRooms.kt`, `CatacombGenerator.kt`, `CatacombWallLayout.kt`
+- `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombLightingParams` (18 fields), `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`, `buildChangesSnippet(seed, level1State, godMode)`): strictly `<= 20` fields per class; `CatacombData` carries `spawnYaw` (default `PI`); `CatacombStairMeta` exposes `tAt(wx, wz)` and `heightAt(wx, wz)`.
 - `CatacombRoomType` (`START`, `STORAGE`, `RUBBLE`, `PRISON`, `LATRINE`, `GREAT_HALL`, `OFFICER_OFFICE`, `EXIT_ALCOVE`), `CatacombDoorKind` (`WOOD_UNLOCKED`, `STORAGE_LOCKED`, `PRISON_BAR_GATE`, `EXIT_KEY_LOCKED`).
 - `CatacombRooms.populateRoom(...)` & `findUnreachableInteractableOrExit(...)`: 3+ variants per room type enforcing `>= 1.5 m` unobstructed paths.
 - `CatacombGenerator.generate(seed, tuning, cfg)`, `generateWithReport(...)`, `run500SeedStressTest(...)`: deterministic 96x96 Catacomb layout with `GroupSpawn` patrols (`populationMultiplier`, `strongShareScale`), 12 m spawn safe zone, BFS reachability without Exit Door, and `< 2000 ms` timing guard.
+- `CatacombWallLayout` (`CatacombWallCategory`, `CatacombWallSide`, `CatacombWallFaceSpec`, `computeSpawnAxes(spawnYaw)`, `build(floor, cat)`): pure-Kotlin spawn-locked wall solver (`+X/-Y` = 2.5 m inward, `-X/+Y` = 1.2 m outward, general `(D, turnSign)` inner 3 m ramp 2.5→1.2 m & outer 1.5 m→2.5 m sharp corner jump, `min` junction continuity, and `needsCap` for `< 2.5 m`).
 
 ## `com.example.gl`
 
 ### `CatacombMeshBuilder.kt` & `WallLightMaskBuilder.kt`
-- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallFullMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — single unified full-height wall mesh (no `wallLower1mMesh`, no `wallCapMesh`, no top caps, no cutaway split; faces emitted strictly toward `TILE_FLOOR`).
+- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallHighMesh, wallLowMesh, wallOuterCornerMesh, wallInnerCornerMesh, wallLowCapMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — static spawn-oriented category walls (`2.5 m` / `1.2 m` / `1.5 m` / ramped inner corners) plus `0.22 m` top caps strictly on `< 2.5 m` walls (zero caps on `2.5 m`).
 - `CatacombMeshSet` — adds `cellSize`, `brazierBuckets`, `dynamicObsBuckets`, `propBuckets`, and `chunkRangeForRadius(wx, wz, radius, out4)`.
-- `CatacombMeshBuilder.prepareCpuData(floor, cat, pillarMaskInsetM)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks (unified `wallHeight` passage-facing walls, exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `512x512` wall-light SDF (`WallLightMaskBuilder.LEVEL1_RESOLUTION`).
+- `CatacombMeshBuilder.prepareCpuData(floor, cat, pillarMaskInsetM)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks driven by `CatacombWallLayout` (plus exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `512x512` wall-light SDF (`WallLightMaskBuilder.LEVEL1_RESOLUTION`).
 - `WallLightMaskBuilder.snapshotCatacombBlockers(floor, pillarInsetM)` / `bakeCatacomb(floor, cat, resolution, pillarInsetM)` / `bakeCatacombFromSnapshot(...)`: rasterizes wall/closed-door/pillar occlusion texture asynchronously on `meshBuildExecutor` when `cat.stateVersion` or `pillarMaskInsetM` changes.
 
 ### `IsometricGLRenderer.kt` & `EnvironmentPropRenderer.kt`

@@ -17,6 +17,7 @@
     - `GroupSpawn.kt` — `GroupSpawn`, `GroupMemberSpawn`, `EnemySpatialGrid` (8 m neighbor buckets).
     - `Level1Config.kt` — `Level1Config` (zero-arg class avoiding >255-word JVM constructor limit), `LEVEL1_CONFIG` singleton, `Level1RuntimeDebugState`.
     - `CatacombConfig.kt` — modular Level 2 Catacombs config structs (`<= 20` fields/class: `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombDebugConfig`) and data models (`CatacombData`, `CatacombRoomData`, `CatacombDoorData`, `CatacombStairMeta`, `CatacombStressReport`).
+    - `CatacombWallLayout.kt` — pure-Kotlin spawn-locked static wall height (`2.5 m` / `1.2 m` / `1.5 m`), normal orientation, `(D, turnSign)` corridor turn ramp/step, junction `min` solver, and low-wall `< 2.5 m` cap flag generator.
     - `CatacombRooms.kt` — multi-variant interior room populators (`STORAGE`, `RUBBLE`, `LATRINE`, `GREAT_HALL`, `OFFICER_OFFICE`) with 1.5 m walkable clearance BFS validation (`findUnreachableInteractableOrExit`).
     - `Level1CemeteryGenerator.kt`, `CatacombGenerator.kt`, `DungeonGenerator.kt` — procedural Level 1 cemetery, Level 2 Catacombs (`96x96`, seed retry + 500-seed stress runner), and fallback arena generators.
     - `CutawayController.kt` — camera-to-hero cone cutaway and building roof fade controller.
@@ -41,6 +42,6 @@
   - `viewmodel/` — `GameViewModel.kt`.
 - `app/src/main/assets/` — PBR material/object PNG textures (`albedo` / `normal`).
 - `app/src/main/res/` — `strings.xml`, mipmaps, `cormorant_garamond.ttf`, `inter.ttf`, `torch_fire_loop.ogg`, XML configs.
-- `app/src/test/java/com/example/` — unit tests (`DungeonAndRpgTest`, `PbrAndShadowTest`, `StaticFogMaskBuilderTest`, `AssetLoaderObjTest`, `GameModelsJsonTest`, `InventoryLogicTest`, `AppUpdateManagerTest`, `gl/EnemySkinningTest`, `gl/HeroSkinningTest`).
+- `app/src/test/java/com/example/` — unit tests (`DungeonAndRpgTest`, `PbrAndShadowTest`, `StaticFogMaskBuilderTest`, `AssetLoaderObjTest`, `GameModelsJsonTest`, `InventoryLogicTest`, `AppUpdateManagerTest`, `game/CatacombWallLayoutTest`, `gl/EnemySkinningTest`, `gl/HeroSkinningTest`).
 - `scripts/check-kotlin.mjs` — fast Node-based Kotlin & Android XML static preflight check (`npm run lint`).
 - `.github/workflows/` — `build-apk.yml`, `generate-debug-keystore.yml`.

@@ -258,6 +258,7 @@ data class CatacombDebugConfig(
         diffB(l1Body, "perfEnemySkinned", level1State.perfEnemySkinned, defL1.perfEnemySkinned)
         diffB(l1Body, "perfHeroSkinned", level1State.perfHeroSkinned, defL1.perfHeroSkinned)
         diffB(l1Body, "showPackDebug", level1State.showPackDebug, defL1.showPackDebug)
+        diffB(l1Body, "debugShowWallCategories", level1State.debugShowWallCategories, defL1.debugShowWallCategories)
 
         lines.add("// MOG Catacombs Debug Diff (seed = ${seed}L)")
         emitGroup("CatacombLightingParams", lightBody)
@@ -404,7 +405,8 @@ data class CatacombData(
     val exitStairs: CatacombStairMeta,
     val searchedInteractiveIds: MutableSet<Int> = mutableSetOf(),
     val openedSafeIds: MutableSet<Int> = mutableSetOf(),
-    var stateVersion: Int = 0
+    var stateVersion: Int = 0,
+    val spawnYaw: Float = kotlin.math.PI.toFloat()
 )
 
 data class CatacombValidationReport(

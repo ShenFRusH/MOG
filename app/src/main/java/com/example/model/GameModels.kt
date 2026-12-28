@@ -487,7 +487,7 @@ enum class Biome(
     CATACOMBS(
         title = "Катакомбы",
         ambientR = 0.06f, ambientG = 0.065f, ambientB = 0.08f,
-        fogR = 0.0f, fogG = 0.0f, fogB = 0.0f,
+        fogR = 0.02f, fogG = 0.02f, fogB = 0.025f,
         floorTintR = 0.88f, floorTintG = 0.86f, floorTintB = 0.85f,
         wallTintR = 0.84f, wallTintG = 0.82f, wallTintB = 0.84f,
         torchR = 1.0f, torchG = 0.62f, torchB = 0.26f

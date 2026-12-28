@@ -1,8 +1,10 @@
 package com.example.gl
 
-import android.opengl.GLES30
 import com.example.game.CatacombData
 import com.example.game.CatacombStairMeta
+import com.example.game.CatacombWallCategory
+import com.example.game.CatacombWallLayout
+import com.example.game.CatacombWallSide
 import com.example.game.DungeonFloor
 import com.example.game.ObstacleKind
 import com.example.game.TILE_FLOOR
@@ -21,7 +23,11 @@ class CatacombChunkMesh(
     val centerZ: Float,
     val boundingRadius: Float,
     val floorMesh: GlMesh?,
-    val wallFullMesh: GlMesh?,
+    val wallHighMesh: GlMesh?,
+    val wallLowMesh: GlMesh?,
+    val wallOuterCornerMesh: GlMesh?,
+    val wallInnerCornerMesh: GlMesh?,
+    val wallLowCapMesh: GlMesh?,
     val staticStoneMesh: GlMesh?,
     val staticWoodMesh: GlMesh?,
     val staticIronMesh: GlMesh?,
@@ -29,7 +35,11 @@ class CatacombChunkMesh(
 ) {
     fun dispose() {
         floorMesh?.dispose()
-        wallFullMesh?.dispose()
+        wallHighMesh?.dispose()
+        wallLowMesh?.dispose()
+        wallOuterCornerMesh?.dispose()
+        wallInnerCornerMesh?.dispose()
+        wallLowCapMesh?.dispose()
         staticStoneMesh?.dispose()
         staticWoodMesh?.dispose()
         staticIronMesh?.dispose()
@@ -88,7 +98,11 @@ class PreparedCatacombChunkData(
     val centerZ: Float,
     val boundingRadius: Float,
     var floorData: FloatArray?,
-    var wallFullData: FloatArray?,
+    var wallHighData: FloatArray?,
+    var wallLowData: FloatArray?,
+    var wallOuterCornerData: FloatArray?,
+    var wallInnerCornerData: FloatArray?,
+    var wallLowCapData: FloatArray?,
     var staticStoneData: FloatArray?,
     var staticWoodData: FloatArray?,
     var staticIronData: FloatArray?,
@@ -96,7 +110,11 @@ class PreparedCatacombChunkData(
 ) {
     fun releaseCpuArrays() {
         floorData = null
-        wallFullData = null
+        wallHighData = null
+        wallLowData = null
+        wallOuterCornerData = null
+        wallInnerCornerData = null
+        wallLowCapData = null
         staticStoneData = null
         staticWoodData = null
         staticIronData = null
@@ -122,10 +140,14 @@ class PreparedCatacombCpuData(
 
 /**
  * Builds frustum-cullable 16x16 cell static chunks for Level 2 Catacombs (`96x96` -> `6x6` chunks):
- * - Emits only single full-height passage-facing wall faces (`wallFullMesh`) with no top caps and no cutaway split.
- * - Batches indestructible interior furniture (`CATACOMB_PILLAR`, `CATACOMB_SHELF`, `CATACOMB_DESK`, `CATACOMB_CHAIR`, `CATACOMB_BUNK`, `CATACOMB_LATRINE`, `CATACOMB_RUBBLE_DEBRIS`, `CATACOMB_CELL_BARS`) into per-chunk meshes.
- * - Generates physical `0.20m x 0.25m` staircase meshes for both entrance (sealed upward) and exit (downward shaft).
- * - Supports background CPU preparation ([prepareCpuData]) + time-budgeted GL-thread upload ([uploadPreparedChunk]).
+ * - Computes static spawn-locked wall heights, inward/outward normals, corridor turn transitions,
+ *   and top caps strictly on walls `< 2.5 m` via [CatacombWallLayout].
+ * - Splits walls by [CatacombWallCategory] (`wallHighMesh`, `wallLowMesh`, `wallOuterCornerMesh`,
+ *   `wallInnerCornerMesh`, plus `wallLowCapMesh`) so normal rendering and live category debug coloring
+ *   switch without rebuilding VBOs.
+ * - Batches indestructible interior furniture (`CATACOMB_PILLAR`, `CATACOMB_SHELF`, `CATACOMB_DESK`,
+ *   `CATACOMB_CHAIR`, `CATACOMB_BUNK`, `CATACOMB_LATRINE`, `CATACOMB_RUBBLE_DEBRIS`, `CATACOMB_CELL_BARS`).
+ * - Generates physical `0.20m x 0.25m` staircase meshes for entrance and exit shafts.
  */
 object CatacombMeshBuilder {
     fun prepareCpuData(
@@ -141,13 +163,19 @@ object CatacombMeshBuilder {
         val chunkCount = cols * rows
 
         val floorAccs = Array(chunkCount) { VertexAcc(1024) }
-        val wallFullAccs = Array(chunkCount) { VertexAcc(1024) }
+        val wallHighAccs = Array(chunkCount) { VertexAcc(512) }
+        val wallLowAccs = Array(chunkCount) { VertexAcc(512) }
+        val wallOuterAccs = Array(chunkCount) { VertexAcc(256) }
+        val wallInnerAccs = Array(chunkCount) { VertexAcc(256) }
+        val wallLowCapAccs = Array(chunkCount) { VertexAcc(512) }
         val stoneAccs = Array(chunkCount) { VertexAcc(256) }
         val woodAccs = Array(chunkCount) { VertexAcc(256) }
         val ironAccs = Array(chunkCount) { VertexAcc(256) }
         val stairAccs = Array(chunkCount) { VertexAcc(256) }
 
-        val fullH = cat.wallHeight
+        val wallLayout = CatacombWallLayout.build(floor, cat)
+        val highH = wallLayout.highWallHeightM
+        val capDepth = CatacombWallLayout.LOW_WALL_CAP_DEPTH_M.coerceAtMost(cs * 0.45f)
         val uvScale = 0.5f
 
         val exitSt = cat.exitStairs
@@ -189,8 +217,24 @@ object CatacombMeshBuilder {
                         emitFloorAroundHole(floorAccs[ci], x0, z0, x1, z1, exitSt.minX, exitSt.minZ, exitSt.maxX, exitSt.maxZ, uvScale)
                     }
                 } else if (t == TILE_WALL) {
-                    // Single unified passage-facing wall mesh with no top cap and no cutaway split.
-                    addWallColumnFaces(wallFullAccs[ci], x0, 0f, z0, x1, fullH, z1, floor, tx, tz, uvScale)
+                    addWallCellGeometry(
+                        wallHighAcc = wallHighAccs[ci],
+                        wallLowAcc = wallLowAccs[ci],
+                        wallOuterAcc = wallOuterAccs[ci],
+                        wallInnerAcc = wallInnerAccs[ci],
+                        wallLowCapAcc = wallLowCapAccs[ci],
+                        layout = wallLayout,
+                        floor = floor,
+                        tx = tx,
+                        tz = tz,
+                        x0 = x0,
+                        z0 = z0,
+                        x1 = x1,
+                        z1 = z1,
+                        highH = highH,
+                        capDepth = capDepth,
+                        uvScale = uvScale
+                    )
                 }
             }
         }
@@ -227,7 +271,6 @@ object CatacombMeshBuilder {
                     val w = o.halfW * 2f
                     val d = o.halfD * 2f
                     val h = o.height.coerceAtLeast(1.4f)
-                    // Vertical uprights + 4 wooden shelves
                     addRotatedBox(woodAccs[ci], o.x, 0f, o.z, o.rotY, w, 0.08f, d, 0.5f)
                     for (tier in 1..3) {
                         addRotatedBox(woodAccs[ci], o.x, h * (tier * 0.28f), o.z, o.rotY, w, 0.06f, d, 0.5f)
@@ -319,7 +362,11 @@ object CatacombMeshBuilder {
                         centerZ = centerZ,
                         boundingRadius = chunkRad,
                         floorData = toArrOrNull(floorAccs[ci]),
-                        wallFullData = toArrOrNull(wallFullAccs[ci]),
+                        wallHighData = toArrOrNull(wallHighAccs[ci]),
+                        wallLowData = toArrOrNull(wallLowAccs[ci]),
+                        wallOuterCornerData = toArrOrNull(wallOuterAccs[ci]),
+                        wallInnerCornerData = toArrOrNull(wallInnerAccs[ci]),
+                        wallLowCapData = toArrOrNull(wallLowCapAccs[ci]),
                         staticStoneData = toArrOrNull(stoneAccs[ci]),
                         staticWoodData = toArrOrNull(woodAccs[ci]),
                         staticIronData = toArrOrNull(ironAccs[ci]),
@@ -357,7 +404,11 @@ object CatacombMeshBuilder {
             centerZ = chunk.centerZ,
             boundingRadius = chunk.boundingRadius,
             floorMesh = up(chunk.floorData),
-            wallFullMesh = up(chunk.wallFullData),
+            wallHighMesh = up(chunk.wallHighData),
+            wallLowMesh = up(chunk.wallLowData),
+            wallOuterCornerMesh = up(chunk.wallOuterCornerData),
+            wallInnerCornerMesh = up(chunk.wallInnerCornerData),
+            wallLowCapMesh = up(chunk.wallLowCapData),
             staticStoneMesh = up(chunk.staticStoneData),
             staticWoodMesh = up(chunk.staticWoodData),
             staticIronMesh = up(chunk.staticIronData),
@@ -482,32 +533,270 @@ object CatacombMeshBuilder {
         emitRect(ix1, iz0, x1, iz1)
     }
 
-    private fun addWallColumnFaces(
-        sides: VertexAcc,
-        x0: Float, y0: Float, z0: Float,
-        x1: Float, y1: Float, z1: Float,
+    private fun addWallCellGeometry(
+        wallHighAcc: VertexAcc,
+        wallLowAcc: VertexAcc,
+        wallOuterAcc: VertexAcc,
+        wallInnerAcc: VertexAcc,
+        wallLowCapAcc: VertexAcc,
+        layout: CatacombWallLayout,
         floor: DungeonFloor,
-        tx: Int, tz: Int,
+        tx: Int,
+        tz: Int,
+        x0: Float,
+        z0: Float,
+        x1: Float,
+        z1: Float,
+        highH: Float,
+        capDepth: Float,
         uvScale: Float
     ) {
-        val vBot = (y1 - y0) * uvScale
         val uX0 = x0 * uvScale
         val uX1 = x1 * uvScale
         val uZ0 = z0 * uvScale
         val uZ1 = z1 * uvScale
-        fun needsFace(nx: Int, nz: Int): Boolean = floor.tileAt(nx, nz) == TILE_FLOOR
-        if (needsFace(tx, tz + 1)) {
-            sides.quad(x0, y0, z1, uX0, vBot, x1, y0, z1, uX1, vBot, x1, y1, z1, uX1, 0f, x0, y1, z1, uX0, 0f, 0f, 0f, 1f)
+        val vBot = highH * uvScale
+
+        fun accFor(category: CatacombWallCategory): VertexAcc = when (category) {
+            CatacombWallCategory.HIGH -> wallHighAcc
+            CatacombWallCategory.LOW -> wallLowAcc
+            CatacombWallCategory.OUTER_CORNER -> wallOuterAcc
+            CatacombWallCategory.INNER_CORNER -> wallInnerAcc
         }
-        if (needsFace(tx, tz - 1)) {
-            sides.quad(x1, y0, z0, uX1, vBot, x0, y0, z0, uX0, vBot, x0, y1, z0, uX0, 0f, x1, y1, z0, uX1, 0f, 0f, 0f, -1f)
+
+        fun emitVerticalFace(
+            acc: VertexAcc,
+            ax: Float, az: Float, uA: Float, hA: Float,
+            bx: Float, bz: Float, uB: Float, hB: Float,
+            inNx: Float, inNz: Float,
+            reverseWinding: Boolean
+        ) {
+            val vTopA = (highH - hA) * uvScale
+            val vTopB = (highH - hB) * uvScale
+            if (!reverseWinding) {
+                acc.quad(
+                    ax, 0f, az, uA, vBot,
+                    bx, 0f, bz, uB, vBot,
+                    bx, hB, bz, uB, vTopB,
+                    ax, hA, az, uA, vTopA,
+                    inNx, 0f, inNz
+                )
+            } else {
+                acc.quad(
+                    bx, 0f, bz, uB, vBot,
+                    ax, 0f, az, uA, vBot,
+                    ax, hA, az, uA, vTopA,
+                    bx, hB, bz, uB, vTopB,
+                    -inNx, 0f, -inNz
+                )
+            }
         }
-        if (needsFace(tx + 1, tz)) {
-            sides.quad(x1, y0, z1, uZ1, vBot, x1, y0, z0, uZ0, vBot, x1, y1, z0, uZ0, 0f, x1, y1, z1, uZ1, 0f, 1f, 0f, 0f)
+
+        val specS = layout.faceSpec(tx, tz, CatacombWallSide.FLOOR_SOUTH)
+        val specN = layout.faceSpec(tx, tz, CatacombWallSide.FLOOR_NORTH)
+        val specE = layout.faceSpec(tx, tz, CatacombWallSide.FLOOR_EAST)
+        val specW = layout.faceSpec(tx, tz, CatacombWallSide.FLOOR_WEST)
+
+        if (specS != null) {
+            emitVerticalFace(
+                accFor(specS.category),
+                x0, z1, uX0, specS.hStart,
+                x1, z1, uX1, specS.hEnd,
+                CatacombWallSide.FLOOR_SOUTH.inNx, CatacombWallSide.FLOOR_SOUTH.inNz,
+                specS.reverseWinding
+            )
         }
-        if (needsFace(tx - 1, tz)) {
-            sides.quad(x0, y0, z0, uZ0, vBot, x0, y0, z1, uZ1, vBot, x0, y1, z1, uZ1, 0f, x0, y1, z0, uZ0, 0f, -1f, 0f, 0f)
+        if (specN != null) {
+            emitVerticalFace(
+                accFor(specN.category),
+                x1, z0, uX1, specN.hStart,
+                x0, z0, uX0, specN.hEnd,
+                CatacombWallSide.FLOOR_NORTH.inNx, CatacombWallSide.FLOOR_NORTH.inNz,
+                specN.reverseWinding
+            )
         }
+        if (specE != null) {
+            emitVerticalFace(
+                accFor(specE.category),
+                x1, z1, uZ1, specE.hStart,
+                x1, z0, uZ0, specE.hEnd,
+                CatacombWallSide.FLOOR_EAST.inNx, CatacombWallSide.FLOOR_EAST.inNz,
+                specE.reverseWinding
+            )
+        }
+        if (specW != null) {
+            emitVerticalFace(
+                accFor(specW.category),
+                x0, z0, uZ0, specW.hStart,
+                x0, z1, uZ1, specW.hEnd,
+                CatacombWallSide.FLOOR_WEST.inNx, CatacombWallSide.FLOOR_WEST.inNz,
+                specW.reverseWinding
+            )
+        }
+
+        // Low-wall top caps (< 2.5 m only; 2.5 m walls have zero cap per spec).
+        val capN = specN != null && specN.needsCap
+        val capS = specS != null && specS.needsCap
+        val capW = specW != null && specW.needsCap
+        val capE = specE != null && specE.needsCap
+
+        if (capN) {
+            // FLOOR_NORTH vertex order is (x1 -> x0), so x0 height is hEnd, x1 height is hStart.
+            emitZStripCap(wallLowCapAcc, x0, x1, z0, z0 + capDepth, specN!!.hEnd, specN.hStart, uvScale)
+        }
+        if (capS) {
+            emitZStripCap(wallLowCapAcc, x0, x1, z1 - capDepth, z1, specS!!.hStart, specS.hEnd, uvScale)
+        }
+
+        val zTrim0 = if (capN) z0 + capDepth else z0
+        val zTrim1 = if (capS) z1 - capDepth else z1
+        val cellZSpan = (z1 - z0).coerceAtLeast(1e-4f)
+        if (zTrim1 > zTrim0 + 1e-4f) {
+            val f0 = (zTrim0 - z0) / cellZSpan
+            val f1 = (zTrim1 - z0) / cellZSpan
+            if (capW) {
+                val hz0 = specW!!.hStart
+                val hz1 = specW.hEnd
+                emitXStripCap(
+                    wallLowCapAcc,
+                    x0, x0 + capDepth,
+                    zTrim0, zTrim1,
+                    hz0 + (hz1 - hz0) * f0,
+                    hz0 + (hz1 - hz0) * f1,
+                    uvScale
+                )
+            }
+            if (capE) {
+                // FLOOR_EAST vertex order is (z1 -> z0), so z0 height is hEnd, z1 height is hStart.
+                val hz0 = specE!!.hEnd
+                val hz1 = specE.hStart
+                emitXStripCap(
+                    wallLowCapAcc,
+                    x1 - capDepth, x1,
+                    zTrim0, zTrim1,
+                    hz0 + (hz1 - hz0) * f0,
+                    hz0 + (hz1 - hz0) * f1,
+                    uvScale
+                )
+            }
+        }
+
+        // Fill convex exterior corner squares on low-wall corner tiles (e.g. room SE corners)
+        // where both adjacent wall segments are < 2.5 m so no corner notch remains.
+        if (!capN && !capW && floor.tileAt(tx - 1, tz - 1) == TILE_FLOOR) {
+            val adjN = layout.faceSpec(tx - 1, tz, CatacombWallSide.FLOOR_NORTH)
+            val adjW = layout.faceSpec(tx, tz - 1, CatacombWallSide.FLOOR_WEST)
+            if (adjN != null && adjN.needsCap && adjW != null && adjW.needsCap) {
+                emitFlatCornerCap(
+                    wallLowCapAcc,
+                    x0, z0, x0 + capDepth, z0 + capDepth,
+                    min(adjN.hStart, adjW.hEnd),
+                    uvScale
+                )
+            }
+        }
+        if (!capN && !capE && floor.tileAt(tx + 1, tz - 1) == TILE_FLOOR) {
+            val adjN = layout.faceSpec(tx + 1, tz, CatacombWallSide.FLOOR_NORTH)
+            val adjE = layout.faceSpec(tx, tz - 1, CatacombWallSide.FLOOR_EAST)
+            if (adjN != null && adjN.needsCap && adjE != null && adjE.needsCap) {
+                emitFlatCornerCap(
+                    wallLowCapAcc,
+                    x1 - capDepth, z0, x1, z0 + capDepth,
+                    min(adjN.hEnd, adjE.hStart),
+                    uvScale
+                )
+            }
+        }
+        if (!capS && !capW && floor.tileAt(tx - 1, tz + 1) == TILE_FLOOR) {
+            val adjS = layout.faceSpec(tx - 1, tz, CatacombWallSide.FLOOR_SOUTH)
+            val adjW = layout.faceSpec(tx, tz + 1, CatacombWallSide.FLOOR_WEST)
+            if (adjS != null && adjS.needsCap && adjW != null && adjW.needsCap) {
+                emitFlatCornerCap(
+                    wallLowCapAcc,
+                    x0, z1 - capDepth, x0 + capDepth, z1,
+                    min(adjS.hEnd, adjW.hStart),
+                    uvScale
+                )
+            }
+        }
+        if (!capS && !capE && floor.tileAt(tx + 1, tz + 1) == TILE_FLOOR) {
+            val adjS = layout.faceSpec(tx + 1, tz, CatacombWallSide.FLOOR_SOUTH)
+            val adjE = layout.faceSpec(tx, tz + 1, CatacombWallSide.FLOOR_EAST)
+            if (adjS != null && adjS.needsCap && adjE != null && adjE.needsCap) {
+                emitFlatCornerCap(
+                    wallLowCapAcc,
+                    x1 - capDepth, z1 - capDepth, x1, z1,
+                    min(adjS.hStart, adjE.hEnd),
+                    uvScale
+                )
+            }
+        }
+    }
+
+    private fun emitZStripCap(
+        acc: VertexAcc,
+        x0: Float,
+        x1: Float,
+        z0: Float,
+        z1: Float,
+        hAtX0: Float,
+        hAtX1: Float,
+        uvScale: Float
+    ) {
+        val dx = x1 - x0
+        val dh = hAtX1 - hAtX0
+        val len = hypot(dx, dh).coerceAtLeast(1e-4f)
+        val nx = -dh / len
+        val ny = dx / len
+        acc.quad(
+            x0, hAtX0, z0, x0 * uvScale, z0 * uvScale,
+            x0, hAtX0, z1, x0 * uvScale, z1 * uvScale,
+            x1, hAtX1, z1, x1 * uvScale, z1 * uvScale,
+            x1, hAtX1, z0, x1 * uvScale, z0 * uvScale,
+            nx, ny, 0f
+        )
+    }
+
+    private fun emitXStripCap(
+        acc: VertexAcc,
+        x0: Float,
+        x1: Float,
+        z0: Float,
+        z1: Float,
+        hAtZ0: Float,
+        hAtZ1: Float,
+        uvScale: Float
+    ) {
+        val dz = z1 - z0
+        val dh = hAtZ1 - hAtZ0
+        val len = hypot(dz, dh).coerceAtLeast(1e-4f)
+        val ny = dz / len
+        val nz = -dh / len
+        acc.quad(
+            x0, hAtZ0, z0, x0 * uvScale, z0 * uvScale,
+            x0, hAtZ1, z1, x0 * uvScale, z1 * uvScale,
+            x1, hAtZ1, z1, x1 * uvScale, z1 * uvScale,
+            x1, hAtZ0, z0, x1 * uvScale, z0 * uvScale,
+            0f, ny, nz
+        )
+    }
+
+    private fun emitFlatCornerCap(
+        acc: VertexAcc,
+        x0: Float,
+        z0: Float,
+        x1: Float,
+        z1: Float,
+        y: Float,
+        uvScale: Float
+    ) {
+        acc.quad(
+            x0, y, z0, x0 * uvScale, z0 * uvScale,
+            x0, y, z1, x0 * uvScale, z1 * uvScale,
+            x1, y, z1, x1 * uvScale, z1 * uvScale,
+            x1, y, z0, x1 * uvScale, z0 * uvScale,
+            0f, 1f, 0f
+        )
     }
 
     private fun buildEntranceStairsGeometry(
@@ -519,14 +808,12 @@ object CatacombMeshBuilder {
         val n = meta.stepCount.coerceAtLeast(1)
         val stepLen = meta.stepLength
         val stepH = meta.stepHeight
-        // Rising physical steps going UP behind spawn, ending in a sealed collapsed archway
         for (i in 0 until n) {
             val sz0 = meta.minZ + i * stepLen
             val sz1 = sz0 + stepLen
             val topY = (i + 1) * stepH
             addSolidBox(stairAcc, meta.minX, 0f, sz0, meta.maxX, topY, sz1, uvScale)
         }
-        // Flanking low stone cheek curbs + sealed dark masonry barrier at top landing
         addSolidBox(stoneAcc, meta.minX - 0.22f, 0f, meta.minZ, meta.minX, meta.endY + 0.45f, meta.maxZ + 0.25f, uvScale)
         addSolidBox(stoneAcc, meta.maxX, 0f, meta.minZ, meta.maxX + 0.22f, meta.endY + 0.45f, meta.maxZ + 0.25f, uvScale)
         addSolidBox(stoneAcc, meta.minX - 0.22f, 0f, meta.maxZ - 0.05f, meta.maxX + 0.22f, meta.endY + 1.15f, meta.maxZ + 0.35f, uvScale)
@@ -559,7 +846,6 @@ object CatacombMeshBuilder {
                 addSolidBox(stairAcc, meta.minX, riserTopY, sz0, meta.maxX, stepTopY, sz1, uvScale)
             }
         }
-        // Shaft side walls + deep pit bottom landing
         addSolidBox(stoneAcc, meta.minX - 0.20f, pitFloorY, meta.minZ - 0.20f, meta.maxX + 0.20f, pitFloorY + 0.20f, meta.maxZ + 0.20f, uvScale)
         if (meta.alongX) {
             addSolidBox(stoneAcc, meta.minX - 0.16f, pitFloorY, meta.minZ - 0.18f, meta.maxX + 0.16f, 0.02f, meta.minZ, uvScale)

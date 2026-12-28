@@ -910,6 +910,21 @@ fun CatacombUnifiedDebugContent(
             ) { enabled ->
                 onUpdateLevel1DebugState(level1DebugState.copy(perfHeroSkinned = enabled))
             }
+            DebugSwitchRow(
+                label = "Показать категории стен",
+                checked = level1DebugState.debugShowWallCategories,
+                tag = "debug_cat_wall_categories"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(debugShowWallCategories = enabled))
+            }
+            if (level1DebugState.debugShowWallCategories) {
+                Text(
+                    text = "Синий: 2.5м · Зелёный: 1.2м · Оранж: внеш. угол · Пурп: внутр. угол · Жёлт: cap",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                    color = BrassBright,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)
+                )
+            }
         }
 
         // Section 5: Fine-tuning Catacombs lighting, SDF occlusion, shadows, flames & walls

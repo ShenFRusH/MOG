@@ -1598,25 +1598,31 @@ private fun CatacombPerfDiagCard(
     val pm = perfMetrics
     val snap = snapshot
     val diagText = if (pm != null) {
+        val stagesSum = pm.prepMs + pm.shadowMs + pm.opaqueMs + pm.actorsMs + pm.transparentMs + pm.fogMs + pm.overlaysMs
         buildString {
             append(
                 String.format(
                     Locale.US,
-                    "CATA DIAG | FPS=%d (avg=%.1fms p95=%.1fms) | Vis=%d | DC=%d Tri=%d | L=%d\n",
-                    pm.fps, pm.frameAvgMs, pm.frameP95Ms, pm.visibleObjects,
+                    "CATA DIAG | FPS=%d (avg=%.1fms, stagesSum=%.1fms p95=%.1fms) | Vis=%d | DC=%d Tri=%d | L=%d\n",
+                    pm.fps, pm.frameAvgMs, stagesSum, pm.frameP95Ms, pm.visibleObjects,
                     pm.totalDrawCalls, pm.totalTriangles, pm.activeDynamicLights
                 )
             )
             append(
                 String.format(
                     Locale.US,
-                    "DC/Tri: Chunks=%d/%d(%d) Obs=%d/%d(%d) Enemies=%d/%d(%d) Torch=%d/%d(%d) Props=%d/%d(%d) Other=%d/%d\n",
+                    "DC/Tri: Chunks=%d/%d(%d) Obs=%d/%d(%d) Enemies=%d/%d(%d) Torch=%d/%d(%d) Props=%d/%d(%d) Chests=%d/%d Shovels=%d/%d Hero=%d/%d Proj/Part=%d/%d Loot=%d/%d UI3D=%d/%d\n",
                     pm.catacombChunkDrawCalls, pm.catacombChunkTris, pm.catacombChunksVisible,
                     pm.catacombDynamicObsDrawCalls, pm.catacombDynamicObsTris, pm.catacombDynamicObsVisible,
                     pm.catacombEnemiesDrawCalls, pm.catacombEnemiesTris, pm.catacombEnemiesVisible,
                     pm.catacombTorchDrawCalls, pm.catacombTorchTris, pm.catacombTorchesVisible,
                     pm.catacombPropsDrawCalls, pm.catacombPropsTris, pm.catacombPropsVisible,
-                    pm.catacombOtherDrawCalls, pm.catacombOtherTris
+                    pm.catacombChestsDrawCalls, pm.catacombChestsTris,
+                    pm.catacombShovelsDrawCalls, pm.catacombShovelsTris,
+                    pm.catacombHeroDrawCalls, pm.catacombHeroTris,
+                    pm.catacombProjPartDrawCalls, pm.catacombProjPartTris,
+                    pm.catacombLootDrawCalls, pm.catacombLootTris,
+                    pm.catacombUiDrawCalls, pm.catacombUiTris
                 )
             )
             append(
@@ -1683,24 +1689,36 @@ private fun CatacombPerfDiagCard(
                 }
             }
             if (pm != null) {
+                val stagesSum = pm.prepMs + pm.shadowMs + pm.opaqueMs + pm.actorsMs + pm.transparentMs + pm.fogMs + pm.overlaysMs
+                val enVisCount = pm.catacombEnemiesVisible.coerceAtLeast(1)
+                val dcPerEn = pm.catacombEnemiesDrawCalls.toFloat() / enVisCount
+                val triPerEn = pm.catacombEnemiesTris.toFloat() / enVisCount
+
                 Text(
                     text = String.format(
                         Locale.US,
-                        "FPS %d (%.1f/%.1fмс) · Vis %d · DC %d · Tri %d · L %d",
-                        pm.fps, pm.frameAvgMs, pm.frameP95Ms,
-                        pm.visibleObjects, pm.totalDrawCalls, pm.totalTriangles, pm.activeDynamicLights
+                        "FPS %d (avg %.1fмс, sum=%.1fмс) · Vis %d · DC %d · Tri %d",
+                        pm.fps, pm.frameAvgMs, stagesSum, pm.visibleObjects, pm.totalDrawCalls, pm.totalTriangles
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = BrassBright
                 )
-                val otherCombinedDc = pm.catacombOtherDrawCalls + pm.catacombTorchDrawCalls + pm.catacombPropsDrawCalls
-                val otherCombinedTri = pm.catacombOtherTris + pm.catacombTorchTris + pm.catacombPropsTris
                 Text(
                     text = String.format(
                         Locale.US,
-                        "Чанки %d/%d (%d) · Мебель %d/%d (%d)",
+                        "Враги (vis=%d): DC/en=%.1f Tri/en=%.1f (Σ %d/%d)",
+                        pm.catacombEnemiesVisible, dcPerEn, triPerEn, pm.catacombEnemiesDrawCalls, pm.catacombEnemiesTris
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = TorchEmber
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Чанки %d/%d(%d) · Мебель %d/%d(%d) · Факелы %d/%d(%d)",
                         pm.catacombChunkDrawCalls, pm.catacombChunkTris, pm.catacombChunksVisible,
-                        pm.catacombDynamicObsDrawCalls, pm.catacombDynamicObsTris, pm.catacombDynamicObsVisible
+                        pm.catacombDynamicObsDrawCalls, pm.catacombDynamicObsTris, pm.catacombDynamicObsVisible,
+                        pm.catacombTorchDrawCalls, pm.catacombTorchTris, pm.catacombTorchesVisible
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = AshLinen
@@ -1708,11 +1726,22 @@ private fun CatacombPerfDiagCard(
                 Text(
                     text = String.format(
                         Locale.US,
-                        "Враги %d/%d (%d) · Прочее %d/%d (факелы %d/%d, пропы %d/%d)",
-                        pm.catacombEnemiesDrawCalls, pm.catacombEnemiesTris, pm.catacombEnemiesVisible,
-                        otherCombinedDc, otherCombinedTri,
-                        pm.catacombTorchDrawCalls, pm.catacombTorchTris,
-                        pm.catacombPropsDrawCalls, pm.catacombPropsTris
+                        "Пропы %d/%d · Сундуки %d/%d · Лопаты %d/%d · Герой %d/%d",
+                        pm.catacombPropsDrawCalls, pm.catacombPropsTris,
+                        pm.catacombChestsDrawCalls, pm.catacombChestsTris,
+                        pm.catacombShovelsDrawCalls, pm.catacombShovelsTris,
+                        pm.catacombHeroDrawCalls, pm.catacombHeroTris
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Proj/Part %d/%d · Loot %d/%d · UI3D %d/%d",
+                        pm.catacombProjPartDrawCalls, pm.catacombProjPartTris,
+                        pm.catacombLootDrawCalls, pm.catacombLootTris,
+                        pm.catacombUiDrawCalls, pm.catacombUiTris
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = AshLinen

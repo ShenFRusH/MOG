@@ -1,6 +1,15 @@
 # Technical Changelog
 
-## 2026-12-27 — Level 2 Catacombs Perf Audit Step A (Diagnostics) & Patch Bump (1.3.1)
+## 2026-12-27 — Catacombs Perf Profiler Refinement & Enemy Rendering Cost Audit
+### Summary
+Refined Catacomb diagnostics in `Level1DebugPanel` and `PerfProfiler` by replacing the generic «Other» category with explicit subcategories (Chests, Shovels, Hero, Projectiles/Particles, Loot, UI3D) and adding `stagesSum` verification against frame time. Analyzed enemy rendering complexity and outlined a batching/merging plan.
+
+### Code Changes
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Expanded `CatacombPerfDiagCard` to display explicit per-category breakdown, `stagesSum` next to `avg`, and `drawCallsPerEnemy` / `triPerEnemy`.
+
+### Verification
+- `compile_applet`: Build succeeded.
+- `lint_applet`: `[check-kotlin] Verified 92 Kotlin files, 2 singleton(s), 282 class/object defs, and 11 XML files: OK`.
 ### Summary
 Added Step A diagnostic visibility inside `Level1DebugPanel` (shown when `floorNumber == 2`) and `GamePerf` logcat output without altering Level 1 behavior or introducing `PERF_CATA_*` optimizations yet. Bumped `app.versionPatch` from `0` to `1` (`1.3.1-catacombs`).
 

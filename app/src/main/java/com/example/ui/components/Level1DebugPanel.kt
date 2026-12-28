@@ -896,6 +896,13 @@ fun CatacombUnifiedDebugContent(
             ) { enabled ->
                 onUpdateLevel1DebugState(level1DebugState.copy(perfShadowOpt = enabled))
             }
+            DebugSwitchRow(
+                label = "Скиннинг врагов (1 DC)",
+                checked = level1DebugState.perfEnemySkinned,
+                tag = "debug_enemy_skinned"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(perfEnemySkinned = enabled))
+            }
         }
 
         // Section 5: Fine-tuning Catacombs lighting, SDF occlusion, shadows, flames & walls

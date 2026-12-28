@@ -24,7 +24,8 @@ Enforced by `scripts/check-kotlin.mjs` (section 7a):
    - `CatacombMeshBuilder` constructs `CatacombMeshSet` (16x16 culled chunks, 1.0m camera-side / 2.5m upper walls, exit stairs, per-room fog overlays) and coordinates with `WallLightMaskBuilder.bakeCatacomb()` on `CatacombData.stateVersion` changes.
    - `TextureAtlas` + `PbrMapGenerator` register material albedo/normal/ORM triplets on `LitProgram`.
    - `GlMesh` / `BatchedGlMesh` coordinate vertex attribute `aColor` state via `LitProgram.aColorConstReady`.
-   - `EnemyRenderer` depends on `EnemyMeshSet`, `HeroMeshSet`, `HeroTextures`, `TextureAtlas`, and `LitProgram`.
+   - `EnemyRenderer` depends on `EnemyMeshSet`, `HeroMeshSet`, `HeroTextures`, `TextureAtlas`, `LitProgram`, and optionally (`useSkinned = !isLevel1 && dbg.perfEnemySkinned`) `SkinnedBoneMath`, `EnemySkinnedCache`, and `SkinnedLitProgram`.
+   - `EnemySkinnedCache` depends on `HeroMeshSet.buildEnemyRawParts()`, `EnemyMeshSet.buildRawParts()`, `HeroTextures.buildEnemyAtlasSources()`, `PbrMapGenerator`, `AssetLoader`, `SkinnedBoneMath`, `SkinnedGlMesh`, and registers its 4x4 PBR atlas on `SkinnedLitProgram` (reusing `LitProgram.FRAGMENT_SRC`, paired with `SkinnedShadowProgram` reusing `ShadowProgram.FRAGMENT_SRC`).
    - `EnvironmentPropRenderer` renders Level 1 props/grave shovels and Level 2 dynamic Catacomb furniture/doors/safes.
 5. **UI Layer (`ui/`)**:
    - `GameViewModel` coordinates `LocationLoadStateMachine` (`preparing -> generating -> building -> uploading -> ready | failed`) with `DungeonSimulation.asyncLevelTransitionHandler` / `installGeneratedFloor()` and `IsometricGLRenderer` async chunk uploads.

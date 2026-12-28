@@ -85,6 +85,18 @@ class PerfProfiler {
     var catacombPropsTris: Int = 0
     var catacombEnemiesDrawCalls: Int = 0
     var catacombEnemiesTris: Int = 0
+    var catacombChestsDrawCalls: Int = 0
+    var catacombChestsTris: Int = 0
+    var catacombShovelsDrawCalls: Int = 0
+    var catacombShovelsTris: Int = 0
+    var catacombHeroDrawCalls: Int = 0
+    var catacombHeroTris: Int = 0
+    var catacombProjPartDrawCalls: Int = 0
+    var catacombProjPartTris: Int = 0
+    var catacombLootDrawCalls: Int = 0
+    var catacombLootTris: Int = 0
+    var catacombUiDrawCalls: Int = 0
+    var catacombUiTris: Int = 0
     var catacombChunksVisible: Int = 0
     var catacombTorchesVisible: Int = 0
     var catacombDynamicObsVisible: Int = 0
@@ -119,6 +131,18 @@ class PerfProfiler {
         catacombPropsTris = 0
         catacombEnemiesDrawCalls = 0
         catacombEnemiesTris = 0
+        catacombChestsDrawCalls = 0
+        catacombChestsTris = 0
+        catacombShovelsDrawCalls = 0
+        catacombShovelsTris = 0
+        catacombHeroDrawCalls = 0
+        catacombHeroTris = 0
+        catacombProjPartDrawCalls = 0
+        catacombProjPartTris = 0
+        catacombLootDrawCalls = 0
+        catacombLootTris = 0
+        catacombUiDrawCalls = 0
+        catacombUiTris = 0
         catacombChunksVisible = 0
         catacombTorchesVisible = 0
         catacombDynamicObsVisible = 0
@@ -226,9 +250,13 @@ class PerfProfiler {
                 )
                 if (inCatacombsFrame) {
                     val othDc = (totalDc - catacombChunkDrawCalls - catacombTorchDrawCalls -
-                        catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls).coerceAtLeast(0)
+                        catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls -
+                        catacombChestsDrawCalls - catacombShovelsDrawCalls - catacombHeroDrawCalls -
+                        catacombProjPartDrawCalls - catacombLootDrawCalls - catacombUiDrawCalls).coerceAtLeast(0)
                     val othTri = (totalTri - catacombChunkTris - catacombTorchTris -
-                        catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris).coerceAtLeast(0)
+                        catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris -
+                        catacombChestsTris - catacombShovelsTris - catacombHeroTris -
+                        catacombProjPartTris - catacombLootTris - catacombUiTris).coerceAtLeast(0)
                     Log.i(
                         TAG,
                         "CATA chunks=%d/%d(%d) torch=%d/%d(%d) obs=%d/%d(%d) props=%d/%d(%d) en=%d/%d(%d) oth=%d/%d".format(
@@ -329,10 +357,26 @@ class PerfProfiler {
         catacombPropsTris = catacombPropsTris,
         catacombEnemiesDrawCalls = catacombEnemiesDrawCalls,
         catacombEnemiesTris = catacombEnemiesTris,
+        catacombChestsDrawCalls = catacombChestsDrawCalls,
+        catacombChestsTris = catacombChestsTris,
+        catacombShovelsDrawCalls = catacombShovelsDrawCalls,
+        catacombShovelsTris = catacombShovelsTris,
+        catacombHeroDrawCalls = catacombHeroDrawCalls,
+        catacombHeroTris = catacombHeroTris,
+        catacombProjPartDrawCalls = catacombProjPartDrawCalls,
+        catacombProjPartTris = catacombProjPartTris,
+        catacombLootDrawCalls = catacombLootDrawCalls,
+        catacombLootTris = catacombLootTris,
+        catacombUiDrawCalls = catacombUiDrawCalls,
+        catacombUiTris = catacombUiTris,
         catacombOtherDrawCalls = (totalDrawCalls() - catacombChunkDrawCalls - catacombTorchDrawCalls -
-            catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls).coerceAtLeast(0),
+            catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls -
+            catacombChestsDrawCalls - catacombShovelsDrawCalls - catacombHeroDrawCalls -
+            catacombProjPartDrawCalls - catacombLootDrawCalls - catacombUiDrawCalls).coerceAtLeast(0),
         catacombOtherTris = (totalTriangles() - catacombChunkTris - catacombTorchTris -
-            catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris).coerceAtLeast(0),
+            catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris -
+            catacombChestsTris - catacombShovelsTris - catacombHeroTris -
+            catacombProjPartTris - catacombLootTris - catacombUiTris).coerceAtLeast(0),
         catacombChunksVisible = catacombChunksVisible,
         catacombTorchesVisible = catacombTorchesVisible,
         catacombDynamicObsVisible = catacombDynamicObsVisible,

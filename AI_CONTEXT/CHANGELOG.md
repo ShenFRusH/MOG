@@ -1,5 +1,24 @@
 # Technical Changelog
 
+## 2026-12-28 — GPU Vertex Skinning for Catacombs Enemies (`PERF_ENEMY_SKINNED`, `v1.3.3-catacombs`)
+### Summary
+Implemented 1-draw-call GPU dual-bone vertex skinning for all 11 enemy archetypes on Level 2 (Catacombs) & greybox mode behind runtime toggle `perfEnemySkinned` (default `true`), leaving Level 1 rendering, `HeroRenderer`/`HeroAnimator`, AI, collisions, and animation formulas unchanged. Also completed `PerfMetricsSnapshot` / `PerfProfiler` Catacomb actor subcategory wiring (`Chests`, `Shovels`, `Hero`, `ProjPart`, `Loot`, `Ui`) and bumped `app.versionPatch` (`2` -> `3`).
+
+### Code Changes
+- `gradle.properties`: Bumped `app.versionPatch=2` -> `3`.
+- `app/src/main/java/com/example/gl/SkinnedGlMesh.kt` *(new)*: 56-byte strided VBO + cached `litVaoId`/`shadowVaoId` supporting 2 bones + blend weight per vertex.
+- `app/src/main/java/com/example/gl/SkinnedBoneMath.kt` *(new)*: Pure-Kotlin 16-bone column-major matrix evaluator matching `EnemyRenderer` formulas 1:1.
+- `app/src/main/java/com/example/gl/EnemySkinnedCache.kt` *(new)*: Single `1024x1024` 4x4 PBR atlas (albedo + normal + ORM) + 1 shared `SkinnedGlMesh` per `EnemyKind` with baked tints and dual-bone seam weights.
+- `app/src/main/java/com/example/gl/Shaders.kt` & `app/src/main/java/com/example/gl/ShadowMap.kt`: Added `SkinnedLitProgram` (reusing `LitProgram.FRAGMENT_SRC`, 84 vertex uniform vec4s) and `SkinnedShadowProgram` (reusing `ShadowProgram.FRAGMENT_SRC`), plus `LitProgram.invalidateMaterialCache()`.
+- `app/src/main/java/com/example/gl/MeshBuilder.kt`, `HeroMeshSet.kt`, `EnemyMeshSet.kt`, `HeroTextures.kt`: Exposed `internal` raw geometry & scaled material source builders without duplicating existing definitions.
+- `app/src/main/java/com/example/gl/EnemyRenderer.kt` & `IsometricGLRenderer.kt`: Routed Catacomb & greybox enemy lit/shadow passes through `SkinnedLitProgram`/`SkinnedShadowProgram` when `perfEnemySkinned == true`; added missing Catacomb actor subcategory counters (`Hero`, `Loot`, `ProjPart`, etc.).
+- `app/src/main/java/com/example/game/Level1Config.kt`, `CatacombConfig.kt`, `model/GameModels.kt`, `gl/PerfProfiler.kt`, `ui/components/Level1DebugPanel.kt`: Added `perfEnemySkinned` flag, UI toggle (`Скиннинг врагов (1 DC)`), diff export, and `PerfMetricsSnapshot` subcategory fields.
+- `app/src/test/java/com/example/gl/EnemySkinningTest.kt` *(new)*: Unit tests for bone matrices, dual-bone blending, `EnemyKind` model scales, shader uniform budget, and debug diff output.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle APK build & on-device Catacombs FPS/visual inspection: Requires GitHub Actions CI build + Android device testing.
+
 ## 2026-12-27 — Catacombs Perf Profiler Refinement & Enemy Rendering Cost Audit
 ### Summary
 Refined Catacomb diagnostics in `Level1DebugPanel` and `PerfProfiler` by replacing the generic «Other» category with explicit subcategories (Chests, Shovels, Hero, Projectiles/Particles, Loot, UI3D) and adding `stagesSum` verification against frame time. Analyzed enemy rendering complexity and outlined a batching/merging plan.

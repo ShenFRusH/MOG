@@ -22,6 +22,8 @@ class EnemyRenderer(
     private val stack = Array(14) { FloatArray(16) }
     private var top = 0
     private val mvp = FloatArray(16)
+    private val boneMatrices = FloatArray(SkinnedBoneMath.TOTAL_BONE_FLOATS)
+    private val skinnedModel = FloatArray(16)
 
     private fun push() {
         val next = top + 1
@@ -66,8 +68,37 @@ class EnemyRenderer(
         renderX: Float = e.x,
         renderZ: Float = e.z,
         renderYaw: Float = e.yaw,
-        renderWalkCycle: Float = e.walkCycle
+        renderWalkCycle: Float = e.walkCycle,
+        skinnedLit: SkinnedLitProgram? = null,
+        skinnedCache: EnemySkinnedCache? = null,
+        useSkinned: Boolean = false
     ) {
+        if (useSkinned && skinnedLit != null && skinnedCache != null) {
+            SkinnedBoneMath.computeEnemyModelMatrix(
+                outModel = skinnedModel,
+                renderX = renderX,
+                groundY = groundY,
+                renderZ = renderZ,
+                renderYaw = renderYaw,
+                kind = e.kind
+            )
+            SkinnedBoneMath.computeBoneMatrices(
+                outBones = boneMatrices,
+                e = e,
+                time = time,
+                renderWalkCycle = renderWalkCycle
+            )
+            skinnedLit.draw(
+                mesh = skinnedCache.meshFor(e.kind),
+                modelMatrix = skinnedModel,
+                vpMatrix = vpMatrix,
+                boneMatrices = boneMatrices,
+                texId = skinnedCache.atlasAlbedoTex,
+                flash = e.hitFlash
+            )
+            return
+        }
+
         top = 0
         Matrix.setIdentityM(stack[0], 0)
         translate(renderX, groundY, renderZ)

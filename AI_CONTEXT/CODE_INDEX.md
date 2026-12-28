@@ -64,14 +64,21 @@
   - Level 2 rendering: `moonIntensity = 0f` underground, dynamic chunk culling with backface culling ON and `setCutMode(0)`, Level 1-parity light budget (`dbg.maxDynamicLights - 1`, `dbg.envTorchRadiusCells`, `dbg.perfLightShaderOpt`), async `PendingCatacombMask` rebake + `glTexSubImage2D` upload, and Catacomb fog-of-war pass removed (`isHiddenInCatacombRoom()` returns `false`).
 - `EnvironmentPropRenderer.drawCatacombDynamicObstacle(...)`: renders Catacomb doors, prison bars, wardrobes, shelves, weapon racks, barricades, training dummies, and safes (gold highlight for Officer Safe).
 
-### `Shaders.kt`, `MeshBuilder.kt`, `BatchedGlMesh.kt`
-- `class LitProgram` — manages PBR uniforms, cutaway uniforms, `uOccParams`/`uFillScale` live Catacomb occlusion/fill uniforms, material normal/ORM lookup, and `aColorConstReady: Boolean` state cache (reset in `resetFrameState()`).
+### `Shaders.kt`, `MeshBuilder.kt`, `BatchedGlMesh.kt`, `SkinnedGlMesh.kt`, `ShadowMap.kt`
+- `class LitProgram` — manages PBR uniforms, cutaway uniforms, `uOccParams`/`uFillScale` live Catacomb occlusion/fill uniforms, material normal/ORM lookup, `invalidateMaterialCache()`, and `aColorConstReady: Boolean` state cache (reset in `resetFrameState()`).
+- `class SkinnedLitProgram` — GLES 3.0 vertex-skinned PBR shader (`uBoneMatrices[16]`, 84 vertex uniform vec4s <= 128) reusing `LitProgram.FRAGMENT_SRC`, with `registerMaterial`, `draw`, `activeShadowProgram: SkinnedShadowProgram?`, `invalidateMaterialCache`, `resetFrameState`, `resetDrawCalls`, and `setCutMode/setCutBoxes/setCutCone/setWallLightMask`.
+- `class SkinnedShadowProgram` — depth-only skinned shadow shader (`uBoneMatrices[16]`, `uMvp`) reusing `ShadowProgram.FRAGMENT_SRC`.
 - `class GlMesh(data: FloatArray)` — 32 B vertex stride; `drawLit(prog: LitProgram)` checks `!prog.aColorConstReady` before disabling/setting `aColor`.
 - `class BatchedGlMesh(data: FloatArray)` — 44 B vertex stride; `drawLit(prog: LitProgram)` resets `prog.aColorConstReady = false` after disabling `aColor`.
+- `class SkinnedGlMesh(data: FloatArray)` — 56 B vertex stride (`14` floats: `pos(3), normal(3), uv(2), color(3), bone1(1), bone2(1), weight(1)`) with cached `litVaoId` & `shadowVaoId`, `drawSkinnedLit`, `drawSkinnedShadow`, `dispose()`.
 
-### `EnemyMeshSet.kt` & `EnemyRenderer.kt`
-- `class EnemyMeshSet` — holds shared procedural enemy meshes; `houndHead` is a single combined VBO (`buildHoundHeadCombined()` via `appendLoft` merging cranium + rotated snout + L/R ears); `houndSnout` and `houndEar` removed.
-- `class EnemyRenderer` — `draw(...)` dispatches quadruped (`drawHound`) or biped rendering; `drawHound` skips `houndCollar` and `houndTail` during shadow passes (`lit.activeShadowProgram != null`) and renders `houndCollar` on `textures.houndTex` with dark iron tint (`8` draw calls lit, `6` shadow).
+### `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnemySkinnedCache.kt`, `SkinnedBoneMath.kt`
+- `class EnemyMeshSet` — holds shared procedural enemy meshes + `buildRawParts(): EnemyRawParts` (`internal`); `houndHead` is a single combined VBO (`buildHoundHeadCombined()`).
+- `class HeroMeshSet` — adds `internal buildEnemyRawParts(): EnemyHeroRawParts` sharing geometry builders cleanly with `SkinnedGlMesh` assembly.
+- `class HeroTextures` — adds `internal buildEnemyAtlasSources(slotSize): EnemyAtlasSources` scaling procedural albedo sources for the skinned atlas.
+- `object SkinnedBoneMath` — pure-Kotlin column-major 4x4 bone matrix evaluator (`TOTAL_BONE_FLOATS = 256`, `computeEnemyModelMatrix`, `computeBoneMatrices`, `computeBipedBoneMatrices`, `computeHoundBoneMatrices`, `applyDualBoneSkinningCpu`).
+- `class EnemySkinnedCache(context, heroTex, skinnedLit)` — builds 1 shared `1024x1024` 4x4 PBR atlas (albedo + normal + ORM) and 1 shared `SkinnedGlMesh` per `EnemyKind` (all 11 kinds) with rest-space transforms, baked tints, and dual-bone seam weights (`deltoidCap` 0.55f, `neck` 0.60f, waist garments 0.65f).
+- `class EnemyRenderer` — `draw(..., skinnedLit, skinnedCache, useSkinned)` dispatches to 1-DC GPU skinning when `useSkinned == true` (Catacombs/greybox with `dbg.perfEnemySkinned`) or legacy `push/pop` (`8` lit / `6` shadow for hound; `12..16` for bipeds) on Level 1 / toggle OFF.
 
 ### `PerfProfiler.kt` & `PerfMath.kt`
 - `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, zero-alloc Catacomb Step A category breakdown (`inCatacombsFrame`, `catacomb*DrawCalls/Tris/Visible`, `CATA` logcat line), GC/alloc tracking.

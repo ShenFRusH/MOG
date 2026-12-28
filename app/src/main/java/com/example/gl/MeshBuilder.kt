@@ -1147,7 +1147,9 @@ object MeshBuilder {
         }
     }
 
-    fun buildUnitCube(): GlMesh {
+    fun buildUnitCube(): GlMesh = GlMesh(buildUnitCubeData())
+
+    fun buildUnitCubeData(): FloatArray {
         val acc = VertexAcc(36 * 8)
         val h = 0.5f
         // +Z
@@ -1162,7 +1164,7 @@ object MeshBuilder {
         acc.quad(-h, h, -h, 0f, 0f, -h, h, h, 0f, 1f, h, h, h, 1f, 1f, h, h, -h, 1f, 0f, 0f, 1f, 0f)
         // -Y
         acc.quad(-h, -h, h, 0f, 0f, -h, -h, -h, 0f, 1f, h, -h, -h, 1f, 1f, h, -h, h, 1f, 0f, 0f, -1f, 0f)
-        return GlMesh(acc.toArray())
+        return acc.toArray()
     }
 
     fun buildCylinder(segments: Int = 10): GlMesh {

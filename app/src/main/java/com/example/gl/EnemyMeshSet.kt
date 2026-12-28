@@ -6,6 +6,25 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal class EnemyRawParts(
+    val houndBody: FloatArray,
+    val houndHead: FloatArray,
+    val houndLeg: FloatArray,
+    val houndTail: FloatArray,
+    val houndCollar: FloatArray,
+    val hoodPointed: FloatArray,
+    val robeSkirt: FloatArray,
+    val apron: FloatArray,
+    val crownGreathelm: FloatArray,
+    val helmCrest: FloatArray,
+    val clubHead: FloatArray,
+    val morningstar: FloatArray,
+    val spearHead: FloatArray,
+    val executionerAxe: FloatArray,
+    val warhammerHead: FloatArray,
+    val crossbowProd: FloatArray
+)
+
 /**
  * Dedicated smooth-shaded procedural meshes for dungeon NPCs, hounds, weapons, and armor pieces.
  * Paired with `HeroMeshSet` anatomical limbs so every mob reads as a grounded dark-medieval fighter.
@@ -46,10 +65,32 @@ class EnemyMeshSet(
     )
 
     companion object {
-        fun build(): EnemyMeshSet = EnemyMeshSet(
-            houndBody = buildHoundBody(),
-            houndHead = buildHoundHeadCombined(),
-            houndLeg = buildLoft(
+        fun build(): EnemyMeshSet {
+            val raw = buildRawParts()
+            return EnemyMeshSet(
+                houndBody = GlMesh(raw.houndBody),
+                houndHead = GlMesh(raw.houndHead),
+                houndLeg = GlMesh(raw.houndLeg),
+                houndTail = GlMesh(raw.houndTail),
+                houndCollar = GlMesh(raw.houndCollar),
+                hoodPointed = GlMesh(raw.hoodPointed),
+                robeSkirt = GlMesh(raw.robeSkirt),
+                apron = GlMesh(raw.apron),
+                crownGreathelm = GlMesh(raw.crownGreathelm),
+                helmCrest = GlMesh(raw.helmCrest),
+                clubHead = GlMesh(raw.clubHead),
+                morningstar = GlMesh(raw.morningstar),
+                spearHead = GlMesh(raw.spearHead),
+                executionerAxe = GlMesh(raw.executionerAxe),
+                warhammerHead = GlMesh(raw.warhammerHead),
+                crossbowProd = GlMesh(raw.crossbowProd)
+            )
+        }
+
+        internal fun buildRawParts(): EnemyRawParts = EnemyRawParts(
+            houndBody = buildHoundBodyData(),
+            houndHead = buildHoundHeadCombinedData(),
+            houndLeg = buildLoftData(
                 listOf(
                     Ring(-0.32f, 0.034f, 0.042f, oz = 0.015f),
                     Ring(-0.22f, 0.030f, 0.034f, oz = -0.012f),
@@ -58,7 +99,7 @@ class EnemyMeshSet(
                 ),
                 segs = 8
             ),
-            houndTail = buildLoft(
+            houndTail = buildLoftData(
                 listOf(
                     Ring(0.00f, 0.028f, 0.028f),
                     Ring(0.14f, 0.020f, 0.020f, oz = -0.04f),
@@ -66,14 +107,14 @@ class EnemyMeshSet(
                 ),
                 segs = 6
             ),
-            houndCollar = buildLoft(
+            houndCollar = buildLoftData(
                 listOf(
                     Ring(-0.028f, 0.118f, 0.126f),
                     Ring(0.028f, 0.118f, 0.126f)
                 ),
                 segs = 10
             ),
-            hoodPointed = buildLoft(
+            hoodPointed = buildLoftData(
                 listOf(
                     Ring(-0.04f, 0.142f, 0.150f, oz = -0.010f),
                     Ring(0.09f, 0.126f, 0.136f, oz = -0.008f),
@@ -83,7 +124,7 @@ class EnemyMeshSet(
                 ),
                 segs = 20
             ),
-            robeSkirt = buildLoft(
+            robeSkirt = buildLoftData(
                 listOf(
                     Ring(-0.74f, 0.285f, 0.235f),
                     Ring(-0.46f, 0.246f, 0.198f),
@@ -93,8 +134,8 @@ class EnemyMeshSet(
                 segs = 22,
                 capBottom = false
             ),
-            apron = buildApron(),
-            crownGreathelm = buildLoft(
+            apron = buildApronData(),
+            crownGreathelm = buildLoftData(
                 listOf(
                     Ring(-0.02f, 0.128f, 0.142f),
                     Ring(0.11f, 0.122f, 0.136f),
@@ -105,8 +146,8 @@ class EnemyMeshSet(
                 ),
                 segs = 20
             ),
-            helmCrest = buildHelmCrest(),
-            clubHead = buildLoft(
+            helmCrest = buildHelmCrestData(),
+            clubHead = buildLoftData(
                 listOf(
                     Ring(-0.05f, 0.028f, 0.028f),
                     Ring(0.10f, 0.052f, 0.052f),
@@ -116,14 +157,14 @@ class EnemyMeshSet(
                 ),
                 segs = 14
             ),
-            morningstar = buildMorningstar(),
-            spearHead = buildSpearHead(),
-            executionerAxe = buildExecutionerAxe(),
-            warhammerHead = buildWarhammerHead(),
-            crossbowProd = buildCrossbowProd()
+            morningstar = buildMorningstarData(),
+            spearHead = buildSpearHeadData(),
+            executionerAxe = buildExecutionerAxeData(),
+            warhammerHead = buildWarhammerHeadData(),
+            crossbowProd = buildCrossbowProdData()
         )
 
-        private fun buildHoundHeadCombined(): GlMesh {
+        private fun buildHoundHeadCombinedData(): FloatArray {
             val acc = VertexAcc(1024 * 8)
             // Cranium
             appendLoft(
@@ -159,10 +200,10 @@ class EnemyMeshSet(
             )
             appendLoft(acc, earRings, segs = 6, offsetX = -0.068f, offsetY = 0.09f, offsetZ = -0.02f)
             appendLoft(acc, earRings, segs = 6, offsetX = 0.068f, offsetY = 0.09f, offsetZ = -0.02f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildHoundBody(): GlMesh {
+        private fun buildHoundBodyData(): FloatArray {
             // Oriented along +Z (chest forward, haunches back), built as horizontal loft rotated into Z
             val rings = listOf(
                 Ring(-0.34f, 0.095f, 0.115f, oz = -0.02f),
@@ -203,14 +244,14 @@ class EnemyMeshSet(
                     )
                 }
             }
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildLoft(rings: List<Ring>, segs: Int, capBottom: Boolean = true, capTop: Boolean = true): GlMesh {
+        private fun buildLoftData(rings: List<Ring>, segs: Int, capBottom: Boolean = true, capTop: Boolean = true): FloatArray {
             val rows = rings.size
             val acc = VertexAcc((rows * segs * 6 + segs * 6) * 8)
             appendLoft(acc, rings, segs, capBottom, capTop)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
         private fun appendLoft(
@@ -310,17 +351,17 @@ class EnemyMeshSet(
             }
         }
 
-        private fun buildApron(): GlMesh {
+        private fun buildApronData(): FloatArray {
             val acc = VertexAcc(12 * 8)
             val hwTop = 0.165f; val hwBot = 0.215f
             val yTop = 0.04f; val yBot = -0.58f
             val zF = 0.185f; val th = 0.022f
             acc.quad(-hwTop, yTop, zF, 0f, 0f, -hwBot, yBot, zF + 0.03f, 0f, 1f, hwBot, yBot, zF + 0.03f, 1f, 1f, hwTop, yTop, zF, 1f, 0f, 0f, 0f, 1f)
             acc.quad(hwTop, yTop, zF - th, 0f, 0f, hwBot, yBot, zF + 0.03f - th, 0f, 1f, -hwBot, yBot, zF + 0.03f - th, 1f, 1f, -hwTop, yTop, zF - th, 1f, 0f, 0f, 0f, -1f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildHelmCrest(): GlMesh {
+        private fun buildHelmCrestData(): FloatArray {
             // Ridged iron plume crest running front-to-back along +Z / -Z
             val acc = VertexAcc(48 * 8)
             val segs = 7
@@ -335,10 +376,10 @@ class EnemyMeshSet(
                 acc.quad(hw, y0, z1, t1, 0f, hw * 0.4f, y1 + h1, z1, t1, 1f, hw * 0.4f, y0 + h0, z0, t0, 1f, hw, y0, z0, t0, 0f, 1f, 0.1f, 0f)
                 acc.quad(-hw * 0.4f, y0 + h0, z0, 0f, t0, hw * 0.4f, y0 + h0, z0, 1f, t0, hw * 0.4f, y1 + h1, z1, 1f, t1, -hw * 0.4f, y1 + h1, z1, 0f, t1, 0f, 1f, 0f)
             }
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildMorningstar(): GlMesh {
+        private fun buildMorningstarData(): FloatArray {
             val acc = VertexAcc(320 * 8)
             val r = 0.105f
             // Octagonal ball core + 8 forged spikes
@@ -379,10 +420,10 @@ class EnemyMeshSet(
             }
             spike(1f, 0f, 0f); spike(-1f, 0f, 0f); spike(0f, 1f, 0f); spike(0f, -1f, 0f)
             spike(0f, 0f, 1f); spike(0.7f, 0.7f, 0f); spike(-0.7f, 0.7f, 0f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildSpearHead(): GlMesh {
+        private fun buildSpearHeadData(): FloatArray {
             val acc = VertexAcc(48 * 8)
             fun tri(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float, nx: Float, ny: Float, nz: Float) {
                 acc.vert(ax, ay, az, nx, ny, nz, 0.5f, 0f)
@@ -400,10 +441,10 @@ class EnemyMeshSet(
             tri(-hw, 0f, midZ, 0f, ht, midZ, 0f, 0f, tipZ, -0.5f, 0.8f, 0.35f)
             tri(hw, 0f, midZ, 0f, -ht, midZ, 0f, 0f, tipZ, 0.5f, -0.8f, 0.35f)
             tri(0f, -ht, midZ, -hw, 0f, midZ, 0f, 0f, tipZ, -0.5f, -0.8f, 0.35f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildExecutionerAxe(): GlMesh {
+        private fun buildExecutionerAxeData(): FloatArray {
             // Giant curved double-bearded cleaver blade oriented forward (+X cutting edge before rotZ(-90))
             val cols = 10
             val acc = VertexAcc(cols * 24 * 8)
@@ -417,10 +458,10 @@ class EnemyMeshSet(
                 acc.quad(r0, -ed, z0, 1f, t0, r1, -ed, z1, 1f, t1, 0.02f, -sp, z1, 0.4f, t1, 0.02f, -sp, z0, 0.4f, t0, 0f, -1f, 0f)
                 acc.quad(r0, ed, z0, 0.9f, t0, r1, ed, z1, 0.9f, t1, r1, -ed, z1, 1f, t1, r0, -ed, z0, 1f, t0, 1f, 0f, 0f)
             }
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildWarhammerHead(): GlMesh {
+        private fun buildWarhammerHeadData(): FloatArray {
             val acc = VertexAcc(120 * 8)
             fun box(cx: Float, cy: Float, cz: Float, hx: Float, hy: Float, hz: Float) {
                 val x0 = cx - hx; val x1 = cx + hx
@@ -452,10 +493,10 @@ class EnemyMeshSet(
             acc.vert(-0.05f, 0f, 0.085f, -0.8f, 0f, 0.5f, 0f, 0f)
             acc.vert(0f, -0.05f, 0.085f, 0f, -0.8f, 0.5f, 1f, 0f)
             acc.vert(0f, 0f, 0.38f, -0.4f, -0.4f, 0.8f, 0.5f, 1f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildCrossbowProd(): GlMesh {
+        private fun buildCrossbowProdData(): FloatArray {
             // Swept steel bow prod spanning +-X at Z=+0.28
             val acc = VertexAcc(64 * 8)
             val segs = 8
@@ -469,7 +510,7 @@ class EnemyMeshSet(
                 acc.quad(x0, hw, z0 - 0.02f, 0f, 0f, x1, hw, z1 - 0.02f, 1f, 0f, x1, -hw, z1 - 0.02f, 1f, 1f, x0, -hw, z0 - 0.02f, 0f, 1f, 0f, 0f, -1f)
                 acc.quad(x0, hw, z0, 0f, 0f, x1, hw, z1, 1f, 0f, x1, hw, z1 - 0.02f, 1f, 1f, x0, hw, z0 - 0.02f, 0f, 1f, 0f, 1f, 0f)
             }
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
     }
 }

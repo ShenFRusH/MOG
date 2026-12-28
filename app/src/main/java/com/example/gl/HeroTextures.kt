@@ -15,6 +15,18 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
+internal class EnemyAtlasSources(
+    val trousers: Bitmap,
+    val woolCloak: Bitmap,
+    val leather: Bitmap,
+    val chainmail: Bitmap,
+    val gambeson: Bitmap,
+    val plateSteel: Bitmap,
+    val skin: Bitmap,
+    val bladeSteel: Bitmap,
+    val shieldWood: Bitmap
+)
+
 /**
  * Crisp 1024x1024 mipmapped procedural textures for the hero warrior, each paired with
  * a 512x512 tangent-space normal map and packed ORM (AO/Roughness/Metallic) map.
@@ -64,6 +76,27 @@ class HeroTextures(private val lit: LitProgram) {
         val ids = IntArray(allTextureIds.size) { allTextureIds[it] }
         GlTextureHelper.deleteTextures(ids)
         allTextureIds.clear()
+    }
+
+    internal fun buildEnemyAtlasSources(slotSize: Int): EnemyAtlasSources {
+        fun makeSlot(raw: Bitmap): Bitmap {
+            if (raw.width == slotSize && raw.height == slotSize) return raw
+            val scaled = Bitmap.createScaledBitmap(raw, slotSize, slotSize, true)
+            if (scaled !== raw) raw.recycle()
+            return scaled
+        }
+        val sz = 1024
+        return EnemyAtlasSources(
+            trousers = makeSlot(createTrousers(sz)),
+            woolCloak = makeSlot(createWoolCloak(sz)),
+            leather = makeSlot(createLeather(sz)),
+            chainmail = makeSlot(createChainmail(sz)),
+            gambeson = makeSlot(createGambeson(sz)),
+            plateSteel = makeSlot(createPlateSteel(sz)),
+            skin = makeSlot(createSkin(sz)),
+            bladeSteel = makeSlot(createBladeSteel(sz)),
+            shieldWood = makeSlot(createShieldWood(sz))
+        )
     }
 
     private fun uploadPbr(

@@ -64,6 +64,59 @@ class ShadowProgram {
 }
 
 /**
+ * Depth-only OpenGL ES 3.0 shader for vertex-skinned actors (`uBoneMatrices[16]`),
+ * sharing `ShadowProgram.FRAGMENT_SRC` for identical 24-bit RGB depth packing.
+ */
+class SkinnedShadowProgram {
+    val programId: Int
+    val aPos: Int
+    val aBoneIndex: Int
+    val aBoneIndex2: Int
+    val aBoneWeight: Int
+    val uMvp: Int
+    val uBoneMatrices: Int
+
+    init {
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "SkinnedShadowVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, ShadowProgram.FRAGMENT_SRC, "SkinnedShadowFS")
+        programId = linkGlProgram(vs, fs, "SkinnedShadowProgram")
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        aBoneIndex = GLES30.glGetAttribLocation(programId, "aBoneIndex")
+        aBoneIndex2 = GLES30.glGetAttribLocation(programId, "aBoneIndex2")
+        aBoneWeight = GLES30.glGetAttribLocation(programId, "aBoneWeight")
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uBoneMatrices = GLES30.glGetUniformLocation(programId, "uBoneMatrices[0]")
+    }
+
+    fun dispose() {
+        if (programId != 0) GLES30.glDeleteProgram(programId)
+    }
+
+    companion object {
+        const val MAX_BONES = 16
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
+            in float aBoneIndex;
+            in float aBoneIndex2;
+            in float aBoneWeight;
+            uniform mat4 uMvp;
+            uniform mat4 uBoneMatrices[16];
+            out float vDepth;
+            void main() {
+                int b1 = clamp(int(aBoneIndex + 0.5), 0, 15);
+                int b2 = clamp(int(aBoneIndex2 + 0.5), 0, 15);
+                float w1 = clamp(aBoneWeight, 0.0, 1.0);
+                mat4 skinMat = uBoneMatrices[b1] * w1 + uBoneMatrices[b2] * (1.0 - w1);
+                vec4 localPos = skinMat * vec4(aPos, 1.0);
+                vec4 clip = uMvp * localPos;
+                vDepth = clip.z / clip.w * 0.5 + 0.5;
+                gl_Position = clip;
+            }
+        """
+    }
+}
+
+/**
  * Real-time texel-snapped orthographic directional shadow map backed by an `RGBA8` FBO
  * and a `DEPTH_COMPONENT24` renderbuffer on OpenGL ES 3.0 (with logged `DEPTH_COMPONENT16`
  * fallback only if a driver reports incomplete FBO).

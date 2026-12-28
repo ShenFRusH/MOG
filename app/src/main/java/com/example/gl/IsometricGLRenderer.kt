@@ -117,6 +117,8 @@ class IsometricGLRenderer(
 ) : GLSurfaceView.Renderer {
 
     private lateinit var lit: LitProgram
+    private lateinit var skinnedLit: SkinnedLitProgram
+    private lateinit var skinnedShadowProgram: SkinnedShadowProgram
     private lateinit var unlit: UnlitProgram
     private lateinit var batchedFlameProgram: BatchedFlameProgram
     private lateinit var terrainProgram: TerrainProgram
@@ -141,6 +143,7 @@ class IsometricGLRenderer(
     private lateinit var heroRenderer: HeroRenderer
     private lateinit var enemyMeshes: EnemyMeshSet
     private lateinit var enemyRenderer: EnemyRenderer
+    private lateinit var enemySkinnedCache: EnemySkinnedCache
     private lateinit var envRenderer: EnvironmentPropRenderer
     private lateinit var weaponTrailRenderer: WeaponTrailRenderer
     private val heroAnimator = HeroAnimator()
@@ -468,6 +471,9 @@ class IsometricGLRenderer(
         envRenderer = EnvironmentPropRenderer(cube, cylinder, groundQuad, verticalQuad, textures, heroTextures)
         enemyMeshes = EnemyMeshSet.build()
         enemyRenderer = EnemyRenderer(heroMeshes, enemyMeshes, heroTextures)
+        skinnedLit = SkinnedLitProgram()
+        skinnedShadowProgram = SkinnedShadowProgram()
+        enemySkinnedCache = EnemySkinnedCache(context, heroTextures, skinnedLit)
         weaponTrailRenderer = WeaponTrailRenderer()
 
         builtGenerationId = -1L
@@ -1045,6 +1051,7 @@ class IsometricGLRenderer(
                 maxStepUpHeightM = dbg.maxStepUpHeightM
             )
             lit.resetDrawCalls()
+            skinnedLit.resetDrawCalls()
 
             if (greyboxMode) {
                 renderGreyboxFrame(
@@ -1063,7 +1070,7 @@ class IsometricGLRenderer(
                 if (now - lastHudEmitMs >= 38L) {
                     lastHudEmitMs = now
                     pendingSnapshot = simulation.buildHudSnapshot(
-                        drawCalls = lit.drawCalls,
+                        drawCalls = lit.drawCalls + skinnedLit.drawCalls,
                         vramMiB = vramMiB,
                         includeLevel1Debug = debugLevel1Enabled || simulation.sandboxMode,
                         projectOutXY = projOutXY,
@@ -1242,7 +1249,8 @@ class IsometricGLRenderer(
                     (if (dbg.perfEnemiesEnabled) 8 else 0) or
                     (if (dbg.perfMergedTrees) 16 else 0) or
                     (if (dbg.perfMergedFence) 32 else 0) or
-                    (if (dbg.perfStaticBatching) 64 else 0)
+                    (if (dbg.perfStaticBatching) 64 else 0) or
+                    (if (dbg.perfEnemySkinned) 128 else 0)
                 if (flagsHash != lastShadowFlagsHash) {
                     shadowDirty = true
                     lastShadowFlagsHash = flagsHash
@@ -1306,7 +1314,10 @@ class IsometricGLRenderer(
                     lastShadowDirX = activeShadowDir[0]
                     lastShadowDirY = activeShadowDir[1]
                     lastShadowDirZ = activeShadowDir[2]
-                    perfProfiler.recordCurrentStageDraw(lit.shadowDrawCalls, lit.shadowTriangleCount)
+                    perfProfiler.recordCurrentStageDraw(
+                        lit.shadowDrawCalls + skinnedLit.shadowDrawCalls,
+                        lit.shadowTriangleCount + skinnedLit.shadowTriangleCount
+                    )
                 }
             }
 
@@ -1436,7 +1447,8 @@ class IsometricGLRenderer(
                 occSmoothLo = if (isCatacombs) catLight.occSmoothLo else 0.02f,
                 occSmoothHi = if (isCatacombs) catLight.occSmoothHi else 0.12f,
                 occMaxSteps = if (isCatacombs) catLight.occMaxSteps else 10,
-                fillLightScale = if (isCatacombs) catLight.fillLightScale else -1f
+                fillLightScale = if (isCatacombs) catLight.fillLightScale else -1f,
+                syncSkinned = !isLevel1 && dbg.perfEnemySkinned
             )
 
             var visibleCount = 0
@@ -2022,8 +2034,12 @@ class IsometricGLRenderer(
             perfProfiler.beginStage(PerfProfiler.STAGE_ACTORS)
             val litActorsStartDc = lit.drawCalls
             val litActorsStartTri = lit.triangleCount
+            val skActorsStartDc = skinnedLit.drawCalls
+            val skActorsStartTri = skinnedLit.triangleCount
 
             // Loot drops (height-matched to ground terrain, suppressed in unentered rooms)
+            val lootStartDc = if (isCatacombs) lit.drawCalls else 0
+            val lootStartTri = if (isCatacombs) lit.triangleCount else 0
             val lootDrops = simulation.lootDrops
             for (di in lootDrops.indices) {
                 val d = lootDrops[di]
@@ -2041,8 +2057,14 @@ class IsometricGLRenderer(
                 }
                 visibleCount++
             }
+            if (isCatacombs) {
+                perfProfiler.catacombLootDrawCalls = lit.drawCalls - lootStartDc
+                perfProfiler.catacombLootTris = lit.triangleCount - lootStartTri
+            }
 
             // Projectiles (steel crossbow bolts)
+            val projStartDc = if (isCatacombs) lit.drawCalls else 0
+            val projStartTri = if (isCatacombs) lit.triangleCount else 0
             val projectiles = simulation.projectiles
             for (pi in projectiles.indices) {
                 val p = projectiles[pi]
@@ -2054,45 +2076,74 @@ class IsometricGLRenderer(
                 drawBox(p.x, py + 0.78f, p.z, yaw, 0.09f, 0.08f, 0.62f, textures.white, pr, pg, pb, 0.6f)
                 visibleCount++
             }
+            val projDc = if (isCatacombs) lit.drawCalls - projStartDc else 0
+            val projTri = if (isCatacombs) lit.triangleCount - projStartTri else 0
 
             // Articulated Hero (strictly untouched by cutaway and always uOpacity = 1.0)
+            val heroStartDc = if (isCatacombs) lit.drawCalls else 0
+            val heroStartTri = if (isCatacombs) lit.triangleCount else 0
             drawHero(heroPose, dt, heroGroundY, renderHeroX, renderHeroZ, renderHeroYaw)
             visibleCount++
+            if (isCatacombs) {
+                perfProfiler.catacombHeroDrawCalls = lit.drawCalls - heroStartDc
+                perfProfiler.catacombHeroTris = lit.triangleCount - heroStartTri
+            }
 
             // Articulated Enemies & Bosses (reuses single-pass frustum + distance visibility cache)
             if (!isLevel1 || dbg.perfEnemiesEnabled) {
+                val useSkinnedEnemies = !isLevel1 && dbg.perfEnemySkinned
                 val enStartDc = if (isCatacombs) lit.drawCalls else 0
                 val enStartTri = if (isCatacombs) lit.triangleCount else 0
+                val skStartDc = if (isCatacombs) skinnedLit.drawCalls else 0
+                val skStartTri = if (isCatacombs) skinnedLit.triangleCount else 0
                 var enVis = 0
+                var switchedToSkinned = false
                 val enemies = floor.enemies
-                for (vi in 0 until visibleEnemyCount) {
-                    val e = enemies[visibleEnemyIndices[vi]]
-                    val ex = visibleEnemyX[vi]
-                    val ez = visibleEnemyZ[vi]
-                    if (!PerfMath.isSphereInFrustum(frustumPlanes, ex, 1.0f, ez, e.kind.scale * 1.5f)) continue
-                    enemyRenderer.draw(
-                        lit = lit,
-                        vpMatrix = vpMatrix,
-                        textures = textures,
-                        e = e,
-                        time = time,
-                        groundY = 0f,
-                        renderX = ex,
-                        renderZ = ez,
-                        renderYaw = visibleEnemyYaw[vi],
-                        renderWalkCycle = visibleEnemyWalk[vi]
-                    )
-                    visibleCount++
-                    if (isCatacombs) enVis++
+                try {
+                    for (vi in 0 until visibleEnemyCount) {
+                        val e = enemies[visibleEnemyIndices[vi]]
+                        val ex = visibleEnemyX[vi]
+                        val ez = visibleEnemyZ[vi]
+                        if (!PerfMath.isSphereInFrustum(frustumPlanes, ex, 1.0f, ez, e.kind.scale * 1.5f)) continue
+                        if (useSkinnedEnemies && !switchedToSkinned) {
+                            GLES30.glUseProgram(skinnedLit.programId)
+                            skinnedLit.invalidateMaterialCache()
+                            switchedToSkinned = true
+                        }
+                        enemyRenderer.draw(
+                            lit = lit,
+                            vpMatrix = vpMatrix,
+                            textures = textures,
+                            e = e,
+                            time = time,
+                            groundY = 0f,
+                            renderX = ex,
+                            renderZ = ez,
+                            renderYaw = visibleEnemyYaw[vi],
+                            renderWalkCycle = visibleEnemyWalk[vi],
+                            skinnedLit = if (useSkinnedEnemies) skinnedLit else null,
+                            skinnedCache = if (useSkinnedEnemies) enemySkinnedCache else null,
+                            useSkinned = useSkinnedEnemies
+                        )
+                        visibleCount++
+                        if (isCatacombs) enVis++
+                    }
+                } finally {
+                    if (switchedToSkinned) {
+                        GLES30.glUseProgram(lit.programId)
+                        lit.invalidateMaterialCache()
+                    }
                 }
                 if (isCatacombs) {
-                    perfProfiler.catacombEnemiesDrawCalls = lit.drawCalls - enStartDc
-                    perfProfiler.catacombEnemiesTris = lit.triangleCount - enStartTri
+                    perfProfiler.catacombEnemiesDrawCalls = (lit.drawCalls - enStartDc) + (skinnedLit.drawCalls - skStartDc)
+                    perfProfiler.catacombEnemiesTris = (lit.triangleCount - enStartTri) + (skinnedLit.triangleCount - skStartTri)
                     perfProfiler.catacombEnemiesVisible = enVis
                 }
             }
 
             // Solid physical debris particles (lit pass, NO glow/hitFlash)
+            val partStartDc = if (isCatacombs) lit.drawCalls else 0
+            val partStartTri = if (isCatacombs) lit.triangleCount else 0
             val particles = simulation.particles
             for (pti in particles.indices) {
                 val pt = particles[pti]
@@ -2121,9 +2172,19 @@ class IsometricGLRenderer(
                     else -> Unit
                 }
             }
+            if (isCatacombs) {
+                perfProfiler.catacombProjPartDrawCalls = projDc + (lit.drawCalls - partStartDc)
+                perfProfiler.catacombProjPartTris = projTri + (lit.triangleCount - partStartTri)
+                perfProfiler.catacombChestsDrawCalls = 0
+                perfProfiler.catacombChestsTris = 0
+                perfProfiler.catacombShovelsDrawCalls = 0
+                perfProfiler.catacombShovelsTris = 0
+                perfProfiler.catacombUiDrawCalls = 0
+                perfProfiler.catacombUiTris = 0
+            }
             perfProfiler.recordCurrentStageDraw(
-                lit.drawCalls - litActorsStartDc,
-                lit.triangleCount - litActorsStartTri
+                (lit.drawCalls - litActorsStartDc) + (skinnedLit.drawCalls - skActorsStartDc),
+                (lit.triangleCount - litActorsStartTri) + (skinnedLit.triangleCount - skActorsStartTri)
             )
 
             // Disable color attribute and back-face culling before fog/sprites/billboards
@@ -3281,7 +3342,8 @@ class IsometricGLRenderer(
             bgR, bgG, bgB,
             fogStart = 60f, fogEnd = 110f,
             shadowStrength = if (shadowMap.isAvailable) 0.48f else 0f,
-            heroY = heroY
+            heroY = heroY,
+            syncSkinned = dbg.perfEnemySkinned
         )
 
         dungeonMeshes?.let { dm ->
@@ -3297,21 +3359,49 @@ class IsometricGLRenderer(
         val enemies = floor.enemies
         val greyboxCullRad = LEVEL1_CONFIG.enemyCullRadiusMeters
         val greyboxCullSq = greyboxCullRad * greyboxCullRad
-        for (ei in enemies.indices) {
-            val e = enemies[ei]
-            val edx = e.x - e.prevX
-            val edz = e.z - e.prevZ
-            val edy = e.y - e.prevY
-            val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
-            val ex = e.prevX + edx * eAlpha
-            val ez = e.prevZ + edz * eAlpha
-            val dxCam = ex - heroX
-            val dzCam = ez - heroZ
-            if (dxCam * dxCam + dzCam * dzCam > greyboxCullSq) continue
-            val ey = e.prevY + edy * eAlpha
-            val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
-            val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
-            enemyRenderer.draw(lit, vpMatrix, textures, e, renderTime, groundY = ey, renderX = ex, renderZ = ez, renderYaw = eYaw, renderWalkCycle = eWalk)
+        val useSkinnedGreybox = dbg.perfEnemySkinned
+        var switchedGreyboxSkinned = false
+        try {
+            for (ei in enemies.indices) {
+                val e = enemies[ei]
+                val edx = e.x - e.prevX
+                val edz = e.z - e.prevZ
+                val edy = e.y - e.prevY
+                val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+                val ex = e.prevX + edx * eAlpha
+                val ez = e.prevZ + edz * eAlpha
+                val dxCam = ex - heroX
+                val dzCam = ez - heroZ
+                if (dxCam * dxCam + dzCam * dzCam > greyboxCullSq) continue
+                val ey = e.prevY + edy * eAlpha
+                val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
+                val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+                if (useSkinnedGreybox && !switchedGreyboxSkinned) {
+                    GLES30.glUseProgram(skinnedLit.programId)
+                    skinnedLit.invalidateMaterialCache()
+                    switchedGreyboxSkinned = true
+                }
+                enemyRenderer.draw(
+                    lit = lit,
+                    vpMatrix = vpMatrix,
+                    textures = textures,
+                    e = e,
+                    time = renderTime,
+                    groundY = ey,
+                    renderX = ex,
+                    renderZ = ez,
+                    renderYaw = eYaw,
+                    renderWalkCycle = eWalk,
+                    skinnedLit = if (useSkinnedGreybox) skinnedLit else null,
+                    skinnedCache = if (useSkinnedGreybox) enemySkinnedCache else null,
+                    useSkinned = useSkinnedGreybox
+                )
+            }
+        } finally {
+            if (switchedGreyboxSkinned) {
+                GLES30.glUseProgram(lit.programId)
+                lit.invalidateMaterialCache()
+            }
         }
 
         // Solid hit debris (wood splinters, stone chips, blood) in lit pass
@@ -3642,19 +3732,47 @@ class IsometricGLRenderer(
                         }
                     }
                     if (dbg.perfEnemiesEnabled) {
+                        val useSkinnedShadow = !isLevel1 && dbg.perfEnemySkinned
+                        var switchedShadowProg = false
                         val enemies = floor.enemies
-                        for (ei in enemies.indices) {
-                            val e = enemies[ei]
-                            val edx = e.x - e.prevX
-                            val edz = e.z - e.prevZ
-                            val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
-                            val ex = e.prevX + edx * eAlpha
-                            val ez = e.prevZ + edz * eAlpha
-                            val dx = ex - heroX; val dz = ez - heroZ
-                            if (dx * dx + dz * dz > sRadSq) continue
-                            val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
-                            val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
-                            enemyRenderer.draw(lit, activeVp, textures, e, time, 0f, ex, ez, eYaw, eWalk)
+                        try {
+                            for (ei in enemies.indices) {
+                                val e = enemies[ei]
+                                val edx = e.x - e.prevX
+                                val edz = e.z - e.prevZ
+                                val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+                                val ex = e.prevX + edx * eAlpha
+                                val ez = e.prevZ + edz * eAlpha
+                                val dx = ex - heroX; val dz = ez - heroZ
+                                if (dx * dx + dz * dz > sRadSq) continue
+                                val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
+                                val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+                                if (useSkinnedShadow && !switchedShadowProg) {
+                                    skinnedLit.activeShadowProgram = skinnedShadowProgram
+                                    GLES30.glUseProgram(skinnedShadowProgram.programId)
+                                    switchedShadowProg = true
+                                }
+                                enemyRenderer.draw(
+                                    lit = lit,
+                                    vpMatrix = activeVp,
+                                    textures = textures,
+                                    e = e,
+                                    time = time,
+                                    groundY = 0f,
+                                    renderX = ex,
+                                    renderZ = ez,
+                                    renderYaw = eYaw,
+                                    renderWalkCycle = eWalk,
+                                    skinnedLit = if (useSkinnedShadow) skinnedLit else null,
+                                    skinnedCache = if (useSkinnedShadow) enemySkinnedCache else null,
+                                    useSkinned = useSkinnedShadow
+                                )
+                            }
+                        } finally {
+                            if (switchedShadowProg) {
+                                skinnedLit.activeShadowProgram = null
+                                GLES30.glUseProgram(shadowMap.program.programId)
+                            }
                         }
                     }
                 } else {
@@ -3728,20 +3846,48 @@ class IsometricGLRenderer(
                         envRenderer.drawGraveShovel(lit, activeVp, s, floor.terrainHeightAtSim(s.shovelX, s.shovelZ))
                     }
                     if (!isLevel1 || dbg.perfEnemiesEnabled) {
+                        val useSkinnedShadow = !isLevel1 && dbg.perfEnemySkinned
+                        var switchedShadowProg = false
                         val enSq = 10.0f * 10.0f
-                        for (ei in floor.enemies.indices) {
-                            val e = floor.enemies[ei]
-                            val edx = e.x - e.prevX
-                            val edz = e.z - e.prevZ
-                            val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
-                            val ex = e.prevX + edx * eAlpha
-                            val ez = e.prevZ + edz * eAlpha
-                            val dx = ex - heroX; val dz = ez - heroZ
-                            if (dx * dx + dz * dz > enSq) continue
-                            val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
-                            val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
-                            val ey = if (simulation.sandboxMode) e.prevY + (e.y - e.prevY) * eAlpha else floor.terrainHeightAtSim(ex, ez)
-                            enemyRenderer.draw(lit, activeVp, textures, e, time, ey, ex, ez, eYaw, eWalk)
+                        try {
+                            for (ei in floor.enemies.indices) {
+                                val e = floor.enemies[ei]
+                                val edx = e.x - e.prevX
+                                val edz = e.z - e.prevZ
+                                val eAlpha = if (interpAlpha < 1f && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
+                                val ex = e.prevX + edx * eAlpha
+                                val ez = e.prevZ + edz * eAlpha
+                                val dx = ex - heroX; val dz = ez - heroZ
+                                if (dx * dx + dz * dz > enSq) continue
+                                val eYaw = lerpAngleRad(e.prevYaw, e.yaw, eAlpha)
+                                val eWalk = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
+                                val ey = if (simulation.sandboxMode) e.prevY + (e.y - e.prevY) * eAlpha else floor.terrainHeightAtSim(ex, ez)
+                                if (useSkinnedShadow && !switchedShadowProg) {
+                                    skinnedLit.activeShadowProgram = skinnedShadowProgram
+                                    GLES30.glUseProgram(skinnedShadowProgram.programId)
+                                    switchedShadowProg = true
+                                }
+                                enemyRenderer.draw(
+                                    lit = lit,
+                                    vpMatrix = activeVp,
+                                    textures = textures,
+                                    e = e,
+                                    time = time,
+                                    groundY = ey,
+                                    renderX = ex,
+                                    renderZ = ez,
+                                    renderYaw = eYaw,
+                                    renderWalkCycle = eWalk,
+                                    skinnedLit = if (useSkinnedShadow) skinnedLit else null,
+                                    skinnedCache = if (useSkinnedShadow) enemySkinnedCache else null,
+                                    useSkinned = useSkinnedShadow
+                                )
+                            }
+                        } finally {
+                            if (switchedShadowProg) {
+                                skinnedLit.activeShadowProgram = null
+                                GLES30.glUseProgram(shadowMap.program.programId)
+                            }
                         }
                     }
                 }
@@ -3785,7 +3931,8 @@ class IsometricGLRenderer(
         occSmoothLo: Float = 0.02f,
         occSmoothHi: Float = 0.12f,
         occMaxSteps: Int = 10,
-        fillLightScale: Float = -1f
+        fillLightScale: Float = -1f,
+        syncSkinned: Boolean = false
     ) {
         GLES30.glUseProgram(lit.programId)
         lit.resetFrameState()
@@ -3796,7 +3943,10 @@ class IsometricGLRenderer(
         GLES30.glUniform3f(lit.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
         GLES30.glUniform1f(lit.uShadowCasterSlot, shadowCasterSlot)
         GLES30.glUniform1f(lit.uShadowCasterWeight, shadowCasterWeight)
-        GLES30.glUniform3f(lit.uAmbient, ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f, ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f)
+        val linAmbR = ambR.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f
+        val linAmbG = ambG.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f
+        val linAmbB = ambB.coerceAtLeast(0.0001f).pow(1.5f) * 1.65f
+        GLES30.glUniform3f(lit.uAmbient, linAmbR, linAmbG, linAmbB)
         GLES30.glUniform3f(lit.uFogColor, fogR, fogG, fogB)
         GLES30.glUniform3f(lit.uCameraPos, camEyeX, camEyeY, camEyeZ)
         GLES30.glUniform3f(lit.uHeroPos, heroX, heroY, heroZ)
@@ -3840,7 +3990,116 @@ class IsometricGLRenderer(
             occMaxSteps.coerceIn(4, 16).toFloat()
         )
         GLES30.glUniform1f(lit.uFillScale, fillLightScale)
+        if (syncSkinned) {
+            syncSkinnedLitUniforms(
+                camEyeX = camEyeX, camEyeY = camEyeY, camEyeZ = camEyeZ,
+                heroX = heroX, heroY = heroY, heroZ = heroZ,
+                linAmbR = linAmbR, linAmbG = linAmbG, linAmbB = linAmbB,
+                fogR = fogR, fogG = fogG, fogB = fogB,
+                fogStart = fogStart, fogEnd = fogEnd,
+                shadowStrength = shadowStrength,
+                moonIntensity = moonIntensity,
+                exposure = exposure,
+                minBrightness = minBrightness,
+                shaderLightCount = shaderLightCount,
+                lightShaderOptFlag = lightShaderOptFlag,
+                normalMapsFlag = normalMapsFlag,
+                shadowDirX = shadowDirX, shadowDirY = shadowDirY, shadowDirZ = shadowDirZ,
+                shadowCasterSlot = shadowCasterSlot,
+                shadowCasterWeight = shadowCasterWeight,
+                wallMaskTexId = wallMaskTexId,
+                wallMaskOriginX = wallMaskOriginX,
+                wallMaskOriginZ = wallMaskOriginZ,
+                wallMaskInvSizeX = wallMaskInvSizeX,
+                wallMaskInvSizeZ = wallMaskInvSizeZ,
+                wallMaskMaxDist = wallMaskMaxDist,
+                wallMaskEnabled = wallMaskEnabled,
+                occMinAtt = occMinAtt,
+                occSmoothLo = occSmoothLo,
+                occSmoothHi = occSmoothHi,
+                occMaxSteps = occMaxSteps,
+                fillLightScale = fillLightScale
+            )
+            GLES30.glUseProgram(lit.programId)
+        }
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    private fun syncSkinnedLitUniforms(
+        camEyeX: Float, camEyeY: Float, camEyeZ: Float,
+        heroX: Float, heroY: Float, heroZ: Float,
+        linAmbR: Float, linAmbG: Float, linAmbB: Float,
+        fogR: Float, fogG: Float, fogB: Float,
+        fogStart: Float, fogEnd: Float,
+        shadowStrength: Float,
+        moonIntensity: Float,
+        exposure: Float,
+        minBrightness: Float,
+        shaderLightCount: Int,
+        lightShaderOptFlag: Float,
+        normalMapsFlag: Float,
+        shadowDirX: Float, shadowDirY: Float, shadowDirZ: Float,
+        shadowCasterSlot: Float,
+        shadowCasterWeight: Float,
+        wallMaskTexId: Int,
+        wallMaskOriginX: Float,
+        wallMaskOriginZ: Float,
+        wallMaskInvSizeX: Float,
+        wallMaskInvSizeZ: Float,
+        wallMaskMaxDist: Float,
+        wallMaskEnabled: Boolean,
+        occMinAtt: Float,
+        occSmoothLo: Float,
+        occSmoothHi: Float,
+        occMaxSteps: Int,
+        fillLightScale: Float
+    ) {
+        GLES30.glUseProgram(skinnedLit.programId)
+        skinnedLit.resetFrameState()
+        GLES30.glUniformMatrix4fv(skinnedLit.uLightSpace, 1, false, shadowMap.lightSpaceMatrix, 0)
+        GLES30.glUniform3f(skinnedLit.uKeyLightDir, ShadowMap.KEY_LIGHT_DIR[0], ShadowMap.KEY_LIGHT_DIR[1], ShadowMap.KEY_LIGHT_DIR[2])
+        GLES30.glUniform3f(skinnedLit.uShadowDir, shadowDirX, shadowDirY, shadowDirZ)
+        GLES30.glUniform1f(skinnedLit.uShadowCasterSlot, shadowCasterSlot)
+        GLES30.glUniform1f(skinnedLit.uShadowCasterWeight, shadowCasterWeight)
+        GLES30.glUniform3f(skinnedLit.uAmbient, linAmbR, linAmbG, linAmbB)
+        GLES30.glUniform3f(skinnedLit.uFogColor, fogR, fogG, fogB)
+        GLES30.glUniform3f(skinnedLit.uCameraPos, camEyeX, camEyeY, camEyeZ)
+        GLES30.glUniform3f(skinnedLit.uHeroPos, heroX, heroY, heroZ)
+        GLES30.glUniform3fv(skinnedLit.uLightPos, LitProgram.MAX_LIGHTS, lightPos, 0)
+        GLES30.glUniform3fv(skinnedLit.uLightColor, LitProgram.MAX_LIGHTS, lightColLinear, 0)
+        GLES30.glUniform1fv(skinnedLit.uLightRadius, LitProgram.MAX_LIGHTS, lightRad, 0)
+        GLES30.glUniform1i(skinnedLit.uLightCount, shaderLightCount)
+        GLES30.glUniform1f(skinnedLit.uLightShaderOpt, lightShaderOptFlag)
+        GLES30.glUniform1f(skinnedLit.uNormalMapsEnabled, normalMapsFlag)
+        GLES30.glUniform1f(skinnedLit.uFogStart, fogStart)
+        GLES30.glUniform1f(skinnedLit.uFogEnd, fogEnd)
+        GLES30.glUniform1f(skinnedLit.uShadowStrength, shadowStrength)
+        GLES30.glUniform1f(skinnedLit.uShadowTexelSize, 1f / shadowMap.size)
+        GLES30.glUniform1f(skinnedLit.uMoonIntensity, moonIntensity)
+        GLES30.glUniform1f(skinnedLit.uExposure, exposure)
+        GLES30.glUniform1f(skinnedLit.uMinBrightness, minBrightness)
+        GLES30.glUniform1f(skinnedLit.uOpacity, 1.0f)
+        GLES30.glUniform1i(skinnedLit.uTex, 0)
+        GLES30.glUniform1i(skinnedLit.uNormalMap, 1)
+        GLES30.glUniform1i(skinnedLit.uOrmMap, 2)
+        GLES30.glUniform1i(skinnedLit.uShadowMap, 3)
+        skinnedLit.setWallLightMask(
+            texId = wallMaskTexId,
+            originX = wallMaskOriginX,
+            originZ = wallMaskOriginZ,
+            invSpanX = wallMaskInvSizeX,
+            invSpanZ = wallMaskInvSizeZ,
+            maxDistMeters = wallMaskMaxDist,
+            enabled = wallMaskEnabled
+        )
+        GLES30.glUniform4f(
+            skinnedLit.uOccParams,
+            occMinAtt.coerceIn(0f, 0.25f),
+            occSmoothLo.coerceIn(0f, 0.30f),
+            occSmoothHi.coerceIn(0.01f, 0.50f),
+            occMaxSteps.coerceIn(4, 16).toFloat()
+        )
+        GLES30.glUniform1f(skinnedLit.uFillScale, fillLightScale)
     }
 
     private fun resetLightAndOcclusionState() {

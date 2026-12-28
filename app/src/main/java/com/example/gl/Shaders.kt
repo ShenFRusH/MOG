@@ -233,6 +233,11 @@ class LitProgram {
         GLES30.glUniform1f(uFillScale, -1f)
     }
 
+    fun invalidateMaterialCache() {
+        lastBoundAlbedo = -1
+        aColorConstReady = false
+    }
+
     fun setCutCone(
         heroRadiusM: Float,
         screenRadiusM: Float,
@@ -869,6 +874,447 @@ void main() {
     fragColor = vec4(color, uOpacity);
 }
 """
+    }
+}
+
+/**
+ * OpenGL ES 3.0 vertex-skinned PBR shader (GLSL ES 300 es) with 16 bone matrices
+ * (`uBoneMatrices[16]`, 84 vertex uniform vec4s total <= 128 GLES minimum) and dual-bone
+ * linear blend skinning (`aBoneIndex`, `aBoneIndex2`, `aBoneWeight`). Reuses
+ * [LitProgram.FRAGMENT_SRC] verbatim for identical lighting, normal/ORM, fog, and shadow look.
+ */
+class SkinnedLitProgram {
+    val programId: Int
+    val aPos: Int
+    val aNormal: Int
+    val aUv: Int
+    val aColor: Int
+    val aBoneIndex: Int
+    val aBoneIndex2: Int
+    val aBoneWeight: Int
+
+    val uMvp: Int
+    val uModel: Int
+    val uLightSpace: Int
+    val uBoneMatrices: Int
+    val uTex: Int
+    val uNormalMap: Int
+    val uOrmMap: Int
+    val uShadowMap: Int
+    val uTint: Int
+    val uAmbient: Int
+    val uFogColor: Int
+    val uCameraPos: Int
+    val uHeroPos: Int
+    val uKeyLightDir: Int
+    val uShadowDir: Int
+    val uShadowCasterSlot: Int
+    val uShadowCasterWeight: Int
+    val uLightPos: Int
+    val uLightColor: Int
+    val uLightRadius: Int
+    val uLightCount: Int
+    val uLightShaderOpt: Int
+    val uNormalMapsEnabled: Int
+    val uSpecStrength: Int
+    val uHitFlash: Int
+    val uFogStart: Int
+    val uFogEnd: Int
+    val uNormalScale: Int
+    val uUseOrmMap: Int
+    val uMacroNoise: Int
+    val uShadowStrength: Int
+    val uShadowTexelSize: Int
+    val uAlphaCutoff: Int
+    val uMoonIntensity: Int
+    val uExposure: Int
+    val uMinBrightness: Int
+    val uOpacity: Int
+    val uCutMode: Int
+    val uCutBlend: Int
+    val uCutTargetPos: Int
+    val uCutParams: Int
+    val uCutDebugZone: Int
+    val uCutBoxCount: Int
+    val uCutBoxRect0: Int
+    val uCutBoxRect1: Int
+    val uCutBoxRect2: Int
+    val uCutBoxRect3: Int
+    val uCutBoxBlend: Int
+    val uWallMaskTex: Int
+    val uWallMaskBounds: Int
+    val uWallMaskMaxDist: Int
+    val uWallMaskEnabled: Int
+    val uOccParams: Int
+    val uFillScale: Int
+
+    private var lastCutMode = -1
+    private var lastCutBlend = Float.NaN
+    private var lastCutBoxCount = -1
+
+    private val defaultFlatNormalId: Int
+    private val defaultOrmId: Int
+
+    private var normalMapIds = IntArray(64)
+    private var ormMapIds = IntArray(64)
+    private var normalScales = FloatArray(64)
+    private var useOrm = BooleanArray(64)
+    private var useMacro = BooleanArray(64)
+    private var lastBoundAlbedo = -1
+
+    private val scratchMvp = FloatArray(16)
+
+    /** When non-null, `draw(...)` renders into the skinned shadow pass instead of lit shading. */
+    var activeShadowProgram: SkinnedShadowProgram? = null
+    var drawCalls: Int = 0
+        private set
+    var triangleCount: Int = 0
+        private set
+    var shadowDrawCalls: Int = 0
+        private set
+    var shadowTriangleCount: Int = 0
+        private set
+
+    fun resetDrawCalls() {
+        drawCalls = 0
+        triangleCount = 0
+        shadowDrawCalls = 0
+        shadowTriangleCount = 0
+    }
+
+    init {
+        val vs = compileGlShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "SkinnedLitVS")
+        val fs = compileGlShader(GLES30.GL_FRAGMENT_SHADER, LitProgram.FRAGMENT_SRC, "SkinnedLitFS")
+        programId = linkGlProgram(vs, fs, "SkinnedLitProgram")
+
+        aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        aNormal = GLES30.glGetAttribLocation(programId, "aNormal")
+        aUv = GLES30.glGetAttribLocation(programId, "aUv")
+        aColor = GLES30.glGetAttribLocation(programId, "aColor")
+        aBoneIndex = GLES30.glGetAttribLocation(programId, "aBoneIndex")
+        aBoneIndex2 = GLES30.glGetAttribLocation(programId, "aBoneIndex2")
+        aBoneWeight = GLES30.glGetAttribLocation(programId, "aBoneWeight")
+
+        uMvp = GLES30.glGetUniformLocation(programId, "uMvp")
+        uModel = GLES30.glGetUniformLocation(programId, "uModel")
+        uLightSpace = GLES30.glGetUniformLocation(programId, "uLightSpace")
+        uBoneMatrices = GLES30.glGetUniformLocation(programId, "uBoneMatrices[0]")
+        uTex = GLES30.glGetUniformLocation(programId, "uTex")
+        uNormalMap = GLES30.glGetUniformLocation(programId, "uNormalMap")
+        uOrmMap = GLES30.glGetUniformLocation(programId, "uOrmMap")
+        uShadowMap = GLES30.glGetUniformLocation(programId, "uShadowMap")
+        uTint = GLES30.glGetUniformLocation(programId, "uTint")
+        uAmbient = GLES30.glGetUniformLocation(programId, "uAmbient")
+        uFogColor = GLES30.glGetUniformLocation(programId, "uFogColor")
+        uCameraPos = GLES30.glGetUniformLocation(programId, "uCameraPos")
+        uHeroPos = GLES30.glGetUniformLocation(programId, "uHeroPos")
+        uKeyLightDir = GLES30.glGetUniformLocation(programId, "uKeyLightDir")
+        uShadowDir = GLES30.glGetUniformLocation(programId, "uShadowDir")
+        uShadowCasterSlot = GLES30.glGetUniformLocation(programId, "uShadowCasterSlot")
+        uShadowCasterWeight = GLES30.glGetUniformLocation(programId, "uShadowCasterWeight")
+        uLightPos = GLES30.glGetUniformLocation(programId, "uLightPos")
+        uLightColor = GLES30.glGetUniformLocation(programId, "uLightColor")
+        uLightRadius = GLES30.glGetUniformLocation(programId, "uLightRadius")
+        uLightCount = GLES30.glGetUniformLocation(programId, "uLightCount")
+        uLightShaderOpt = GLES30.glGetUniformLocation(programId, "uLightShaderOpt")
+        uNormalMapsEnabled = GLES30.glGetUniformLocation(programId, "uNormalMapsEnabled")
+        uSpecStrength = GLES30.glGetUniformLocation(programId, "uSpecStrength")
+        uHitFlash = GLES30.glGetUniformLocation(programId, "uHitFlash")
+        uFogStart = GLES30.glGetUniformLocation(programId, "uFogStart")
+        uFogEnd = GLES30.glGetUniformLocation(programId, "uFogEnd")
+        uNormalScale = GLES30.glGetUniformLocation(programId, "uNormalScale")
+        uUseOrmMap = GLES30.glGetUniformLocation(programId, "uUseOrmMap")
+        uMacroNoise = GLES30.glGetUniformLocation(programId, "uMacroNoise")
+        uShadowStrength = GLES30.glGetUniformLocation(programId, "uShadowStrength")
+        uShadowTexelSize = GLES30.glGetUniformLocation(programId, "uShadowTexelSize")
+        uAlphaCutoff = GLES30.glGetUniformLocation(programId, "uAlphaCutoff")
+        uMoonIntensity = GLES30.glGetUniformLocation(programId, "uMoonIntensity")
+        uExposure = GLES30.glGetUniformLocation(programId, "uExposure")
+        uMinBrightness = GLES30.glGetUniformLocation(programId, "uMinBrightness")
+        uOpacity = GLES30.glGetUniformLocation(programId, "uOpacity")
+        uCutMode = GLES30.glGetUniformLocation(programId, "uCutMode")
+        uCutBlend = GLES30.glGetUniformLocation(programId, "uCutBlend")
+        uCutTargetPos = GLES30.glGetUniformLocation(programId, "uCutTargetPos")
+        uCutParams = GLES30.glGetUniformLocation(programId, "uCutParams")
+        uCutDebugZone = GLES30.glGetUniformLocation(programId, "uCutDebugZone")
+        uCutBoxCount = GLES30.glGetUniformLocation(programId, "uCutBoxCount")
+        uCutBoxRect0 = GLES30.glGetUniformLocation(programId, "uCutBoxRect0")
+        uCutBoxRect1 = GLES30.glGetUniformLocation(programId, "uCutBoxRect1")
+        uCutBoxRect2 = GLES30.glGetUniformLocation(programId, "uCutBoxRect2")
+        uCutBoxRect3 = GLES30.glGetUniformLocation(programId, "uCutBoxRect3")
+        uCutBoxBlend = GLES30.glGetUniformLocation(programId, "uCutBoxBlend")
+        uWallMaskTex = GLES30.glGetUniformLocation(programId, "uWallMaskTex")
+        uWallMaskBounds = GLES30.glGetUniformLocation(programId, "uWallMaskBounds")
+        uWallMaskMaxDist = GLES30.glGetUniformLocation(programId, "uWallMaskMaxDist")
+        uWallMaskEnabled = GLES30.glGetUniformLocation(programId, "uWallMaskEnabled")
+        uOccParams = GLES30.glGetUniformLocation(programId, "uOccParams")
+        uFillScale = GLES30.glGetUniformLocation(programId, "uFillScale")
+
+        defaultFlatNormalId = GlTextureHelper.upload2D(
+            GlTextureHelper.createSolidBitmap(1, Color.rgb(128, 128, 255)),
+            repeat = true,
+            mipmap = false
+        )
+        defaultOrmId = GlTextureHelper.upload2D(
+            GlTextureHelper.createSolidBitmap(1, Color.rgb(255, 200, 0)),
+            repeat = true,
+            mipmap = false
+        )
+    }
+
+    fun registerMaterial(
+        albedoId: Int,
+        normalId: Int,
+        ormId: Int,
+        normalScale: Float = 1.0f,
+        macroNoise: Boolean = false
+    ) {
+        if (albedoId <= 0) return
+        if (albedoId >= normalMapIds.size) {
+            var next = normalMapIds.size
+            while (next <= albedoId) next *= 2
+            normalMapIds = normalMapIds.copyOf(next)
+            ormMapIds = ormMapIds.copyOf(next)
+            normalScales = normalScales.copyOf(next)
+            useOrm = useOrm.copyOf(next)
+            useMacro = useMacro.copyOf(next)
+        }
+        normalMapIds[albedoId] = normalId
+        ormMapIds[albedoId] = ormId
+        normalScales[albedoId] = normalScale
+        useOrm[albedoId] = ormId != 0
+        useMacro[albedoId] = macroNoise
+    }
+
+    fun resetFrameState() {
+        lastBoundAlbedo = -1
+        lastCutMode = 0
+        lastCutBlend = 0f
+        lastCutBoxCount = 0
+        GLES30.glUniform1f(uCutMode, 0f)
+        GLES30.glUniform1f(uCutBlend, 0f)
+        GLES30.glUniform1i(uCutBoxCount, 0)
+        GLES30.glUniform4f(uCutParams, 0f, 0f, 0.12f, 0.18f)
+        GLES30.glUniform1f(uCutDebugZone, 0f)
+        GLES30.glUniform1f(uWallMaskEnabled, 0f)
+        GLES30.glUniform4f(uOccParams, 0.025f, 0.02f, 0.12f, 10f)
+        GLES30.glUniform1f(uFillScale, -1f)
+    }
+
+    fun invalidateMaterialCache() {
+        lastBoundAlbedo = -1
+    }
+
+    fun setCutCone(
+        heroRadiusM: Float,
+        screenRadiusM: Float,
+        rimM: Float,
+        behindGuardM: Float,
+        targetX: Float,
+        targetY: Float,
+        targetZ: Float,
+        debugZone: Boolean
+    ) {
+        GLES30.glUniform3f(uCutTargetPos, targetX, targetY, targetZ)
+        GLES30.glUniform4f(
+            uCutParams,
+            heroRadiusM.coerceAtLeast(0f),
+            screenRadiusM.coerceAtLeast(0f),
+            rimM.coerceAtLeast(0f),
+            behindGuardM.coerceAtLeast(0f)
+        )
+        GLES30.glUniform1f(uCutDebugZone, if (debugZone) 1f else 0f)
+    }
+
+    fun setCutMode(mode: Int, blend: Float = 1f) {
+        if (lastCutMode != mode) {
+            GLES30.glUniform1f(uCutMode, mode.toFloat())
+            lastCutMode = mode
+        }
+        if (mode > 0 && blend != lastCutBlend) {
+            GLES30.glUniform1f(uCutBlend, blend.coerceIn(0f, 1f))
+            lastCutBlend = blend
+        }
+    }
+
+    fun setCutBoxes(count: Int, rects: FloatArray? = null, blends: FloatArray? = null) {
+        val safeCount = count.coerceIn(0, 4)
+        if (safeCount == 0 && lastCutBoxCount == 0) return
+        GLES30.glUniform1i(uCutBoxCount, safeCount)
+        lastCutBoxCount = safeCount
+        if (safeCount > 0 && rects != null && blends != null) {
+            GLES30.glUniform4f(uCutBoxRect0, rects[0], rects[1], rects[2], rects[3])
+            if (safeCount > 1) GLES30.glUniform4f(uCutBoxRect1, rects[4], rects[5], rects[6], rects[7])
+            if (safeCount > 2) GLES30.glUniform4f(uCutBoxRect2, rects[8], rects[9], rects[10], rects[11])
+            if (safeCount > 3) GLES30.glUniform4f(uCutBoxRect3, rects[12], rects[13], rects[14], rects[15])
+            GLES30.glUniform4f(
+                uCutBoxBlend,
+                blends[0],
+                if (safeCount > 1) blends[1] else 0f,
+                if (safeCount > 2) blends[2] else 0f,
+                if (safeCount > 3) blends[3] else 0f
+            )
+        }
+    }
+
+    fun setWallLightMask(
+        texId: Int,
+        originX: Float,
+        originZ: Float,
+        invSpanX: Float,
+        invSpanZ: Float,
+        maxDistMeters: Float,
+        enabled: Boolean
+    ) {
+        if (!enabled || texId <= 0) {
+            GLES30.glUniform1f(uWallMaskEnabled, 0f)
+            return
+        }
+        GLES30.glUniform1i(uWallMaskTex, 4)
+        GLES30.glUniform4f(uWallMaskBounds, originX, originZ, invSpanX, invSpanZ)
+        GLES30.glUniform1f(uWallMaskMaxDist, maxDistMeters)
+        GLES30.glUniform1f(uWallMaskEnabled, 1f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    fun draw(
+        mesh: SkinnedGlMesh,
+        modelMatrix: FloatArray,
+        vpMatrix: FloatArray,
+        boneMatrices: FloatArray,
+        texId: Int,
+        flash: Float,
+        spec: Float = 0.35f,
+        r: Float = 1f,
+        g: Float = 1f,
+        b: Float = 1f,
+        alphaCutoff: Float = 0f,
+        opacity: Float = 1f
+    ) {
+        if (mesh.vertexCount == 0) return
+        val sp = activeShadowProgram
+        if (sp != null) {
+            Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(sp.uMvp, 1, false, scratchMvp, 0)
+            GLES30.glUniformMatrix4fv(sp.uBoneMatrices, MAX_BONES, false, boneMatrices, 0)
+            mesh.drawSkinnedShadow(sp)
+            shadowDrawCalls++
+            shadowTriangleCount += mesh.vertexCount / 3
+            return
+        }
+
+        bindMaterial(texId)
+
+        Matrix.multiplyMM(scratchMvp, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, scratchMvp, 0)
+        GLES30.glUniformMatrix4fv(uBoneMatrices, MAX_BONES, false, boneMatrices, 0)
+        GLES30.glUniform3f(uTint, r, g, b)
+        GLES30.glUniform1f(uSpecStrength, spec)
+        GLES30.glUniform1f(uHitFlash, flash)
+        GLES30.glUniform1f(uAlphaCutoff, alphaCutoff)
+        GLES30.glUniform1f(uOpacity, opacity)
+        mesh.drawSkinnedLit(this)
+        drawCalls++
+        triangleCount += mesh.vertexCount / 3
+    }
+
+    private fun bindMaterial(texId: Int) {
+        if (texId != lastBoundAlbedo) {
+            val hasEntry = texId > 0 && texId < normalMapIds.size
+            val nId = if (hasEntry && normalMapIds[texId] != 0) normalMapIds[texId] else defaultFlatNormalId
+            val oId = if (hasEntry && ormMapIds[texId] != 0) ormMapIds[texId] else defaultOrmId
+            val nScale = if (hasEntry) normalScales[texId] else 0f
+            val hasOrm = hasEntry && useOrm[texId]
+            val macro = hasEntry && useMacro[texId]
+
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, nId)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, oId)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+
+            GLES30.glUniform1f(uNormalScale, nScale)
+            GLES30.glUniform1f(uUseOrmMap, if (hasOrm) 1f else 0f)
+            GLES30.glUniform1f(uMacroNoise, if (macro) 1f else 0f)
+            lastBoundAlbedo = texId
+        }
+    }
+
+    fun dispose() {
+        val ids = intArrayOf(defaultFlatNormalId, defaultOrmId)
+        GlTextureHelper.deleteTextures(ids)
+        if (programId != 0) GLES30.glDeleteProgram(programId)
+    }
+
+    companion object {
+        const val MAX_BONES = 16
+        const val VERTEX_UNIFORM_VEC4_COUNT = 84
+
+        internal const val VERTEX_SRC = """#version 300 es
+            in vec3 aPos;
+            in vec3 aNormal;
+            in vec2 aUv;
+            in vec3 aColor;
+            in float aBoneIndex;
+            in float aBoneIndex2;
+            in float aBoneWeight;
+            uniform mat4 uMvp;
+            uniform mat4 uModel;
+            uniform mat4 uLightSpace;
+            uniform mat4 uBoneMatrices[16];
+            uniform float uCutMode;
+            uniform float uCutBlend;
+            uniform int uCutBoxCount;
+            uniform vec4 uCutBoxRect0;
+            uniform vec4 uCutBoxRect1;
+            uniform vec4 uCutBoxRect2;
+            uniform vec4 uCutBoxRect3;
+            uniform vec4 uCutBoxBlend;
+            out vec3 vWorldPos;
+            out vec3 vNormal;
+            out vec2 vUv;
+            out vec3 vColor;
+            out vec4 vLightSpacePos;
+            out float vCutBlend;
+            void main() {
+                int b1 = clamp(int(aBoneIndex + 0.5), 0, 15);
+                int b2 = clamp(int(aBoneIndex2 + 0.5), 0, 15);
+                float w1 = clamp(aBoneWeight, 0.0, 1.0);
+                mat4 skinMat = uBoneMatrices[b1] * w1 + uBoneMatrices[b2] * (1.0 - w1);
+                vec4 localPos = skinMat * vec4(aPos, 1.0);
+                vec3 localNorm = mat3(skinMat) * aNormal;
+
+                vec4 wp = uModel * localPos;
+                vec3 wn = (uModel * vec4(localNorm, 0.0)).xyz;
+                float wnLen = max(length(wn), 0.0001);
+                vec3 unitN = wn / wnLen;
+                float cutB = 0.0;
+
+                if (uCutMode > 0.5) {
+                    if (uCutBoxCount <= 0) {
+                        cutB = uCutBlend;
+                    } else {
+                        if (wp.x >= uCutBoxRect0.x && wp.x <= uCutBoxRect0.z && wp.z >= uCutBoxRect0.y && wp.z <= uCutBoxRect0.w) cutB = max(cutB, uCutBoxBlend.x);
+                        if (uCutBoxCount > 1 && wp.x >= uCutBoxRect1.x && wp.x <= uCutBoxRect1.z && wp.z >= uCutBoxRect1.y && wp.z <= uCutBoxRect1.w) cutB = max(cutB, uCutBoxBlend.y);
+                        if (uCutBoxCount > 2 && wp.x >= uCutBoxRect2.x && wp.x <= uCutBoxRect2.z && wp.z >= uCutBoxRect2.y && wp.z <= uCutBoxRect2.w) cutB = max(cutB, uCutBoxBlend.z);
+                        if (uCutBoxCount > 3 && wp.x >= uCutBoxRect3.x && wp.x <= uCutBoxRect3.z && wp.z >= uCutBoxRect3.y && wp.z <= uCutBoxRect3.w) cutB = max(cutB, uCutBoxBlend.w);
+                    }
+                }
+
+                vWorldPos = wp.xyz;
+                vNormal = unitN;
+                vUv = aUv;
+                vColor = aColor;
+                vLightSpacePos = uLightSpace * wp;
+                vCutBlend = cutB;
+                gl_Position = uMvp * localPos;
+            }
+        """
     }
 }
 

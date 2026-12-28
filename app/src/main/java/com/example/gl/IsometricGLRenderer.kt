@@ -832,6 +832,7 @@ class IsometricGLRenderer(
             val isCatacombs = cat != null
             if (!greyboxMode) {
                 perfProfiler.beginFrame(now)
+                perfProfiler.inCatacombsFrame = isCatacombs
                 perfProfiler.beginStage(PerfProfiler.STAGE_PREP)
             }
 
@@ -1788,6 +1789,9 @@ class IsometricGLRenderer(
                 lit.setCutMode(0)
                 lit.setCutBoxes(0)
 
+                val chunkStartDc = lit.drawCalls
+                val chunkStartTri = lit.triangleCount
+                var chunkVis = 0
                 val chunkCullDist = 26f
                 val chunks = cmCat.chunks
                 for (ci in chunks.indices) {
@@ -1797,6 +1801,7 @@ class IsometricGLRenderer(
                     val maxR = chunkCullDist + ch.boundingRadius
                     if (cdx * cdx + cdz * cdz > maxR * maxR) continue
                     if (!PerfMath.isSphereInFrustum(frustumPlanes, ch.centerX, 1.25f, ch.centerZ, ch.boundingRadius + 2.5f)) continue
+                    chunkVis++
 
                     ch.floorMesh?.let { drawStaticLit(it, textures.stoneFloor, biome.floorTintR, biome.floorTintG, biome.floorTintB, 0.04f); visibleCount++ }
                     ch.stairsMesh?.let { drawStaticLit(it, textures.cryptSteps, 0.78f, 0.78f, 0.80f, 0.10f); visibleCount++ }
@@ -1807,7 +1812,13 @@ class IsometricGLRenderer(
                     ch.staticWoodMesh?.let { drawStaticLit(it, textures.weatheredWood, 0.86f, 0.78f, 0.68f, 0.08f); visibleCount++ }
                     ch.staticIronMesh?.let { drawStaticLit(it, textures.rustedIron, 0.62f, 0.60f, 0.60f, 0.56f); visibleCount++ }
                 }
+                perfProfiler.catacombChunkDrawCalls = lit.drawCalls - chunkStartDc
+                perfProfiler.catacombChunkTris = lit.triangleCount - chunkStartTri
+                perfProfiler.catacombChunksVisible = chunkVis
 
+                val torchStartDc = lit.drawCalls
+                val torchStartTri = lit.triangleCount
+                var torchVis = 0
                 val hasCatBuckets = cmCat.brazierBuckets.isNotEmpty()
                 val torchCullDist = 20f
                 val torchCullSq = torchCullDist * torchCullDist
@@ -1825,6 +1836,7 @@ class IsometricGLRenderer(
                                 if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
                                 envRenderer.drawWallTorch(lit, vpMatrix, b)
                                 visibleCount++
+                                torchVis++
                             }
                         }
                     }
@@ -1836,9 +1848,16 @@ class IsometricGLRenderer(
                         if (!PerfMath.isSphereInFrustum(frustumPlanes, b.x, b.mountY, b.z, 1.5f)) continue
                         envRenderer.drawWallTorch(lit, vpMatrix, b)
                         visibleCount++
+                        torchVis++
                     }
                 }
+                perfProfiler.catacombTorchDrawCalls = lit.drawCalls - torchStartDc
+                perfProfiler.catacombTorchTris = lit.triangleCount - torchStartTri
+                perfProfiler.catacombTorchesVisible = torchVis
 
+                val obsStartDc = lit.drawCalls
+                val obsStartTri = lit.triangleCount
+                var obsVis = 0
                 val obsCullDist = 22f
                 val obsCullSq = obsCullDist * obsCullDist
                 if (cmCat.dynamicObsBuckets.isNotEmpty()) {
@@ -1856,6 +1875,7 @@ class IsometricGLRenderer(
                                 val searched = (o.id in cat.searchedInteractiveIds) || (o.id in cat.openedSafeIds)
                                 envRenderer.drawCatacombDynamicObstacle(lit, vpMatrix, o, time, searched)
                                 visibleCount++
+                                obsVis++
                             }
                         }
                     }
@@ -1878,12 +1898,19 @@ class IsometricGLRenderer(
                                 val searched = (o.id in cat.searchedInteractiveIds) || (o.id in cat.openedSafeIds)
                                 envRenderer.drawCatacombDynamicObstacle(lit, vpMatrix, o, time, searched)
                                 visibleCount++
+                                obsVis++
                             }
                             else -> Unit
                         }
                     }
                 }
+                perfProfiler.catacombDynamicObsDrawCalls = lit.drawCalls - obsStartDc
+                perfProfiler.catacombDynamicObsTris = lit.triangleCount - obsStartTri
+                perfProfiler.catacombDynamicObsVisible = obsVis
 
+                val propStartDc = lit.drawCalls
+                val propStartTri = lit.triangleCount
+                var propVis = 0
                 val propCullDist = 22f
                 val propCullSq = propCullDist * propCullDist
                 if (cmCat.propBuckets.isNotEmpty()) {
@@ -1900,6 +1927,7 @@ class IsometricGLRenderer(
                                 if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
                                 drawLevel1CrateOrDebris(p, 0f)
                                 visibleCount++
+                                propVis++
                             }
                         }
                     }
@@ -1911,8 +1939,12 @@ class IsometricGLRenderer(
                         if (!PerfMath.isSphereInFrustum(frustumPlanes, p.x, 0.4f, p.z, 1.2f)) continue
                         drawLevel1CrateOrDebris(p, 0f)
                         visibleCount++
+                        propVis++
                     }
                 }
+                perfProfiler.catacombPropsDrawCalls = lit.drawCalls - propStartDc
+                perfProfiler.catacombPropsTris = lit.triangleCount - propStartTri
+                perfProfiler.catacombPropsVisible = propVis
             } else {
                 dungeonMeshes?.let { dm ->
                     drawStaticLit(dm.floorMesh, textures.stoneFloor, biome.floorTintR, biome.floorTintG, biome.floorTintB, 0.04f)
@@ -2029,6 +2061,9 @@ class IsometricGLRenderer(
 
             // Articulated Enemies & Bosses (reuses single-pass frustum + distance visibility cache)
             if (!isLevel1 || dbg.perfEnemiesEnabled) {
+                val enStartDc = if (isCatacombs) lit.drawCalls else 0
+                val enStartTri = if (isCatacombs) lit.triangleCount else 0
+                var enVis = 0
                 val enemies = floor.enemies
                 for (vi in 0 until visibleEnemyCount) {
                     val e = enemies[visibleEnemyIndices[vi]]
@@ -2048,6 +2083,12 @@ class IsometricGLRenderer(
                         renderWalkCycle = visibleEnemyWalk[vi]
                     )
                     visibleCount++
+                    if (isCatacombs) enVis++
+                }
+                if (isCatacombs) {
+                    perfProfiler.catacombEnemiesDrawCalls = lit.drawCalls - enStartDc
+                    perfProfiler.catacombEnemiesTris = lit.triangleCount - enStartTri
+                    perfProfiler.catacombEnemiesVisible = enVis
                 }
             }
 

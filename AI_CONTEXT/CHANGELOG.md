@@ -1,5 +1,23 @@
 # Technical Changelog
 
+## 2026-12-27 — Level 2 Catacombs Perf Audit Step A (Diagnostics) & Patch Bump (1.3.1)
+### Summary
+Added Step A diagnostic visibility inside `Level1DebugPanel` (shown when `floorNumber == 2`) and `GamePerf` logcat output without altering Level 1 behavior or introducing `PERF_CATA_*` optimizations yet. Bumped `app.versionPatch` from `0` to `1` (`1.3.1-catacombs`).
+
+### Code Changes
+- `gradle.properties`: Bumped `app.versionPatch=0` -> `1`.
+- `app/src/main/java/com/example/model/GameModels.kt`: Added 17 Catacomb draw/tri/visible breakdown fields to `PerfMetricsSnapshot` and `lastStepAiUpdates` / `lastStepPathCalcs` to `Level1DebugSnapshot`.
+- `app/src/main/java/com/example/gl/PerfProfiler.kt`: Added zero-alloc Catacomb breakdown counters (`inCatacombsFrame`, chunks, torches, dynamic obstacles, props, enemies, derived other), `CATA ...` logcat line, and snapshot population; fixed `Log.i(...)` closing parenthesis.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Set `perfProfiler.inCatacombsFrame = isCatacombs` and measured `lit.drawCalls`/`lit.triangleCount` deltas and visible counts for Catacomb chunks, wall torches, dynamic obstacles, props, and enemies.
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`: Wired `lastStepAiUpdates` and `lastStepPathCalcs` into both `Level1DebugSnapshot` instantiations.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Added defaulted `floorNumber`, `perfMetrics`, and `level1Snapshot` parameters and compact Russian `CatacombPerfDiagCard` (FPS, `visibleObjects`, total DC/Tri/lights, category breakdown, CPU stage timings, active/collapsed groups, AI/path counts, and «Копировать» button).
+- `app/src/main/java/com/example/ui/screens/GameScreen.kt`: Passed `floorNumber = hud.floor` and `perfMetrics = hud.perfMetrics` to `Level1DebugPanel`.
+
+### Verification
+- `compile_applet`: Build succeeded.
+- `lint_applet`: `[check-kotlin] Verified 92 Kotlin files, 2 singleton(s), 282 class/object defs, and 11 XML files: OK`.
+- Runtime device metrics & Gradle APK build: Unavailable in container (requires GitHub Actions CI + Android device).
+
 ## 2026-12-27 — Permanent Application of Catacombs & AI Debug Tuning Diffs
 ### Summary
 Applied all user-tuned parameters from the debug diff (Catacomb lighting, generation, room counts, enemy population, Level 1 debug/AI settings, and god mode) as the new permanent code defaults across `CatacombConfig.kt`, `Level1Config.kt`, and `DevTuningConfig.kt`.

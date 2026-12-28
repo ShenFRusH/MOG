@@ -80,6 +80,7 @@ import com.example.game.CatacombRoomType
 import com.example.game.Level1RuntimeDebugState
 import com.example.model.CatacombMapSnapshot
 import com.example.model.Level1DebugSnapshot
+import com.example.model.PerfMetricsSnapshot
 import com.example.ui.theme.AntiqueBrass
 import com.example.ui.theme.AshLinen
 import com.example.ui.theme.BrassBright
@@ -89,6 +90,7 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.ParchmentInk
 import com.example.ui.theme.PositiveGreen
 import com.example.ui.theme.TorchEmber
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -117,6 +119,8 @@ fun Level1DebugPanel(
     onShowCatacombMap: () -> Unit = {},
     godMode: Boolean = false,
     onToggleGodMode: (Boolean) -> Unit = {},
+    floorNumber: Int = 1,
+    perfMetrics: PerfMetricsSnapshot? = null,
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -187,7 +191,10 @@ fun Level1DebugPanel(
                     godMode = godMode,
                     onToggleGodMode = onToggleGodMode,
                     level1DebugState = debugState,
-                    onUpdateLevel1DebugState = onUpdateDebugState
+                    onUpdateLevel1DebugState = onUpdateDebugState,
+                    floorNumber = floorNumber,
+                    perfMetrics = perfMetrics,
+                    level1Snapshot = snapshot
                 )
             }
         }
@@ -214,6 +221,9 @@ fun CatacombUnifiedDebugContent(
     onToggleGodMode: (Boolean) -> Unit = {},
     level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
     onUpdateLevel1DebugState: (Level1RuntimeDebugState) -> Unit = {},
+    floorNumber: Int = 1,
+    perfMetrics: PerfMetricsSnapshot? = null,
+    level1Snapshot: Level1DebugSnapshot? = null,
     modifier: Modifier = Modifier
 ) {
     var seedText by rememberSaveable(seed) { mutableStateOf(seed.toString()) }
@@ -259,6 +269,16 @@ fun CatacombUnifiedDebugContent(
             .verticalScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        if (floorNumber == 2) {
+            CatacombPerfDiagCard(
+                perfMetrics = perfMetrics,
+                snapshot = level1Snapshot,
+                onCopy = { text ->
+                    clipboardManager.setText(AnnotatedString(text))
+                }
+            )
+        }
+
         // Seed input + quick actions
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1559,3 +1579,181 @@ private fun DebugSliderRow(
         )
     }
 }
+
+@Composable
+private fun CatacombPerfDiagCard(
+    perfMetrics: PerfMetricsSnapshot?,
+    snapshot: Level1DebugSnapshot?,
+    onCopy: (String) -> Unit
+) {
+    var copied by remember { mutableStateOf(false) }
+    var copyTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(copyTick) {
+        if (copyTick > 0) {
+            kotlinx.coroutines.delay(1800L)
+            copied = false
+        }
+    }
+
+    val pm = perfMetrics
+    val snap = snapshot
+    val diagText = if (pm != null) {
+        buildString {
+            append(
+                String.format(
+                    Locale.US,
+                    "CATA DIAG | FPS=%d (avg=%.1fms p95=%.1fms) | Vis=%d | DC=%d Tri=%d | L=%d\n",
+                    pm.fps, pm.frameAvgMs, pm.frameP95Ms, pm.visibleObjects,
+                    pm.totalDrawCalls, pm.totalTriangles, pm.activeDynamicLights
+                )
+            )
+            append(
+                String.format(
+                    Locale.US,
+                    "DC/Tri: Chunks=%d/%d(%d) Obs=%d/%d(%d) Enemies=%d/%d(%d) Torch=%d/%d(%d) Props=%d/%d(%d) Other=%d/%d\n",
+                    pm.catacombChunkDrawCalls, pm.catacombChunkTris, pm.catacombChunksVisible,
+                    pm.catacombDynamicObsDrawCalls, pm.catacombDynamicObsTris, pm.catacombDynamicObsVisible,
+                    pm.catacombEnemiesDrawCalls, pm.catacombEnemiesTris, pm.catacombEnemiesVisible,
+                    pm.catacombTorchDrawCalls, pm.catacombTorchTris, pm.catacombTorchesVisible,
+                    pm.catacombPropsDrawCalls, pm.catacombPropsTris, pm.catacombPropsVisible,
+                    pm.catacombOtherDrawCalls, pm.catacombOtherTris
+                )
+            )
+            append(
+                String.format(
+                    Locale.US,
+                    "CPU ms: sim=%.2f(%d) ai=%.2f prep=%.2f opq=%.2f act=%.2f sh=%.2f(%d) fog=%.2f trn=%.2f ovl=%.2f\n",
+                    pm.simMs, pm.simSteps, snap?.updateEnemiesMs ?: 0f,
+                    pm.prepMs, pm.opaqueMs, pm.actorsMs,
+                    pm.shadowMs, pm.shadowDrawCalls, pm.fogMs, pm.transparentMs, pm.overlaysMs
+                )
+            )
+            append(
+                String.format(
+                    Locale.US,
+                    "AI: groups active=%d collapsed=%d | stepAi=%d stepPaths=%d | totalEn=%d",
+                    snap?.activeGroupsCount ?: 0, snap?.collapsedGroupsCount ?: 0,
+                    snap?.lastStepAiUpdates ?: 0, snap?.lastStepPathCalcs ?: 0,
+                    snap?.totalEnemies ?: 0
+                )
+            )
+        }
+    } else {
+        "Ожидание кадра профайлера..."
+    }
+
+    Surface(
+        color = CharcoalIron.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, TorchEmber.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("debug_catacomb_diag_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Диагностика Катакомб (Шаг A)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = TorchEmber,
+                    fontWeight = FontWeight.Bold
+                )
+                if (pm != null) {
+                    Text(
+                        text = if (copied) "Скопировано" else "Копировать",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (copied) PositiveGreen else BrassBright,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable {
+                                onCopy(diagText)
+                                copied = true
+                                copyTick++
+                            }
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .testTag("debug_catacomb_diag_copy")
+                    )
+                }
+            }
+            if (pm != null) {
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "FPS %d (%.1f/%.1fмс) · Vis %d · DC %d · Tri %d · L %d",
+                        pm.fps, pm.frameAvgMs, pm.frameP95Ms,
+                        pm.visibleObjects, pm.totalDrawCalls, pm.totalTriangles, pm.activeDynamicLights
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = BrassBright
+                )
+                val otherCombinedDc = pm.catacombOtherDrawCalls + pm.catacombTorchDrawCalls + pm.catacombPropsDrawCalls
+                val otherCombinedTri = pm.catacombOtherTris + pm.catacombTorchTris + pm.catacombPropsTris
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Чанки %d/%d (%d) · Мебель %d/%d (%d)",
+                        pm.catacombChunkDrawCalls, pm.catacombChunkTris, pm.catacombChunksVisible,
+                        pm.catacombDynamicObsDrawCalls, pm.catacombDynamicObsTris, pm.catacombDynamicObsVisible
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Враги %d/%d (%d) · Прочее %d/%d (факелы %d/%d, пропы %d/%d)",
+                        pm.catacombEnemiesDrawCalls, pm.catacombEnemiesTris, pm.catacombEnemiesVisible,
+                        otherCombinedDc, otherCombinedTri,
+                        pm.catacombTorchDrawCalls, pm.catacombTorchTris,
+                        pm.catacombPropsDrawCalls, pm.catacombPropsTris
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "CPU мс: сим %.2f(%d) ИИ %.2f преп %.2f · непр %.2f акт %.2f",
+                        pm.simMs, pm.simSteps, snap?.updateEnemiesMs ?: 0f,
+                        pm.prepMs, pm.opaqueMs, pm.actorsMs
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = ParchmentInk
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "тени %.2f(%d) · туман %.2f · прозр %.2f · оверл %.2f",
+                        pm.shadowMs, pm.shadowDrawCalls, pm.fogMs, pm.transparentMs, pm.overlaysMs
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = ParchmentInk
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Группы: акт %d / свёрн %d · AI/шаг %d · пути/шаг %d",
+                        snap?.activeGroupsCount ?: 0, snap?.collapsedGroupsCount ?: 0,
+                        snap?.lastStepAiUpdates ?: 0, snap?.lastStepPathCalcs ?: 0
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = PositiveGreen
+                )
+            } else {
+                Text(
+                    text = "Ожидание данных профайлера...",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+            }
+        }
+    }
+}
+

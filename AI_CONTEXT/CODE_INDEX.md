@@ -74,13 +74,13 @@
 - `class EnemyRenderer` — `draw(...)` dispatches quadruped (`drawHound`) or biped rendering; `drawHound` skips `houndCollar` and `houndTail` during shadow passes (`lit.activeShadowProgram != null`) and renders `houndCollar` on `textures.houndTex` with dark iron tint (`8` draw calls lit, `6` shadow).
 
 ### `PerfProfiler.kt` & `PerfMath.kt`
-- `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, GC/alloc tracking.
+- `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, zero-alloc Catacomb Step A category breakdown (`inCatacombsFrame`, `catacomb*DrawCalls/Tris/Visible`, `CATA` logcat line), GC/alloc tracking.
 - `object PerfMath` — `extractFrustumPlanes`, `isSphereInFrustum`, `shouldRebuildShadowMap`.
 
 ## `com.example.ui` & `com.example.viewmodel`
 - `GameViewModel`: manages `catacombConfig`, `catacombMapSnapshot`, `locationLoadStateMachine`, `gles3UnsupportedReason`, `setGodMode`, `retryLocationLoad`, async `jumpToLevel2`/`regenerateLevel2`, `openCatacombMap`, `refreshCatacombMap`, `closeCatacombMap`, `runCatacomb500SeedStressTest`.
-- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state, «Копировать изменения» Locale.US Kotlin diff button, «Неуязвимость» toggle, «ИИ врагов и частота опроса», «Свет и тени (производительность)», «Тонкая настройка света (Катакомбы)», + `CatacombMapDialog`).
-- `GameScreen.kt` & `MainActivity.kt`: Level 2 officer key HUD pill, Russian interaction prompts, async loading/retry overlay (`hud.loadStatus`), explicit OpenGL ES 3.0 unsupported overlay (`gles3UnsupportedReason`), debug GLES 3.0/peakMem/transition timing row, and `CatacombMapDialog` wiring.
+- `Level1DebugPanel.kt` & `DevMenuSheet.kt`: unified Russian debug UI (`CatacombUnifiedDebugContent` with preserved scroll state, `CatacombPerfDiagCard` for `floorNumber == 2` with «Копировать» button, «Копировать изменения» Locale.US Kotlin diff button, «Неуязвимость» toggle, «ИИ врагов и частота опроса», «Свет и тени (производительность)», «Тонкая настройка света (Катакомбы)», + `CatacombMapDialog`).
+- `GameScreen.kt` & `MainActivity.kt`: Level 2 officer key HUD pill, Russian interaction prompts, async loading/retry overlay (`hud.loadStatus`), explicit OpenGL ES 3.0 unsupported overlay (`gles3UnsupportedReason`), debug GLES 3.0/peakMem/transition timing row, `Level1DebugPanel` wired with `floorNumber = hud.floor` & `perfMetrics = hud.perfMetrics`, and `CatacombMapDialog` wiring.
 
 ## Optimization & GLES 3.0 Additions (2026-12-27)
 - `com.example.gl.GlDiagnostics` / `GlResourceTracker` (`GlDiagnostics.kt`): `inspectContext()`, `hasExtension()`, `recordShaderLog()`, `recordFboStatus()`, `checkGlError()`, atomic resource counters.

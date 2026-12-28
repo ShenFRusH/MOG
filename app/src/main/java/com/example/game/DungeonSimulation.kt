@@ -7886,7 +7886,9 @@ class DungeonSimulation(
                     mmTrajPointsXZ = trajPointsCopy,
                     activeGroupsCount = activeGroupCount,
                     collapsedGroupsCount = collapsedGroupCount,
-                    updateEnemiesMs = lastUpdateEnemiesMs
+                    updateEnemiesMs = lastUpdateEnemiesMs,
+                    lastStepAiUpdates = lastStepAiUpdates,
+                    lastStepPathCalcs = lastStepPathCalcs
                 )
             } else {
                 com.example.model.Level1DebugSnapshot(
@@ -7915,7 +7917,9 @@ class DungeonSimulation(
                     mmTrajPointsXZ = trajPointsCopy,
                     activeGroupsCount = activeGroupCount,
                     collapsedGroupsCount = collapsedGroupCount,
-                    updateEnemiesMs = lastUpdateEnemiesMs
+                    updateEnemiesMs = lastUpdateEnemiesMs,
+                    lastStepAiUpdates = lastStepAiUpdates,
+                    lastStepPathCalcs = lastStepPathCalcs
                 )
             }
         } else null

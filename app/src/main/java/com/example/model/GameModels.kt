@@ -742,7 +742,25 @@ data class PerfMetricsSnapshot(
     val lastUploadMs: Float = 0f,
     val lastTransitionMs: Float = 0f,
     val lastLoadRetries: Int = 0,
-    val loadPhaseKey: String = "ready"
+    val loadPhaseKey: String = "ready",
+    // Catacombs (Level 2) Step A draw/triangle breakdown
+    val catacombChunkDrawCalls: Int = 0,
+    val catacombChunkTris: Int = 0,
+    val catacombTorchDrawCalls: Int = 0,
+    val catacombTorchTris: Int = 0,
+    val catacombDynamicObsDrawCalls: Int = 0,
+    val catacombDynamicObsTris: Int = 0,
+    val catacombPropsDrawCalls: Int = 0,
+    val catacombPropsTris: Int = 0,
+    val catacombEnemiesDrawCalls: Int = 0,
+    val catacombEnemiesTris: Int = 0,
+    val catacombOtherDrawCalls: Int = 0,
+    val catacombOtherTris: Int = 0,
+    val catacombChunksVisible: Int = 0,
+    val catacombTorchesVisible: Int = 0,
+    val catacombDynamicObsVisible: Int = 0,
+    val catacombPropsVisible: Int = 0,
+    val catacombEnemiesVisible: Int = 0
 )
 
 data class Level1DebugSnapshot(
@@ -791,7 +809,9 @@ data class Level1DebugSnapshot(
     val mmTrajPointsXZ: List<Float> = emptyList(),
     val activeGroupsCount: Int = 0,
     val collapsedGroupsCount: Int = 0,
-    val updateEnemiesMs: Float = 0f
+    val updateEnemiesMs: Float = 0f,
+    val lastStepAiUpdates: Int = 0,
+    val lastStepPathCalcs: Int = 0
 )
 
 data class StatBreakdown(

@@ -74,6 +74,24 @@ class PerfProfiler {
     var lastLoadRetries: Int = 0
     var loadPhaseKey: String = "ready"
 
+    // Catacombs (Level 2) Step A draw/triangle breakdown (zero-alloc primitive counters)
+    var catacombChunkDrawCalls: Int = 0
+    var catacombChunkTris: Int = 0
+    var catacombTorchDrawCalls: Int = 0
+    var catacombTorchTris: Int = 0
+    var catacombDynamicObsDrawCalls: Int = 0
+    var catacombDynamicObsTris: Int = 0
+    var catacombPropsDrawCalls: Int = 0
+    var catacombPropsTris: Int = 0
+    var catacombEnemiesDrawCalls: Int = 0
+    var catacombEnemiesTris: Int = 0
+    var catacombChunksVisible: Int = 0
+    var catacombTorchesVisible: Int = 0
+    var catacombDynamicObsVisible: Int = 0
+    var catacombPropsVisible: Int = 0
+    var catacombEnemiesVisible: Int = 0
+    var inCatacombsFrame: Boolean = false
+
     private var lastGcCount: Long = -1L
     private var lastAllocBytes: Long = -1L
     private var lastGcSampleMs: Long = 0L
@@ -91,6 +109,22 @@ class PerfProfiler {
         }
         visibleObjects = 0
         activeDynamicLights = 0
+        catacombChunkDrawCalls = 0
+        catacombChunkTris = 0
+        catacombTorchDrawCalls = 0
+        catacombTorchTris = 0
+        catacombDynamicObsDrawCalls = 0
+        catacombDynamicObsTris = 0
+        catacombPropsDrawCalls = 0
+        catacombPropsTris = 0
+        catacombEnemiesDrawCalls = 0
+        catacombEnemiesTris = 0
+        catacombChunksVisible = 0
+        catacombTorchesVisible = 0
+        catacombDynamicObsVisible = 0
+        catacombPropsVisible = 0
+        catacombEnemiesVisible = 0
+        inCatacombsFrame = false
         sampleGcStatsIfDue(nowMs)
     }
 
@@ -190,6 +224,23 @@ class PerfProfiler {
                         stageAvgMs[STAGE_OVERLAYS], stageDrawCalls[STAGE_OVERLAYS]
                     )
                 )
+                if (inCatacombsFrame) {
+                    val othDc = (totalDc - catacombChunkDrawCalls - catacombTorchDrawCalls -
+                        catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls).coerceAtLeast(0)
+                    val othTri = (totalTri - catacombChunkTris - catacombTorchTris -
+                        catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris).coerceAtLeast(0)
+                    Log.i(
+                        TAG,
+                        "CATA chunks=%d/%d(%d) torch=%d/%d(%d) obs=%d/%d(%d) props=%d/%d(%d) en=%d/%d(%d) oth=%d/%d".format(
+                            catacombChunkDrawCalls, catacombChunkTris, catacombChunksVisible,
+                            catacombTorchDrawCalls, catacombTorchTris, catacombTorchesVisible,
+                            catacombDynamicObsDrawCalls, catacombDynamicObsTris, catacombDynamicObsVisible,
+                            catacombPropsDrawCalls, catacombPropsTris, catacombPropsVisible,
+                            catacombEnemiesDrawCalls, catacombEnemiesTris, catacombEnemiesVisible,
+                            othDc, othTri
+                        )
+                    )
+                }
             }
         }
     }
@@ -267,7 +318,26 @@ class PerfProfiler {
         lastUploadMs = lastUploadMs,
         lastTransitionMs = lastTransitionMs,
         lastLoadRetries = lastLoadRetries,
-        loadPhaseKey = loadPhaseKey
+        loadPhaseKey = loadPhaseKey,
+        catacombChunkDrawCalls = catacombChunkDrawCalls,
+        catacombChunkTris = catacombChunkTris,
+        catacombTorchDrawCalls = catacombTorchDrawCalls,
+        catacombTorchTris = catacombTorchTris,
+        catacombDynamicObsDrawCalls = catacombDynamicObsDrawCalls,
+        catacombDynamicObsTris = catacombDynamicObsTris,
+        catacombPropsDrawCalls = catacombPropsDrawCalls,
+        catacombPropsTris = catacombPropsTris,
+        catacombEnemiesDrawCalls = catacombEnemiesDrawCalls,
+        catacombEnemiesTris = catacombEnemiesTris,
+        catacombOtherDrawCalls = (totalDrawCalls() - catacombChunkDrawCalls - catacombTorchDrawCalls -
+            catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls).coerceAtLeast(0),
+        catacombOtherTris = (totalTriangles() - catacombChunkTris - catacombTorchTris -
+            catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris).coerceAtLeast(0),
+        catacombChunksVisible = catacombChunksVisible,
+        catacombTorchesVisible = catacombTorchesVisible,
+        catacombDynamicObsVisible = catacombDynamicObsVisible,
+        catacombPropsVisible = catacombPropsVisible,
+        catacombEnemiesVisible = catacombEnemiesVisible
     )
 
     private fun sampleGcStatsIfDue(nowMs: Long) {

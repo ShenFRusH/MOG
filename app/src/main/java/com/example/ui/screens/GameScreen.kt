@@ -974,6 +974,8 @@ fun GameScreen(
                         onShowCatacombMap = onShowCatacombMap,
                         godMode = godMode,
                         onToggleGodMode = onToggleGodMode,
+                        floorNumber = hud.floor,
+                        perfMetrics = hud.perfMetrics,
                         modifier = if (isCompactPortrait) {
                             Modifier
                                 .align(Alignment.BottomStart)

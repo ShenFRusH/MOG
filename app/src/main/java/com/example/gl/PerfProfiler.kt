@@ -181,13 +181,14 @@ class PerfProfiler {
         stageTris[s] += triangles
     }
 
-    fun endFrame(nowMs: Long, logcatEnabled: Boolean = true) {
+    fun endFrame(nowMs: Long, logcatEnabled: Boolean = true, wallFrameMs: Float = -1f, realFps: Int = -1) {
         endCurrentStage()
         val elapsedNs = (System.nanoTime() - frameStartNs).coerceAtLeast(1L)
-        val ms = elapsedNs / 1_000_000f
-        renderCpuMs = renderCpuMs * 0.86f + ms * 0.14f
+        val cpuMs = elapsedNs / 1_000_000f
+        renderCpuMs = renderCpuMs * 0.86f + cpuMs * 0.14f
 
-        frameTimesMs[frameWriteIdx] = ms
+        val sampleWallMs = if (wallFrameMs > 0f) wallFrameMs else cpuMs
+        frameTimesMs[frameWriteIdx] = sampleWallMs
         frameWriteIdx = (frameWriteIdx + 1) % WINDOW_FRAMES
         if (frameSampleCount < WINDOW_FRAMES) frameSampleCount++
 
@@ -197,7 +198,7 @@ class PerfProfiler {
             sum += v
             sortedScratch[i] = v
         }
-        avgFrameMs = if (frameSampleCount > 0) sum / frameSampleCount else ms
+        avgFrameMs = if (frameSampleCount > 0) sum / frameSampleCount else sampleWallMs
         // Zero-allocation insertion sort on small 120-float scratch array
         for (i in 1 until frameSampleCount) {
             val key = sortedScratch[i]
@@ -209,8 +210,12 @@ class PerfProfiler {
             sortedScratch[j + 1] = key
         }
         val p95Idx = ((frameSampleCount - 1) * 95 / 100).coerceIn(0, (frameSampleCount - 1).coerceAtLeast(0))
-        p95FrameMs = if (frameSampleCount > 0) sortedScratch[p95Idx] else ms
-        currentFps = if (avgFrameMs > 0.01f) (1000f / avgFrameMs).toInt().coerceIn(0, 240) else 60
+        p95FrameMs = if (frameSampleCount > 0) sortedScratch[p95Idx] else sampleWallMs
+        currentFps = if (realFps >= 0) {
+            realFps.coerceIn(0, 240)
+        } else if (avgFrameMs > 0.01f) {
+            (1000f / avgFrameMs).toInt().coerceIn(0, 240)
+        } else 60
 
         val alpha = 0.14f
         for (i in 0 until STAGE_COUNT) {

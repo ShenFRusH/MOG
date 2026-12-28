@@ -456,9 +456,18 @@ class DungeonSimulation(
     private val summonsBuffer = ArrayList<EnemySim>(4)
     private val meleeHitsBuffer = ArrayList<EnemySim>(8)
         private var torchCrackleTimer = 0.7f
+        private var torchAudioScanTimer = 0f
+        private var lastTorchHeroActive = false
         private var currentTorchLoopGain = 0f
         private var windAmbientTimer = 2.5f
         private var ambientEmberTimer = 0.12f
+        private val activeObstacleAnims = ArrayList<ObstacleSim>(16)
+        private var lastGroupGenId: Long = Long.MIN_VALUE
+        private var lastGroupCount: Int = -1
+        private var lastGroupActHeroX: Float = Float.NaN
+        private var lastGroupActHeroZ: Float = Float.NaN
+        private var lastGroupActR: Float = -1f
+        private var lastGroupActDeactR: Float = -1f
         private var weaponWearCounter = 0
         private var armorWearCounter = 0
         private var lowDurWarnedIds = HashSet<String>()
@@ -1046,6 +1055,13 @@ class DungeonSimulation(
         lastFogHeroCellZ = Int.MIN_VALUE
         lastFogSettled = false
         lastFogDoorVer = -1
+        activeObstacleAnims.clear()
+        torchAudioScanTimer = 0f
+        lastTorchHeroActive = false
+        lastGroupGenId = Long.MIN_VALUE
+        lastGroupCount = -1
+        lastGroupActHeroX = Float.NaN
+        lastGroupActHeroZ = Float.NaN
         cachedNavGenId = Long.MIN_VALUE
         cachedNavAliveDestructibles = -1
         cachedNavAliveProps = -1
@@ -1596,6 +1612,7 @@ class DungeonSimulation(
                         gate.alive = false
                         gate.hp = 0f
                         gate.breakAnim = 0.01f
+                        trackObstacleAnim(gate)
                         hero.hasCryptKey = false
                         spawnDustPuff(gate.x, 0.70f, gate.z, 6, 0.35f, 1.0f, 0.56f, 0.52f, 0.44f, 0.32f, 0.28f)
                         toastMessage = "Склеп открыт ключом"
@@ -1672,6 +1689,7 @@ class DungeonSimulation(
                         door.opened = true
                         obs.alive = false
                         obs.breakAnim = 0.01f
+                        trackObstacleAnim(obs)
                         revealCatacombRoomById(cat, door.roomAId)
                         revealCatacombRoomById(cat, door.roomBId)
                         cat.stateVersion++
@@ -1696,6 +1714,7 @@ class DungeonSimulation(
                             door.opened = true
                             obs.alive = false
                             obs.breakAnim = 0.01f
+                            trackObstacleAnim(obs)
                             revealCatacombRoomById(cat, door.roomAId)
                             revealCatacombRoomById(cat, door.roomBId)
                             cat.stateVersion++
@@ -3642,6 +3661,7 @@ class DungeonSimulation(
         if (o.playerOnlyDamage && !playerAttack) return
         o.hp -= dmg
         o.hitShake = 0.16f
+        trackObstacleAnim(o)
         val effHeight = if ((o.kind == ObstacleKind.WOOD_FENCE || o.kind == ObstacleKind.IRON_FENCE) && o.gridX >= 0) {
             LEVEL1_CONFIG.fenceHeight
         } else {
@@ -3653,6 +3673,7 @@ class DungeonSimulation(
             o.hp = 0f
             o.alive = false
             o.breakAnim = 0.01f
+            trackObstacleAnim(o)
             if (o.kind == ObstacleKind.WOOD_FENCE && o.gridX >= 0) {
                 refreshFenceNeighbors(o)
             }
@@ -3779,13 +3800,21 @@ class DungeonSimulation(
         return hero.x to hero.z
     }
 
+    private fun trackObstacleAnim(o: ObstacleSim) {
+        if (!activeObstacleAnims.contains(o)) {
+            activeObstacleAnims.add(o)
+        }
+    }
+
     private fun updateObstacles(dt: Float) {
-        val obs = floor.obstacles
-        for (i in obs.indices) {
-            val o = obs[i]
+        for (i in activeObstacleAnims.size - 1 downTo 0) {
+            val o = activeObstacleAnims[i]
             if (o.hitShake > 0f) o.hitShake = (o.hitShake - dt).coerceAtLeast(0f)
             if (!o.alive && o.breakAnim > 0f && o.breakAnim < 1f) {
                 o.breakAnim = (o.breakAnim + dt * 2.8f).coerceAtMost(1f)
+            }
+            if (o.hitShake <= 0f && (o.alive || o.breakAnim >= 1f)) {
+                activeObstacleAnims.removeAt(i)
             }
         }
     }
@@ -3952,6 +3981,16 @@ class DungeonSimulation(
             activeGroupCount = 0
             collapsedGroupCount = 0
             return
+        }
+        val actRCheck = groupActivateRadiusM
+        val deactRCheck = groupDeactivateRadiusM.coerceAtLeast(actRCheck + 2f)
+        if (floor.enemies.isEmpty() && activeGroupCount == 0 &&
+            lastGroupGenId == floor.generationId && lastGroupCount == groups.size &&
+            lastGroupActR == actRCheck && lastGroupActDeactR == deactRCheck
+        ) {
+            val hdx = hero.x - lastGroupActHeroX
+            val hdz = hero.z - lastGroupActHeroZ
+            if (hdx * hdx + hdz * hdz < 0.1225f) return
         }
         val groupCount = groups.size
         if (grpAliveScratch.size < groupCount) {
@@ -4134,6 +4173,12 @@ class DungeonSimulation(
         }
         activeGroupCount = activeCnt
         collapsedGroupCount = collapsedCnt
+        lastGroupGenId = floor.generationId
+        lastGroupCount = groupCount
+        lastGroupActHeroX = hero.x
+        lastGroupActHeroZ = hero.z
+        lastGroupActR = actR
+        lastGroupActDeactR = deactR
     }
 
     private fun updateEnemies(dt: Float, audioQueue: MutableList<AudioEvent>): String? {
@@ -5237,9 +5282,8 @@ class DungeonSimulation(
     }
 
     private fun updateProjectiles(dt: Float, audioQueue: MutableList<AudioEvent>) {
-        val iter = projectiles.iterator()
-        while (iter.hasNext()) {
-            val p = iter.next()
+        for (i in projectiles.size - 1 downTo 0) {
+            val p = projectiles[i]
             p.life -= dt
             p.x += p.vx * dt
             p.z += p.vz * dt
@@ -5353,7 +5397,7 @@ class DungeonSimulation(
                         audioQueue.add(AudioEvent.HIT_STONE)
                     }
                 }
-                iter.remove()
+                projectiles.removeAt(i)
                 continue
             }
             if (p.fromHero) {
@@ -5368,7 +5412,7 @@ class DungeonSimulation(
                         damageEnemy(e, boltRaw, isCrit = p.isCrit, armorPierce = p.armorPierce, knockX = p.vx / len, knockZ = p.vz / len, knockback = tuning.knockbackDistStep12 * 1.5f * 8.0f, stunSec = 0f, applyBleed = stats.bleedOnHit > 0)
                         audioQueue.add(AudioEvent.HIT_CRIT)
                         if (p.pierceLeft <= 0) {
-                            iter.remove()
+                            projectiles.removeAt(i)
                             removed = true
                             break
                         }
@@ -5378,16 +5422,15 @@ class DungeonSimulation(
             } else {
                 if (hypot(hero.x - p.x, hero.z - p.z) <= hero.radius + 0.25f) {
                     damageHero(p.damage, p.x, p.z, audioQueue)
-                    iter.remove()
+                    projectiles.removeAt(i)
                 }
             }
         }
     }
 
     private fun updateLootDrops(dt: Float, audioQueue: MutableList<AudioEvent>) {
-        val iter = lootDrops.iterator()
-        while (iter.hasNext()) {
-            val d = iter.next()
+        for (i in lootDrops.size - 1 downTo 0) {
+            val d = lootDrops[i]
             d.age += dt
             if (d.y > 0.14f || d.vy > 0f) {
                 d.y += d.vy * dt
@@ -5439,7 +5482,7 @@ class DungeonSimulation(
                         }
                         LootKind.GEAR -> Unit
                     }
-                    iter.remove()
+                    lootDrops.removeAt(i)
                 }
             }
         }
@@ -5487,12 +5530,11 @@ class DungeonSimulation(
     }
 
     private fun updateParticles(dt: Float) {
-        val iter = particles.iterator()
-        while (iter.hasNext()) {
-            val p = iter.next()
+        for (i in particles.size - 1 downTo 0) {
+            val p = particles[i]
             p.life -= dt
             if (p.life <= 0f) {
-                iter.remove()
+                particles.removeAt(i)
             } else {
                 val dragMul = exp(-p.drag * dt)
                 p.vx *= dragMul
@@ -5521,36 +5563,33 @@ class DungeonSimulation(
     }
 
     private fun updateSlashEffects(dt: Float) {
-        val iter = slashEffects.iterator()
-        while (iter.hasNext()) {
-            val s = iter.next()
+        for (i in slashEffects.size - 1 downTo 0) {
+            val s = slashEffects[i]
             if (s.delay > 0f) {
                 s.delay = (s.delay - dt).coerceAtLeast(0f)
                 continue
             }
             s.life -= dt
-            if (s.life <= 0f) iter.remove()
+            if (s.life <= 0f) slashEffects.removeAt(i)
         }
     }
 
     private fun updateDelayedVfx(dt: Float) {
-        val iter = delayedVfx.iterator()
-        while (iter.hasNext()) {
-            val d = iter.next()
+        for (i in delayedVfx.size - 1 downTo 0) {
+            val d = delayedVfx[i]
             d.delay -= dt
             if (d.delay <= 0f) {
                 d.action()
-                iter.remove()
+                delayedVfx.removeAt(i)
             }
         }
     }
 
     private fun updateGroundDecals(dt: Float) {
-        val iter = groundDecals.iterator()
-        while (iter.hasNext()) {
-            val g = iter.next()
+        for (i in groundDecals.size - 1 downTo 0) {
+            val g = groundDecals[i]
             g.life -= dt
-            if (g.life <= 0f) iter.remove()
+            if (g.life <= 0f) groundDecals.removeAt(i)
         }
     }
 
@@ -5698,30 +5737,43 @@ class DungeonSimulation(
         }
 
         val braziers = floor.braziers
-        var nearestDist = if (hero.torchActive) 0f else Float.MAX_VALUE
-        for (i in braziers.indices) {
-            val b = braziers[i]
-            if (!b.lit) continue
-            val d = hypot(b.x - hero.x, b.z - hero.z)
-            if (d < nearestDist) nearestDist = d
-        }
-
-        // Smooth distance attenuation for the looping torch MP3 (0.0 when far or silent)
-        currentTorchLoopGain = if (nearestDist < 9.5f) {
-            val falloff = (1f - nearestDist / 9.5f).coerceIn(0f, 1f)
-            (falloff * kotlin.math.sqrt(falloff) * 0.85f).coerceIn(0f, 0.85f)
-        } else {
-            0f
+        torchAudioScanTimer -= dt
+        if (torchAudioScanTimer <= 0f || hero.torchActive != lastTorchHeroActive) {
+            torchAudioScanTimer = 0.10f
+            lastTorchHeroActive = hero.torchActive
+            val maxDistSq = 9.5f * 9.5f
+            var nearestDistSq = if (hero.torchActive) 0f else maxDistSq
+            if (!hero.torchActive) {
+                for (i in braziers.indices) {
+                    val b = braziers[i]
+                    if (!b.lit) continue
+                    val dx = b.x - hero.x
+                    val dz = b.z - hero.z
+                    val dSq = dx * dx + dz * dz
+                    if (dSq < nearestDistSq) nearestDistSq = dSq
+                }
+            }
+            // Smooth distance attenuation for the looping torch MP3 (0.0 when far or silent)
+            currentTorchLoopGain = if (nearestDistSq < maxDistSq) {
+                val nearestDist = kotlin.math.sqrt(nearestDistSq)
+                val falloff = (1f - nearestDist / 9.5f).coerceIn(0f, 1f)
+                (falloff * kotlin.math.sqrt(falloff) * 0.85f).coerceIn(0f, 0.85f)
+            } else {
+                0f
+            }
         }
         if (braziers.isEmpty()) return
 
         ambientEmberTimer -= dt
         if (ambientEmberTimer <= 0f && particles.size < 140) {
             ambientEmberTimer = 0.11f + rng.nextFloat() * 0.09f
+            val emberDistSq = 12.5f * 12.5f
             for (i in braziers.indices) {
                 val b = braziers[i]
                 if (!b.lit) continue
-                if (hypot(b.x - hero.x, b.z - hero.z) < 12.5f && rng.nextFloat() < 0.36f) {
+                val edx = b.x - hero.x
+                val edz = b.z - hero.z
+                if (edx * edx + edz * edz < emberDistSq && rng.nextFloat() < 0.36f) {
                     val maxLife = 0.9f + rng.nextFloat() * 0.95f
                     val tipX = b.x + b.wallNormalX * 0.14f
                     val tipZ = b.z + b.wallNormalZ * 0.14f
@@ -5752,12 +5804,11 @@ class DungeonSimulation(
     }
 
     private fun updateWorldTexts(dt: Float) {
-        val iter = worldTexts.iterator()
-        while (iter.hasNext()) {
-            val t = iter.next()
+        for (i in worldTexts.size - 1 downTo 0) {
+            val t = worldTexts[i]
             t.life -= dt
             t.y += 1.05f * dt
-            if (t.life <= 0f) iter.remove()
+            if (t.life <= 0f) worldTexts.removeAt(i)
         }
     }
 
@@ -8049,8 +8100,8 @@ class DungeonSimulation(
 
     private fun updateCatacombFog(dt: Float, instant: Boolean) {
         val cat = floor.catacomb ?: return
-        ensureCatacombDoorCache(cat)
         if (!instant && lastFogSettled && lastFogDoorVer == cat.stateVersion) return
+        ensureCatacombDoorCache(cat)
         // Fog of war disabled for Catacombs: keep every room revealed and clear.
         for (i in cat.rooms.indices) {
             val r = cat.rooms[i]

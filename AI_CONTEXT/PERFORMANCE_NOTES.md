@@ -67,6 +67,20 @@
   - `hasCatacombSight()` uses `cachedClosedSolidDoors` flat array + segment AABB reject.
   - Hoisted `packIsBlockedFn` eliminates per-step lambda allocations during `PackBrain` updates.
 
+### 7. Maximum Optimization Pass: Batching, Tessellation, Removal of Outlines/Telegraphs & Sim Loop Cleanup (2026-12-28)
+- **Removed Visual Overhead (`IsometricGLRenderer.kt`)**: Removed loot outline/sheen rings & beacons and visual enemy attack indicator sectors/cones (`drawEnemyTelegraph`, `drawSector`, `coneFill*`, `coneRim*`) plus the `!e.telegraphActive` culling override; `EnemySim.telegraph*` combat hitboxes and animations remain intact.
+- **Transparent Sprite Batching (`SharedEnvTorchFire.kt`, `IsometricGLRenderer.kt`)**: Added `TransparentSpriteBatcher(1024)` to collapse `STAGE_TRANSPARENT` contact shadows, decals, smoke/dust/mist particles, hero torch flame, and ember sprites (with distance + frustum culling) from `41 DC` down to a few batched flushes (also applied in `renderGreyboxFrame`).
+- **Merged Catacomb Chunk Walls (`CatacombMeshBuilder.kt`, `IsometricGLRenderer.kt`)**: Added `wallMergedMesh: BatchedGlMesh?` packing `high/low/outer/inner/lowCap` stride-8 data into stride-11 (`lowCap` tinted `0.78, 0.78, 0.80`), reducing opaque/shadow chunk walls from 5 DCs/chunk to 1 DC/chunk while preserving category meshes for `showWallCats`.
+- **Batched Wall Torches & Loot Drops (`EnvironmentPropRenderer.kt`, `HeroRenderer.kt`)**: Collapsed `drawWallTorch()` to 3 cached `BatchedGlMesh` calls (`cylSegs = 8`) instead of `10 DC / 360 Tri`; cached batched meshes for dropped gold, iron, bandage, and crypt key, plus `22f` distance + frustum culling on `lootDrops`.
+- **Hero & Garrison Armor Poly Reduction (`HeroMeshSet.kt`, `GarrisonArmorMeshSet.kt`)**: Reduced default `buildLoft*` `smoothSubdiv` `2 -> 1`, halved loft/armor/shield/cape radial segments (mace head `42 -> 21` keeping 7-flange symmetry) without altering bone transforms, UVs, or weapon anchors.
+- **Real Wall-Clock FPS (`PerfProfiler.kt`, `Level1DebugPanel.kt`, `IsometricGLRenderer.kt`)**: `endFrame` now records real paced wall-clock `avgFrameMs`, `p95FrameMs`, and `currentFps` separately from `renderCpuMs` (`ren=%.1fms` in `CATA DIAG`), removing the misleading CPU-only `240 FPS` readout.
+- **Simulation Hot-Path Cleanup (`DungeonSimulation.kt`)**:
+  - `activeObstacleAnims` tracks only shaking/breaking obstacles instead of scanning all `floor.obstacles` every tick (`O(active)` vs `O(N)`).
+  - `updateGroupActivation` adds an `O(1)` idle fast-path when `enemies` and `activeGroupCount` are empty and hero moves `< 0.35 m`.
+  - `updateTorchAmbience` throttles nearest-brazier audio scan to `10 Hz` (or torch toggle) and uses `distSq` before `sqrt` (and `distSq` for ember spawning).
+  - `updateCatacombFog` checks settled early-exit before `ensureCatacombDoorCache`.
+  - Replaced `.iterator()` loops in `updateProjectiles`, `updateLootDrops`, `updateParticles`, `updateSlashEffects`, `updateDelayedVfx`, `updateGroundDecals`, and `updateWorldTexts` with allocation-free reverse `downTo 0` loops.
+
 ## Remaining Future Device-Level Items
 - Convert PNG textures in `app/src/main/assets/` to compressed ETC2/ASTC (KTX2).
 - Verify hardware GLES 3.0 execution, R8 (`assembleRelease`), peak RAM, and 60 FPS frame times on target Android devices via `PerfProfiler` Logcat (`GamePerf` / `IronVowGL3`).

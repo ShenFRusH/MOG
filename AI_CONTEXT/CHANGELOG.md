@@ -1,5 +1,22 @@
 # Technical Changelog
 
+## 2026-12-28 — Mobile Optimization Pass, Removal of Loot Outlines & Attack Indicators
+### Summary
+Performed a broad CPU/GPU optimization pass targeting the Level 2 Catacombs profiling baseline (`50 FPS`, `119 DC`, `35,100 Tri`, `sim 1.61 ms`, `Trn 41 DC`, `Chunks 41 DC`, `Torch 10 DC`, `Hero 29,238 Tri`), removed loot sheen/outlines and visual enemy attack indicator sectors/cones (preserving `EnemySim.telegraph*` combat logic), and fixed the CPU-only FPS readout in `PerfProfiler`.
+
+### Code Changes
+- `app/src/main/java/com/example/gl/SharedEnvTorchFire.kt`: Added `TransparentSpriteBatcher(1024)` for batched ground/billboard transparent quads.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Removed `coneFill*`/`coneRim*`, `drawEnemyTelegraph`, `drawSector`, loot sheen/beacons, and `!e.telegraphActive` culling override; switched `STAGE_TRANSPARENT` & `renderGreyboxFrame` to `TransparentSpriteBatcher` with distance/frustum culling; switched Catacomb wall opaque/shadow passes to `wallMergedMesh`; added `22f` + frustum culling for `lootDrops`; passed real wall-clock FPS/frame time to `PerfProfiler.endFrame`.
+- `app/src/main/java/com/example/gl/CatacombMeshBuilder.kt`: Added `wallMergedMesh: BatchedGlMesh?` merging 5 wall meshes into 1 DC/chunk (`lowCap` tinted `0.78, 0.78, 0.80`) while preserving category meshes for debug coloring.
+- `app/src/main/java/com/example/gl/EnvironmentPropRenderer.kt` & `HeroRenderer.kt`: Cached batched meshes for wall torches (3 DCs, `cylSegs = 8`) and dropped gold/iron/bandage/crypt key with `dispose()` cleanup.
+- `app/src/main/java/com/example/gl/HeroMeshSet.kt` & `GarrisonArmorMeshSet.kt`: Lowered default loft `smoothSubdiv` (`2 -> 1`) and radial segment/column counts across hero body, armor, cape, helms, shields, and mace head (`42 -> 21`).
+- `app/src/main/java/com/example/gl/PerfProfiler.kt` & `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Tracked real wall-clock FPS/p95 separately from `renderCpuMs` (`ren=%.1fms`).
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`: Added `activeObstacleAnims`, `updateGroupActivation` idle fast-path, `10 Hz` `distSq` `updateTorchAmbience`, early-exit-first `updateCatacombFog`, and reverse `downTo 0` loops replacing `.iterator()` allocations.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle APK build (`assembleDebug`) & Android device FPS verification: Unavailable in container (requires GitHub Actions CI + Android device).
+
 ## 2026-12-28 — Live In-Game Camera Settings on Paused Level
 ### Summary
 Updated Settings mode so entering Settings from Menu, Camp, or the in-game Pause overlay always opens the currently loaded 3D level paused (`simulation.paused = true`, torch audio paused, inputs cleared) with live camera controls visible over the unobstructed 3D viewport. Wired `DevTuningConfig.cameraSmoothUnits` into `IsometricGLRenderer` so every camera slider drives the live renderer immediately and persists via `DevTuningRepository`.

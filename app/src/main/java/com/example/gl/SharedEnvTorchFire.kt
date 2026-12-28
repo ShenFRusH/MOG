@@ -1,5 +1,9 @@
 package com.example.gl
 
+import android.opengl.GLES30
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -339,3 +343,188 @@ class HeroFogTrailTracker {
         }
     }
 }
+
+/**
+ * Zero-allocation OpenGL ES 3.0 sprite batcher using [BatchedFlameProgram] (9 floats/vert)
+ * to collapse dozens of ground shadows, decals, dust/smoke particles, embers, and torch flames
+ * into a single draw call per (texture, blendMode).
+ */
+internal class TransparentSpriteBatcher(private val maxQuads: Int = 1024) {
+    private val maxVerts = maxQuads * 6
+    private val maxFloats = maxVerts * SharedEnvTorchFire.FLOATS_PER_VERT
+    private val cpuVerts = FloatArray(maxFloats)
+    private val directBuf: FloatBuffer = ByteBuffer
+        .allocateDirect(maxFloats * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+
+    private var vboId: Int = 0
+    private var vaoId: Int = 0
+    private var vaoProgId: Int = 0
+    private var vertCount: Int = 0
+    private var floatCursor: Int = 0
+
+    fun initGl() {
+        dispose()
+        val vboIds = IntArray(1)
+        GLES30.glGenBuffers(1, vboIds, 0)
+        vboId = vboIds[0]
+        if (vboId != 0) {
+            GlResourceTracker.onBufferCreated()
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, maxFloats * 4, null, GLES30.GL_DYNAMIC_DRAW)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        }
+        val vaoIds = IntArray(1)
+        GLES30.glGenVertexArrays(1, vaoIds, 0)
+        vaoId = vaoIds[0]
+        if (vaoId != 0) GlResourceTracker.onVaoCreated()
+        vaoProgId = 0
+        vertCount = 0
+        floatCursor = 0
+    }
+
+    fun dispose() {
+        if (vaoId != 0) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(vaoId), 0)
+            vaoId = 0
+            vaoProgId = 0
+            GlResourceTracker.onVaoDisposed()
+        }
+        if (vboId != 0) {
+            GLES30.glDeleteBuffers(1, intArrayOf(vboId), 0)
+            vboId = 0
+            GlResourceTracker.onBufferDisposed()
+        }
+        vertCount = 0
+        floatCursor = 0
+    }
+
+    fun begin() {
+        vertCount = 0
+        floatCursor = 0
+    }
+
+    private fun putVert(x: Float, y: Float, z: Float, u: Float, v: Float, r: Float, g: Float, b: Float, a: Float) {
+        val arr = cpuVerts
+        var c = floatCursor
+        arr[c++] = x; arr[c++] = y; arr[c++] = z
+        arr[c++] = u; arr[c++] = v
+        arr[c++] = r; arr[c++] = g; arr[c++] = b; arr[c++] = a
+        floatCursor = c
+    }
+
+    fun addGroundQuad(
+        x: Float, y: Float, z: Float,
+        sx: Float, sz: Float, yawRad: Float,
+        r: Float, g: Float, b: Float, a: Float
+    ) {
+        if (vertCount + 6 > maxVerts) return
+        val hx = sx * 0.5f
+        val hz = sz * 0.5f
+        val x0: Float; val z0: Float
+        val x1: Float; val z1: Float
+        val x2: Float; val z2: Float
+        val x3: Float; val z3: Float
+        if (yawRad == 0f) {
+            x0 = x - hx; z0 = z - hz
+            x1 = x - hx; z1 = z + hz
+            x2 = x + hx; z2 = z + hz
+            x3 = x + hx; z3 = z - hz
+        } else {
+            val cosY = cos(yawRad)
+            val sinY = sin(yawRad)
+            val rxX = hx * cosY; val rxZ = -hx * sinY
+            val rzX = hz * sinY; val rzZ = hz * cosY
+            x0 = x - rxX - rzX; z0 = z - rxZ - rzZ
+            x1 = x - rxX + rzX; z1 = z - rxZ + rzZ
+            x2 = x + rxX + rzX; z2 = z + rxZ + rzZ
+            x3 = x + rxX - rzX; z3 = z + rxZ - rzZ
+        }
+        putVert(x0, y, z0, 0f, 0f, r, g, b, a)
+        putVert(x1, y, z1, 0f, 1f, r, g, b, a)
+        putVert(x2, y, z2, 1f, 1f, r, g, b, a)
+        putVert(x0, y, z0, 0f, 0f, r, g, b, a)
+        putVert(x2, y, z2, 1f, 1f, r, g, b, a)
+        putVert(x3, y, z3, 1f, 0f, r, g, b, a)
+        vertCount += 6
+    }
+
+    fun addVerticalQuad(
+        x: Float, y: Float, z: Float,
+        sx: Float, sy: Float, yawRad: Float,
+        r: Float, g: Float, b: Float, a: Float
+    ) {
+        if (vertCount + 6 > maxVerts) return
+        val hx = sx * 0.5f
+        val cosY = cos(yawRad)
+        val sinY = sin(yawRad)
+        val rx = hx * cosY
+        val rz = -hx * sinY
+        val x0 = x - rx; val z0 = z - rz
+        val x1 = x + rx; val z1 = z + rz
+        val yTop = y + sy
+        putVert(x0, y, z0, 0f, 1f, r, g, b, a)
+        putVert(x1, y, z1, 1f, 1f, r, g, b, a)
+        putVert(x1, yTop, z1, 1f, 0f, r, g, b, a)
+        putVert(x0, y, z0, 0f, 1f, r, g, b, a)
+        putVert(x1, yTop, z1, 1f, 0f, r, g, b, a)
+        putVert(x0, yTop, z0, 0f, 0f, r, g, b, a)
+        vertCount += 6
+    }
+
+    fun flush(
+        prog: BatchedFlameProgram,
+        vpMatrix: FloatArray,
+        texId: Int,
+        perfProfiler: PerfProfiler? = null
+    ) {
+        val count = vertCount
+        val floats = floatCursor
+        if (count == 0 || vboId == 0) {
+            vertCount = 0
+            floatCursor = 0
+            return
+        }
+        directBuf.position(0)
+        directBuf.put(cpuVerts, 0, floats)
+        directBuf.position(0)
+
+        GLES30.glUseProgram(prog.programId)
+        GLES30.glUniformMatrix4fv(prog.uMvp, 1, false, vpMatrix, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLES30.glUniform1i(prog.uTex, 0)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, floats * 4, directBuf)
+        if (vaoId != 0) {
+            GLES30.glBindVertexArray(vaoId)
+            if (vaoProgId != prog.programId) {
+                GLES30.glEnableVertexAttribArray(prog.aPos)
+                GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 0)
+                GLES30.glEnableVertexAttribArray(prog.aUv)
+                GLES30.glVertexAttribPointer(prog.aUv, 2, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 12)
+                GLES30.glEnableVertexAttribArray(prog.aColor)
+                GLES30.glVertexAttribPointer(prog.aColor, 4, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 20)
+                vaoProgId = prog.programId
+            }
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
+            GLES30.glBindVertexArray(0)
+        } else {
+            GLES30.glEnableVertexAttribArray(prog.aPos)
+            GLES30.glVertexAttribPointer(prog.aPos, 3, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 0)
+            GLES30.glEnableVertexAttribArray(prog.aUv)
+            GLES30.glVertexAttribPointer(prog.aUv, 2, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 12)
+            GLES30.glEnableVertexAttribArray(prog.aColor)
+            GLES30.glVertexAttribPointer(prog.aColor, 4, GLES30.GL_FLOAT, false, SharedEnvTorchFire.STRIDE_BYTES, 20)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
+            GLES30.glDisableVertexAttribArray(prog.aColor)
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        perfProfiler?.recordCurrentStageDraw(1, count / 3)
+        vertCount = 0
+        floatCursor = 0
+    }
+}
+

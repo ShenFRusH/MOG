@@ -455,7 +455,7 @@ class GarrisonArmorMeshSet(
                 floatArrayOf(0.305f, 0.016f, 0.020f, 0.022f, 0.305f, 0.305f, 0.004f, 0.001f, 0.000f)  // r14: apex ring
             )
             val rows = specs.size
-            val cols = 42
+            val cols = 18
             val px = Array(rows) { FloatArray(cols) }
             val py = Array(rows) { FloatArray(cols) }
             val pz = Array(rows) { FloatArray(cols) }
@@ -531,7 +531,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(0.098f, rx = 0.090f, rzFront = 0.088f, rzBack = 0.090f),
                 LoftRow(0.106f, rx = 0.074f, rzFront = 0.074f, rzBack = 0.076f)
             ),
-            cols = 28,
+            cols = 14,
             uScale = 1.4f,
             vScale = 0.55f,
             capBottom = false,
@@ -555,7 +555,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(0.512f, rx = 0.166f, rzFront = 0.128f, rzBack = 0.132f, offsetZ = 0.005f, squareness = 0.24f, yFrontDelta = -0.022f),
                 LoftRow(0.530f, rx = 0.118f, rzFront = 0.104f, rzBack = 0.108f, offsetZ = 0.004f, squareness = 0.16f, yFrontDelta = -0.014f)
             ),
-            cols = 40,
+            cols = 18,
             uScale = 1.0f,
             vScale = 1.0f,
             capBottom = true,
@@ -573,7 +573,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(0.032f, rx = 0.212f, rzFront = 0.162f, rzBack = 0.164f, squareness = 0.35f),
                 LoftRow(0.098f, rx = 0.200f, rzFront = 0.154f, rzBack = 0.150f, squareness = 0.34f)
             ),
-            cols = 48,
+            cols = 18,
             uScale = 1.0f,
             vScale = 0.36f,
             capBottom = false,
@@ -601,7 +601,7 @@ class GarrisonArmorMeshSet(
 
         private fun buildGambesonHipTab(): FloatArray {
             val rows = 6
-            val cols = 16
+            val cols = 10
             val px = Array(rows) { FloatArray(cols) }
             val py = Array(rows) { FloatArray(cols) }
             val pz = Array(rows) { FloatArray(cols) }
@@ -638,7 +638,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(0.118f, rx = 0.210f, rzFront = 0.166f, rzBack = 0.159f, squareness = 0.35f, yFrontDelta = -0.012f),
                 LoftRow(0.128f, rx = 0.202f, rzFront = 0.158f, rzBack = 0.153f, squareness = 0.35f, yFrontDelta = -0.012f)
             ),
-            cols = 36,
+            cols = 16,
             uScale = 2.0f,
             vScale = 0.28f,
             capBottom = false,
@@ -709,7 +709,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(-0.025f, rx = 0.214f, rzFront = 0.162f, rzBack = 0.172f, squareness = 0.35f),
                 LoftRow(0.055f, rx = 0.198f, rzFront = 0.148f, rzBack = 0.148f, squareness = 0.34f)
             ),
-            cols = 44,
+            cols = 18,
             uScale = 2.0f,
             vScale = 0.88f,
             capBottom = false,
@@ -729,7 +729,7 @@ class GarrisonArmorMeshSet(
             // Shoulder-local space: origin at shoulder joint, outer direction is sideSign * X.
             // 3 distinct overlapping curved steel lames built into the vertical profile.
             // Columns span from rear-inner (-1.45 rad) through outer (0) to front-inner (+1.45 rad).
-            val cols = 28
+            val cols = 14
             // Each lame row: (yOuter, rOut, rZ, inwardOffsetX, spanAngle, lameDropInner)
             val profile = arrayOf(
                 // Lower lame (3rd plate)
@@ -792,7 +792,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(-0.045f, rx = 0.100f, rzFront = 0.104f, rzBack = 0.102f),
                 LoftRow(0.025f, rx = 0.094f, rzFront = 0.098f, rzBack = 0.096f)
             ),
-            cols = 24,
+            cols = 12,
             uScale = 1.0f,
             vScale = 0.45f,
             capBottom = false,
@@ -807,7 +807,7 @@ class GarrisonArmorMeshSet(
             // Elbow-local space: origin at elbow joint.
             // Main cupped shell covers outer (+sideSign*X) & rear (-Z) elbow with a crisp pointed apex
             // and a fanned rounded wing sweeping slightly toward the front-outer side.
-            val cols = 26
+            val cols = 12
             val rows = 9
             val px = Array(rows) { FloatArray(cols) }
             val py = Array(rows) { FloatArray(cols) }
@@ -871,7 +871,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(0.156f, rx = 0.068f, rzFront = 0.072f, rzBack = 0.070f, squareness = 0.26f, yFrontDelta = 0.012f),
                 LoftRow(0.166f, rx = 0.071f, rzFront = 0.075f, rzBack = 0.073f, squareness = 0.26f, yFrontDelta = 0.012f) // rolled rim
             ),
-            cols = 28,
+            cols = 14,
             uScale = 0.72f,
             vScale = 0.68f,
             capBottom = true,
@@ -891,7 +891,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(-0.160f, rx = 0.114f, rzFront = 0.124f, rzBack = 0.104f, offsetZ = 0.005f, squareness = 0.24f, keelFront = 0.011f),
                 LoftRow(-0.085f, rx = 0.114f, rzFront = 0.122f, rzBack = 0.106f, offsetZ = 0.003f, squareness = 0.22f, keelFront = 0.008f)
             ),
-            cols = 28,
+            cols = 14,
             uScale = 0.85f,
             vScale = 0.78f,
             capBottom = false,
@@ -904,7 +904,7 @@ class GarrisonArmorMeshSet(
 
         private fun buildPoleyn(sideSign: Float): FloatArray {
             // Knee-local space: origin at knee joint, +Z front, sideSign * X outer knee.
-            val cols = 28
+            val cols = 14
             val rows = 11
             val px = Array(rows) { FloatArray(cols) }
             val py = Array(rows) { FloatArray(cols) }
@@ -962,7 +962,7 @@ class GarrisonArmorMeshSet(
                 LoftRow(-0.155f, rx = 0.086f, rzFront = 0.088f, rzBack = 0.090f, offsetZ = -0.007f, squareness = 0.24f, keelFront = 0.018f),
                 LoftRow(-0.065f, rx = 0.084f, rzFront = 0.089f, rzBack = 0.078f, offsetZ = -0.002f, squareness = 0.22f, keelFront = 0.014f, yFrontDelta = 0.014f)
             ),
-            cols = 28,
+            cols = 14,
             uScale = 0.80f,
             vScale = 0.86f,
             capBottom = false,
@@ -1000,7 +1000,7 @@ class GarrisonArmorMeshSet(
                 floatArrayOf(0.224f, 0.014f, -0.063f)
             )
             val rows = slices.size
-            val cols = 24
+            val cols = 12
             val px = Array(rows) { FloatArray(cols) }
             val py = Array(rows) { FloatArray(cols) }
             val pz = Array(rows) { FloatArray(cols) }
@@ -1047,7 +1047,7 @@ class GarrisonArmorMeshSet(
                     LoftRow(0.035f, rx = 0.060f, rzFront = 0.066f, rzBack = 0.062f),
                     LoftRow(0.082f, rx = 0.065f, rzFront = 0.072f, rzBack = 0.068f)
                 ),
-                cols = 20,
+                cols = 12,
                 uScale = 0.5f,
                 vScale = 0.3f,
                 capBottom = false,

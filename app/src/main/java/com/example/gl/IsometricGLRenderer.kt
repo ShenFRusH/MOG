@@ -133,12 +133,7 @@ class IsometricGLRenderer(
     private lateinit var verticalQuad: GlMesh
     private lateinit var slashArc: GlMesh
     private lateinit var fullRing: GlMesh
-    private lateinit var coneFill105: GlMesh
-    private lateinit var coneRim105: GlMesh
-    private lateinit var coneFill115: GlMesh
-    private lateinit var coneRim115: GlMesh
-    private lateinit var coneFill138: GlMesh
-    private lateinit var coneRim138: GlMesh
+    private val transparentBatcher = TransparentSpriteBatcher(1024)
     private lateinit var heroMeshes: HeroMeshSet
     private lateinit var heroTextures: HeroTextures
     private lateinit var heroRenderer: HeroRenderer
@@ -383,6 +378,7 @@ class IsometricGLRenderer(
     }
 
     private fun disposeActiveEnvFlameObjects() {
+        transparentBatcher.dispose()
         if (envFlameVaoId != 0) {
             GLES30.glDeleteVertexArrays(1, intArrayOf(envFlameVaoId), 0)
             envFlameVaoId = 0
@@ -455,6 +451,9 @@ class IsometricGLRenderer(
         envFlameVaoId = envVaoIds[0]
         if (envFlameVaoId != 0) GlResourceTracker.onVaoCreated()
         GlDiagnostics.checkGlError("onSurfaceCreated_envFlame")
+        transparentBatcher.initGl()
+        if (::envRenderer.isInitialized) envRenderer.dispose()
+        if (::heroRenderer.isInitialized) heroRenderer.dispose()
 
         cube = MeshBuilder.buildUnitCube()
         cylinder = MeshBuilder.buildCylinder(20)
@@ -462,12 +461,6 @@ class IsometricGLRenderer(
         verticalQuad = MeshBuilder.buildVerticalQuad()
         slashArc = MeshBuilder.buildSlashArc(16, 0.42f, 1.0f, 130f)
         fullRing = MeshBuilder.buildSlashArc(28, 0.72f, 1.0f, 360f)
-        coneFill105 = MeshBuilder.buildSectorFan(16, 105f)
-        coneRim105 = MeshBuilder.buildSectorOutline(16, 105f, 0.06f)
-        coneFill115 = MeshBuilder.buildSectorFan(16, 115f)
-        coneRim115 = MeshBuilder.buildSectorOutline(16, 115f, 0.06f)
-        coneFill138 = MeshBuilder.buildSectorFan(20, 138f)
-        coneRim138 = MeshBuilder.buildSectorOutline(20, 138f, 0.055f)
         heroMeshes = HeroMeshSet.build()
         heroTextures = HeroTextures(lit)
         heroRenderer = HeroRenderer(heroMeshes, heroTextures)
@@ -1196,7 +1189,7 @@ class IsometricGLRenderer(
                     val dzRaw = e.z - renderHeroZ
                     val dSqRaw = dxRaw * dxRaw + dzRaw * dzRaw
                     val inShadowRad = dSqRaw <= shadowCheckRadSq
-                    if (dSqRaw > enemyCullSq + 4f && !inShadowRad && !e.telegraphActive) continue
+                    if (dSqRaw > enemyCullSq + 4f && !inShadowRad) continue
                     val edx = e.x - e.prevX
                     val edz = e.z - e.prevZ
                     val eAlpha = if (useInterp && edx * edx + edz * edz <= 2.25f) interpAlpha else 1f
@@ -1206,8 +1199,8 @@ class IsometricGLRenderer(
                     val dx = ex - renderHeroX
                     val dz = ez - renderHeroZ
                     val dSq = dx * dx + dz * dz
-                    if (dSq > enemyCullSq && !inShadowRad && !e.telegraphActive) continue
-                    val cullR = (if (e.telegraphActive) maxOf(e.kind.scale * 1.6f, e.telegraphRadius + 1.0f) else e.kind.scale * 1.6f)
+                    if (dSq > enemyCullSq && !inShadowRad) continue
+                    val cullR = e.kind.scale * 1.6f
                     if (!inShadowRad && !PerfMath.isSphereInFrustum(frustumPlanes, ex, 1.0f, ez, cullR)) continue
                     val idx = visibleEnemyCount++
                     visibleEnemyIndices[idx] = ei
@@ -1832,11 +1825,17 @@ class IsometricGLRenderer(
                         ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.white, 0.94f, 0.30f, 0.96f, 0.04f); visibleCount++ }
                         ch.wallLowCapMesh?.let { drawStaticLit(it, textures.white, 0.96f, 0.92f, 0.56f, 0.04f); visibleCount++ }
                     } else {
-                        ch.wallHighMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
-                        ch.wallLowMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
-                        ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
-                        ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
-                        ch.wallLowCapMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR * 0.78f, biome.wallTintG * 0.78f, biome.wallTintB * 0.80f, 0.06f); visibleCount++ }
+                        val merged = ch.wallMergedMesh
+                        if (merged != null) {
+                            lit.drawBatched(merged, identityMatrix, activeVp, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f)
+                            visibleCount++
+                        } else {
+                            ch.wallHighMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                            ch.wallLowMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                            ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                            ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR, biome.wallTintG, biome.wallTintB, 0.04f); visibleCount++ }
+                            ch.wallLowCapMesh?.let { drawStaticLit(it, textures.stoneWall, biome.wallTintR * 0.78f, biome.wallTintG * 0.78f, biome.wallTintB * 0.80f, 0.06f); visibleCount++ }
+                        }
                     }
                     ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 0.76f, 0.76f, 0.74f, 0.06f); visibleCount++ }
                     ch.staticWoodMesh?.let { drawStaticLit(it, textures.weatheredWood, 0.86f, 0.78f, 0.68f, 0.08f); visibleCount++ }
@@ -2059,11 +2058,16 @@ class IsometricGLRenderer(
             val lootStartDc = if (isCatacombs) lit.drawCalls else 0
             val lootStartTri = if (isCatacombs) lit.triangleCount else 0
             val lootDrops = simulation.lootDrops
+            val lootCullSq = 22f * 22f
             for (di in lootDrops.indices) {
                 val d = lootDrops[di]
+                val ldx = d.x - renderHeroX
+                val ldz = d.z - renderHeroZ
+                if (ldx * ldx + ldz * ldz > lootCullSq) continue
                 if (isHiddenInUnenteredRoom(d.x, d.z, l1, cat, dbg)) continue
                 val dy = floor.terrainHeightAtSim(d.x, d.z)
                 val bob = dy + d.y + sin(time * 3.4f + d.id) * 0.045f
+                if (!PerfMath.isSphereInFrustum(frustumPlanes, d.x, bob, d.z, 0.9f)) continue
                 when (d.kind) {
                     LootKind.GOLD -> heroRenderer.drawDroppedGold(lit, vpMatrix, d.x, bob, d.z, time * 32f + d.id * 47f, d.amount)
                     LootKind.IRON -> heroRenderer.drawDroppedIron(lit, vpMatrix, textures, d.x, bob, d.z, time * 26f + d.id * 61f)
@@ -2453,16 +2457,17 @@ class IsometricGLRenderer(
                 drawLevel1DebugOverlays(l1, floor, renderHeroX, heroGroundY, renderHeroZ, dbg)
             }
 
-            // Stage: Unlit Transparent Pass (shadows, decals, telegraphs, soft particles, weapon trail, torch flames)
+            // Stage: Unlit Transparent Pass (batched shadows, decals, soft particles, weapon trail, torch flames)
             perfProfiler.beginStage(PerfProfiler.STAGE_TRANSPARENT)
 
-            // Soft boot contact AO projected onto support surface below (stays grounded during jumps)
+            // 1. Batched radialGlow alpha quads: hero/enemy/loot contact shadows + dungeon stairs beacon
+            transparentBatcher.begin()
             val heroShadowY = hero.supportGroundY
             val heroAirH = (heroGroundY - heroShadowY).coerceAtLeast(0f)
             val heroShScale = (0.95f - heroAirH * 0.18f).coerceIn(0.45f, 0.95f)
             val heroShBaseAlpha = if (isLevel1) 0.28f else 0.34f
             val heroShAlpha = (heroShBaseAlpha - heroAirH * 0.08f).coerceIn(0.08f, heroShBaseAlpha)
-            drawGroundSprite(renderHeroX, heroShadowY + 0.02f, renderHeroZ, heroShScale, heroShScale, 0f, textures.radialGlow, 0f, 0f, 0f, heroShAlpha)
+            transparentBatcher.addGroundQuad(renderHeroX, heroShadowY + 0.02f, renderHeroZ, heroShScale, heroShScale, 0f, 0f, 0f, 0f, heroShAlpha)
             if (!isLevel1) {
                 val enemyCullSq = 16f * 16f
                 val enemies = floor.enemies
@@ -2473,29 +2478,16 @@ class IsometricGLRenderer(
                     val dx = ex - renderHeroX; val dz = ez - renderHeroZ
                     if (dx * dx + dz * dz > enemyCullSq) continue
                     val s = e.kind.scale * 0.95f
-                    drawGroundSprite(ex, 0.02f, ez, s, s, 0f, textures.radialGlow, 0f, 0f, 0f, 0.32f)
+                    transparentBatcher.addGroundQuad(ex, 0.02f, ez, s, s, 0f, 0f, 0f, 0f, 0.32f)
                 }
-            }
-
-            // Ground decals (blood stains, impact dust scuffs, scorch marks)
-            val decals = simulation.groundDecals
-            for (di in decals.indices) {
-                val dec = decals[di]
-                if (isHiddenInUnenteredRoom(dec.x, dec.z, l1, cat, dbg)) continue
-                val frac = (dec.life / dec.maxLife).coerceIn(0f, 1f)
-                val alpha = dec.maxAlpha * (if (frac > 0.85f) 1f else frac / 0.85f)
-                val d = dec.radius * 2f
-                val dy = floor.terrainHeightAtSim(dec.x, dec.z)
-                drawGroundSprite(dec.x, dy + 0.024f, dec.z, d, d, dec.yaw, textures.smokePuff, dec.r, dec.g, dec.b, alpha)
-            }
-
-            // Soft contact shadows beneath dropped items (dungeon mode only)
-            if (!isLevel1) {
                 for (di in lootDrops.indices) {
                     val d = lootDrops[di]
+                    val ldx = d.x - renderHeroX; val ldz = d.z - renderHeroZ
+                    if (ldx * ldx + ldz * ldz > lootCullSq) continue
                     if (isHiddenInUnenteredRoom(d.x, d.z, l1, cat, dbg)) continue
+                    if (!PerfMath.isSphereInFrustum(frustumPlanes, d.x, 0.05f, d.z, 0.8f)) continue
                     val s = if (d.kind == LootKind.GEAR) 0.78f else 0.48f
-                    drawGroundSprite(d.x, 0.025f, d.z, s, s, 0f, textures.radialGlow, 0f, 0f, 0f, 0.46f)
+                    transparentBatcher.addGroundQuad(d.x, 0.025f, d.z, s, s, 0f, 0f, 0f, 0f, 0.46f)
                 }
                 if (!isCatacombs) {
                     var bossAlive = false
@@ -2504,45 +2496,68 @@ class IsometricGLRenderer(
                     }
                     if (!bossAlive) {
                         val pulse = 0.35f + sin(time * 3.2f) * 0.12f
-                        drawGroundSprite(floor.stairsX, 0.03f, floor.stairsZ, 1.55f, 1.55f, 0f, textures.radialGlow, 0.92f, 0.66f, 0.28f, pulse)
+                        transparentBatcher.addGroundQuad(floor.stairsX, 0.03f, floor.stairsZ, 1.55f, 1.55f, 0f, 0.92f, 0.66f, 0.28f, pulse)
                     }
                 }
             }
+            transparentBatcher.flush(batchedFlameProgram, vpMatrix, textures.radialGlow, perfProfiler)
 
-            // Enemy ground telegraphs (reuses single-pass visible enemy cache)
-            if (!isLevel1 || dbg.perfEnemiesEnabled) {
-                val enemies = floor.enemies
-                for (vi in 0 until visibleEnemyCount) {
-                    val e = enemies[visibleEnemyIndices[vi]]
-                    if (!e.telegraphActive) continue
-                    drawEnemyTelegraph(e, visibleEnemyX[vi], 0f, visibleEnemyZ[vi])
-                }
-            }
-
-            // War cry active aura ring
-            if (hero.cryActiveTimer > 0f) {
-                drawRing(renderHeroX, hero.supportGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
-            }
-            drawTrajectoryDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
-            drawPackAndGroupDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
-
-            // Soft camera-facing billboards for dust, smoke, and bandage mist
+            // 2. Batched smokePuff alpha quads: ground decals + soft dust/smoke/mist billboards
             val camBillboardYaw = (PI / 4.0).toFloat()
-            drawSoftParticles(camBillboardYaw, isLevel1)
+            val decalCullSq = 24f * 24f
+            transparentBatcher.begin()
+            val decals = simulation.groundDecals
+            for (di in decals.indices) {
+                val dec = decals[di]
+                val ddx = dec.x - renderHeroX; val ddz = dec.z - renderHeroZ
+                if (ddx * ddx + ddz * ddz > decalCullSq) continue
+                if (isHiddenInUnenteredRoom(dec.x, dec.z, l1, cat, dbg)) continue
+                val dy = floor.terrainHeightAtSim(dec.x, dec.z)
+                if (!PerfMath.isSphereInFrustum(frustumPlanes, dec.x, dy, dec.z, dec.radius + 0.3f)) continue
+                val frac = (dec.life / dec.maxLife).coerceIn(0f, 1f)
+                val alpha = dec.maxAlpha * (if (frac > 0.85f) 1f else frac / 0.85f)
+                val d = dec.radius * 2f
+                transparentBatcher.addGroundQuad(dec.x, dy + 0.024f, dec.z, d, d, dec.yaw, dec.r, dec.g, dec.b, alpha)
+            }
+            batchSoftParticles(camBillboardYaw, isLevel1, renderHeroX, renderHeroZ, cullDistSq = decalCullSq, useFrustum = true)
+            transparentBatcher.flush(batchedFlameProgram, vpMatrix, textures.smokePuff, perfProfiler)
+
+            // Restore unlit state for aura ring, debug overlays, weapon trail & slash smears
+            val slashes = simulation.slashEffects
+            val needAlphaUnlit = hero.cryActiveTimer > 0f ||
+                (simulation.motionMatchingEnabled && dbg.mmShowTrajectoryDebug) ||
+                dbg.showPackDebug ||
+                slashes.isNotEmpty()
+            if (needAlphaUnlit) {
+                GLES30.glUseProgram(unlit.programId)
+                unlit.resetFrameState()
+                GLES30.glUniform1i(unlit.uTex, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                if (hero.cryActiveTimer > 0f) {
+                    drawRing(renderHeroX, hero.supportGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
+                }
+                drawTrajectoryDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
+                drawPackAndGroupDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
+            }
 
             // Real 3D weapon blade trail ribbon & piercing thrust wake
             weaponTrailRenderer.draw(unlit, vpMatrix, textures)
             perfProfiler.recordCurrentStageDraw(weaponTrailRenderer.lastDrawCalls, weaponTrailRenderer.lastTriangles)
 
             // Restrained feathered steel/air slash smears
-            val slashes = simulation.slashEffects
-            for (si in slashes.indices) {
-                val s = slashes[si]
-                if (s.additive || s.delay > 0f) continue
-                drawSlashEffect(s, if (isLevel1) floor.terrainHeightAtSim(s.x, s.z) else 0f)
+            if (slashes.isNotEmpty()) {
+                GLES30.glUseProgram(unlit.programId)
+                unlit.resetFrameState()
+                GLES30.glUniform1i(unlit.uTex, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                for (si in slashes.indices) {
+                    val s = slashes[si]
+                    if (s.additive || s.delay > 0f) continue
+                    drawSlashEffect(s, if (isLevel1) floor.terrainHeightAtSim(s.x, s.z) else 0f)
+                }
             }
 
-            // Additive pass for fire flames, loot sheen pillars, metallic sparks
+            // Additive pass for fire flames, embers, and metallic sparks
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
 
             // Build canonical fire flame geometry ONCE per frame and batch-render up to active FOV budget (default 4 env torches)
@@ -2553,86 +2568,71 @@ class IsometricGLRenderer(
                 extraFlameWeight = if (isCatacombs) catLight.extraFlameWeight else 0.85f
             )
 
-            // Hero held offhand Torch flame (independent from environment torch calculation/batch)
+            // Batched additive radialGlow quads: Hero held offhand torch flame + rising embers
+            transparentBatcher.begin()
             if (hero.torchActive && heroRenderer.hasTorchTip && torchLightBlend > 0.15f) {
                 val fl = (0.85f + sin(time * 11.3f) * 0.12f + sin(time * 19.7f) * 0.06f) * torchLightBlend
                 val tx = heroRenderer.torchTipX
                 val ty = heroRenderer.torchTipY
                 val tz = heroRenderer.torchTipZ
-                drawVerticalSprite(tx, ty - 0.04f, tz, 0.40f * fl, 0.56f * fl, camBillboardYaw, textures.radialGlow, 1.0f, 0.46f, 0.10f, 0.88f)
-                drawVerticalSprite(tx, ty + 0.01f, tz, 0.22f * fl, 0.36f * fl, camBillboardYaw + 0.18f, textures.radialGlow, 1.0f, 0.86f, 0.42f, 0.98f)
-                drawVerticalSprite(tx, ty - 0.08f, tz, 0.95f * fl, 0.95f * fl, camBillboardYaw, textures.radialGlow, 1.0f, 0.52f, 0.16f, 0.16f * fl)
+                transparentBatcher.addVerticalQuad(tx, ty - 0.04f, tz, 0.40f * fl, 0.56f * fl, camBillboardYaw, 1.0f, 0.46f, 0.10f, 0.88f)
+                transparentBatcher.addVerticalQuad(tx, ty + 0.01f, tz, 0.22f * fl, 0.36f * fl, camBillboardYaw + 0.18f, 1.0f, 0.86f, 0.42f, 0.98f)
+                transparentBatcher.addVerticalQuad(tx, ty - 0.08f, tz, 0.95f * fl, 0.95f * fl, camBillboardYaw, 1.0f, 0.52f, 0.16f, 0.16f * fl)
             }
-
-            // Rising glowing embers from lit torches
+            val emberCullSq = 22f * 22f
             for (pti in particles.indices) {
                 val pt = particles[pti]
                 if (pt.kind != ParticleKind.EMBER) continue
+                val edx = pt.x - renderHeroX; val edz = pt.z - renderHeroZ
+                if (edx * edx + edz * edz > emberCullSq) continue
+                val py = pt.y + (if (isLevel1) floor.terrainHeightAtSim(pt.x, pt.z) else 0f)
+                if (!PerfMath.isSphereInFrustum(frustumPlanes, pt.x, py, pt.z, 0.4f)) continue
                 val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
                 val alpha = (pt.alpha * frac * (if (frac > 0.85f) (1f - frac) / 0.15f else 1f)).coerceIn(0f, 0.95f)
                 val s = pt.size * (0.55f + frac * 0.75f) * 2.8f
-                val py = pt.y + (if (isLevel1) floor.terrainHeightAtSim(pt.x, pt.z) else 0f)
-                drawVerticalSprite(pt.x, py, pt.z, s, s * 1.15f, camBillboardYaw, textures.radialGlow, pt.r, pt.g, pt.b, alpha)
+                transparentBatcher.addVerticalQuad(pt.x, py, pt.z, s, s * 1.15f, camBillboardYaw, pt.r, pt.g, pt.b, alpha)
             }
+            transparentBatcher.flush(batchedFlameProgram, vpMatrix, textures.radialGlow, perfProfiler)
 
-            // Loot sheen rings (dungeon mode for normal drops; CRYPT_KEY always glows on Level 1)
-            for (di in lootDrops.indices) {
-                val d = lootDrops[di]
-                if (isLevel1 && d.kind != LootKind.CRYPT_KEY) continue
-                val gy = if (isLevel1) floor.terrainHeightAtSim(d.x, d.z) else 0f
-                when (d.kind) {
-                    LootKind.CRYPT_KEY -> {
-                        val pulse = 0.62f + sin(time * 6.0f + d.id) * 0.24f
-                        drawRing(d.x, gy + 0.05f, d.z, 0.56f, 1.0f, 0.84f, 0.28f, pulse)
-                        drawGroundSprite(d.x, gy + 0.042f, d.z, 1.22f, 1.22f, 0f, textures.radialGlow, 1.0f, 0.82f, 0.26f, 0.34f * pulse)
-                        drawVerticalSprite(d.x, gy + 0.85f, d.z, 0.34f, 1.9f, camBillboardYaw, textures.radialGlow, 1.0f, 0.86f, 0.32f, 0.52f * pulse)
-                    }
-                    LootKind.GEAR -> {
-                        val rar = d.item?.rarity ?: ItemRarity.WORN
-                        val r = rarityR(rar); val g = rarityG(rar); val b = rarityB(rar)
-                        val pulse = 0.45f + sin(time * 4.5f + d.id) * 0.18f
-                        drawRing(d.x, gy + 0.04f, d.z, 0.48f, r, g, b, pulse)
-                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.92f, 0.92f, 0f, textures.radialGlow, r, g, b, 0.16f * pulse)
-                        if ((d.item?.rarity?.ordinal ?: 0) >= 2) {
-                            drawVerticalSprite(d.x, gy + 0.15f, d.z, 0.22f, 1.35f, camBillboardYaw, textures.radialGlow, r, g, b, 0.38f * pulse)
-                        }
-                    }
-                    LootKind.BANDAGE -> {
-                        val pulse = 0.32f + sin(time * 3.6f + d.id) * 0.10f
-                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.68f, 0.68f, 0f, textures.radialGlow, 0.88f, 0.28f, 0.24f, pulse)
-                    }
-                    LootKind.GOLD -> {
-                        val pulse = 0.26f + sin(time * 5.1f + d.id) * 0.10f
-                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.54f, 0.54f, 0f, textures.radialGlow, 0.98f, 0.78f, 0.24f, pulse)
-                    }
-                    LootKind.IRON -> {
-                        val pulse = 0.22f + sin(time * 3.8f + d.id) * 0.08f
-                        drawGroundSprite(d.x, gy + 0.034f, d.z, 0.54f, 0.54f, 0f, textures.radialGlow, 0.62f, 0.72f, 0.88f, pulse)
+            // Restore unlit state only if additive overlays/sparks/glints/slashes need drawing
+            val hasLightning = simulation.lightningActive || simulation.lightningFlashTimer > 0f
+            var hasSparks = false
+            for (pti in particles.indices) {
+                if (particles[pti].kind == ParticleKind.SPARK) { hasSparks = true; break }
+            }
+            var hasAddSlash = false
+            for (si in slashes.indices) {
+                if (slashes[si].additive && slashes[si].delay <= 0f) { hasAddSlash = true; break }
+            }
+            if (hasLightning || hasSparks || hasAddSlash) {
+                GLES30.glUseProgram(unlit.programId)
+                unlit.resetFrameState()
+                GLES30.glUniform1i(unlit.uTex, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                if (hasLightning) drawLightningEvent(floor, camBillboardYaw, time)
+                if (hasSparks) {
+                    for (pti in particles.indices) {
+                        val pt = particles[pti]
+                        if (pt.kind != ParticleKind.SPARK) continue
+                        drawSparkStreak(pt, if (isLevel1) floor.terrainHeightAtSim(pt.x, pt.z) else 0f)
                     }
                 }
-            }
-
-            // Rare lethal lightning event (4-block warning circle + white-cyan bolt flash)
-            if (simulation.lightningActive || simulation.lightningFlashTimer > 0f) {
-                drawLightningEvent(floor, camBillboardYaw, time)
-            }
-
-            // Crisp velocity-aligned metallic sparks
-            for (pti in particles.indices) {
-                val pt = particles[pti]
-                if (pt.kind != ParticleKind.SPARK) continue
-                drawSparkStreak(pt, if (isLevel1) floor.terrainHeightAtSim(pt.x, pt.z) else 0f)
             }
 
             // Subtle leading-edge glint for bladed hero weapons
             weaponTrailRenderer.drawGlint(unlit, vpMatrix, textures)
             perfProfiler.recordCurrentStageDraw(weaponTrailRenderer.lastDrawCalls, weaponTrailRenderer.lastTriangles)
 
-            // Any additive slash overlays
-            for (si in slashes.indices) {
-                val s = slashes[si]
-                if (!s.additive || s.delay > 0f) continue
-                drawSlashEffect(s, if (isLevel1) floor.terrainHeightAtSim(s.x, s.z) else 0f)
+            if (hasAddSlash) {
+                GLES30.glUseProgram(unlit.programId)
+                unlit.resetFrameState()
+                GLES30.glUniform1i(unlit.uTex, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                for (si in slashes.indices) {
+                    val s = slashes[si]
+                    if (!s.additive || s.delay > 0f) continue
+                    drawSlashEffect(s, if (isLevel1) floor.terrainHeightAtSim(s.x, s.z) else 0f)
+                }
             }
 
             GLES30.glDepthMask(true)
@@ -2642,7 +2642,12 @@ class IsometricGLRenderer(
             frameCounter++
             perfProfiler.visibleObjects = visibleCount
             val wantPerf = dbg.perfDebugHudEnabled || debugLevel1Enabled || soakTestLogger.active
-            perfProfiler.endFrame(now, logcatEnabled = dbg.perfDebugHudEnabled || debugLevel1Enabled)
+            perfProfiler.endFrame(
+                nowMs = now,
+                logcatEnabled = dbg.perfDebugHudEnabled || debugLevel1Enabled,
+                wallFrameMs = rawFrameSec * 1000f,
+                realFps = currentFps
+            )
             lastFrameDrawCalls = perfProfiler.totalDrawCalls()
 
             // Throttled HUD snapshot (15 Hz & dirty-checked when PERF_HUD_THROTTLE is ON)
@@ -3303,48 +3308,6 @@ class IsometricGLRenderer(
         }
     }
 
-    private fun drawEnemyTelegraph(e: EnemySim, ex: Float, ey: Float, ez: Float) {
-        val p = e.telegraphProgress.coerceIn(0f, 1f)
-        val yaw = atan2(e.aimDirX, e.aimDirZ)
-        when {
-            e.telegraphIsCircle -> {
-                val outer = e.telegraphRadius * 2f
-                drawGroundSprite(ex, ey + 0.035f, ez, outer, outer, 0f, textures.radialGlow, 0.78f, 0.14f, 0.10f, 0.28f + p * 0.22f)
-                val inner = outer * (0.25f + p * 0.75f)
-                drawGroundSprite(ex, ey + 0.04f, ez, inner, inner, 0f, textures.radialGlow, 0.98f, 0.28f, 0.16f, 0.35f + p * 0.35f)
-                drawRing(ex, ey + 0.045f, ez, e.telegraphRadius, 0.96f, 0.22f, 0.14f, 0.72f)
-            }
-            e.telegraphIsCone -> {
-                val r = e.telegraphRadius
-                val fillMesh: GlMesh
-                val rimMesh: GlMesh
-                when {
-                    e.telegraphArcDeg >= 126f -> { fillMesh = coneFill138; rimMesh = coneRim138 }
-                    e.telegraphArcDeg >= 110f -> { fillMesh = coneFill115; rimMesh = coneRim115 }
-                    else -> { fillMesh = coneFill105; rimMesh = coneRim105 }
-                }
-                drawSector(fillMesh, ex, ey + 0.035f, ez, r, yaw, 0.78f, 0.14f, 0.10f, 0.20f + p * 0.16f)
-                val innerR = r * (0.22f + p * 0.78f)
-                drawSector(fillMesh, ex, ey + 0.040f, ez, innerR, yaw, 0.98f, 0.28f, 0.16f, 0.24f + p * 0.36f)
-                drawSector(rimMesh, ex, ey + 0.045f, ez, r, yaw, 0.98f, 0.24f, 0.14f, 0.74f)
-            }
-            e.telegraphIsLine -> {
-                val len = e.telegraphLength
-                val w = (e.telegraphRadius * 2f).coerceAtLeast(0.28f)
-                val cx = ex + e.aimDirX * (len * 0.5f)
-                val cz = ez + e.aimDirZ * (len * 0.5f)
-                drawGroundSprite(cx, ey + 0.035f, cz, w, len, yaw, textures.white, 0.78f, 0.14f, 0.10f, 0.18f + p * 0.14f)
-                val fillLen = len * (0.18f + p * 0.82f)
-                val fx = ex + e.aimDirX * (fillLen * 0.5f)
-                val fz = ez + e.aimDirZ * (fillLen * 0.5f)
-                drawGroundSprite(fx, ey + 0.040f, fz, w * 0.94f, fillLen, yaw, textures.white, 0.98f, 0.26f, 0.15f, 0.26f + p * 0.40f)
-                val tx = ex + e.aimDirX * (len - 0.05f)
-                val tz = ez + e.aimDirZ * (len - 0.05f)
-                drawGroundSprite(tx, ey + 0.045f, tz, w, 0.09f, yaw, textures.white, 0.98f, 0.22f, 0.14f, 0.76f)
-            }
-        }
-    }
-
     private fun renderGreyboxFrame(
         camEyeX: Float,
         camEyeY: Float,
@@ -3483,23 +3446,19 @@ class IsometricGLRenderer(
             }
         }
 
-        // Unlit pass: ground-projected shadows, landing marker, enemy telegraphs, radius rings & VFX
+        // Unlit pass: batched ground-projected shadows, radius rings & VFX
         if (lit.aColor >= 0) GLES30.glDisableVertexAttribArray(lit.aColor)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
-        GLES30.glUseProgram(unlit.programId)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
-        GLES30.glUniform1i(unlit.uTex, 0)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
-        // Hero shadow projected on support surface below (shrinks & fades smoothly with jump height)
+        // Hero + enemy shadows batched in 1 draw call
+        transparentBatcher.begin()
         val airHeight = (heroY - hero.supportGroundY).coerceAtLeast(0f)
         val shScale = (0.88f - airHeight * 0.14f).coerceIn(0.42f, 0.88f)
         val shAlpha = (0.30f - airHeight * 0.06f).coerceIn(0.08f, 0.30f)
-        drawGroundSprite(heroX, hero.supportGroundY + 0.018f, heroZ, shScale, shScale, 0f, textures.radialGlow, 0f, 0f, 0f, shAlpha)
-
-        // Enemy shadows & attack telegraphs
+        transparentBatcher.addGroundQuad(heroX, hero.supportGroundY + 0.018f, heroZ, shScale, shScale, 0f, 0f, 0f, 0f, shAlpha)
         for (ei in enemies.indices) {
             val e = enemies[ei]
             val edx = e.x - e.prevX
@@ -3510,11 +3469,19 @@ class IsometricGLRenderer(
             val ey = e.prevY + edy * eAlpha
             val ez = e.prevZ + edz * eAlpha
             val s = e.kind.scale * 0.95f
-            drawGroundSprite(ex, ey + 0.018f, ez, s, s, 0f, textures.radialGlow, 0f, 0f, 0f, 0.30f)
-            if (e.telegraphActive) {
-                drawEnemyTelegraph(e, ex, ey, ez)
-            }
+            transparentBatcher.addGroundQuad(ex, ey + 0.018f, ez, s, s, 0f, 0f, 0f, 0f, 0.30f)
         }
+        transparentBatcher.flush(batchedFlameProgram, vpMatrix, textures.radialGlow, null)
+
+        // Batched soft particles
+        transparentBatcher.begin()
+        batchSoftParticles((PI / 4.0).toFloat(), isLevel1 = false, heroX = heroX, heroZ = heroZ, cullDistSq = 24f * 24f, useFrustum = false)
+        transparentBatcher.flush(batchedFlameProgram, vpMatrix, textures.smokePuff, null)
+
+        GLES30.glUseProgram(unlit.programId)
+        unlit.resetFrameState()
+        GLES30.glUniform1i(unlit.uTex, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
         if (hero.touchingWall) {
             drawRing(heroX, heroY + 0.03f, heroZ, hero.radius, 0.95f, 0.32f, 0.28f, 0.98f)
@@ -3527,7 +3494,6 @@ class IsometricGLRenderer(
         drawTrajectoryDebug(floor, heroX, heroY, heroZ)
         drawPackAndGroupDebug(floor, heroX, heroY, heroZ)
 
-        drawSoftParticles((PI / 4.0).toFloat(), isLevel1 = false)
         weaponTrailRenderer.draw(unlit, vpMatrix, textures)
         for (s in simulation.slashEffects) {
             if (s.additive || s.delay > 0f) continue
@@ -3700,11 +3666,16 @@ class IsometricGLRenderer(
                     val cdz = ch.centerZ - heroZ
                     val maxR = shRad + ch.boundingRadius
                     if (cdx * cdx + cdz * cdz > maxR * maxR) continue
-                    ch.wallHighMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
-                    ch.wallLowMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
-                    ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
-                    ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
-                    ch.wallLowCapMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    val merged = ch.wallMergedMesh
+                    if (merged != null) {
+                        lit.drawBatched(merged, identityMatrix, activeVp, textures.stoneWall, 1f, 1f, 1f, 0f)
+                    } else {
+                        ch.wallHighMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                        ch.wallLowMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                        ch.wallOuterCornerMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                        ch.wallInnerCornerMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                        ch.wallLowCapMesh?.let { drawStaticLit(it, textures.stoneWall, 1f, 1f, 1f, 0f) }
+                    }
                     ch.staticStoneMesh?.let { drawStaticLit(it, textures.mossyStone, 1f, 1f, 1f, 0f) }
                 }
             } else {
@@ -5206,36 +5177,30 @@ class IsometricGLRenderer(
         }
     }
 
-    private fun drawSector(
-        mesh: GlMesh,
-        x: Float, y: Float, z: Float,
-        radius: Float, yawRad: Float,
-        r: Float, g: Float, b: Float, a: Float
+    private fun batchSoftParticles(
+        camBillboardYaw: Float,
+        isLevel1: Boolean,
+        heroX: Float,
+        heroZ: Float,
+        cullDistSq: Float,
+        useFrustum: Boolean
     ) {
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, x, y, z)
-        Matrix.rotateM(modelMatrix, 0, yawRad * (180f / PI.toFloat()), 0f, 1f, 0f)
-        Matrix.scaleM(modelMatrix, 0, radius, 1f, radius)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES30.glUniformMatrix4fv(unlit.uMvp, 1, false, mvpMatrix, 0)
-        GLES30.glUniform4f(unlit.uColor, r, g, b, a)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures.white)
-        drawUnlitMesh(mesh)
-    }
-
-    private fun drawSoftParticles(camBillboardYaw: Float, isLevel1: Boolean = false) {
         val floor = simulation.floor
         val particles = simulation.particles
         for (pti in particles.indices) {
             val pt = particles[pti]
             if (pt.kind != ParticleKind.DUST && pt.kind != ParticleKind.SMOKE && pt.kind != ParticleKind.MIST) continue
+            val dx = pt.x - heroX; val dz = pt.z - heroZ
+            if (dx * dx + dz * dz > cullDistSq) continue
             val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
             val env = if (frac > 0.80f) (1f - frac) / 0.20f else frac / 0.80f
             val alpha = (pt.alpha * env).coerceIn(0f, 0.72f)
             if (alpha <= 0.01f) continue
             val s = pt.size * (1f + (1f - frac) * pt.growRate)
             val groundOffset = if (isLevel1) floor.terrainHeightAtSim(pt.x, pt.z) else 0f
-            drawVerticalSprite(pt.x, (pt.y + groundOffset - s * 0.42f).coerceAtLeast(groundOffset + 0.01f), pt.z, s, s * 0.88f, camBillboardYaw, textures.smokePuff, pt.r, pt.g, pt.b, alpha)
+            val py = (pt.y + groundOffset - s * 0.42f).coerceAtLeast(groundOffset + 0.01f)
+            if (useFrustum && !PerfMath.isSphereInFrustum(frustumPlanes, pt.x, py + s * 0.44f, pt.z, s * 0.8f)) continue
+            transparentBatcher.addVerticalQuad(pt.x, py, pt.z, s, s * 0.88f, camBillboardYaw, pt.r, pt.g, pt.b, alpha)
         }
     }
 

@@ -35,6 +35,57 @@ internal class EnvironmentPropRenderer(
 ) {
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
+    private var wallTorchIronMesh: BatchedGlMesh? = null
+    private var wallTorchWoodMesh: BatchedGlMesh? = null
+    private var wallTorchLinenMesh: BatchedGlMesh? = null
+
+    fun dispose() {
+        wallTorchIronMesh?.dispose(); wallTorchIronMesh = null
+        wallTorchWoodMesh?.dispose(); wallTorchWoodMesh = null
+        wallTorchLinenMesh?.dispose(); wallTorchLinenMesh = null
+    }
+
+    private fun ensureWallTorchMeshes() {
+        if (wallTorchIronMesh != null) return
+        val t = BatchTransform()
+        val iron = ColorVertexAcc(2048)
+        val wood = ColorVertexAcc(1024)
+        val linen = ColorVertexAcc(1024)
+        val cylSegs = 8
+
+        fun addBox(acc: ColorVertexAcc, lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, r: Float, g: Float, b: Float, pitchDeg: Float = 0f) {
+            t.identity()
+            t.translate(lx, ly, lz)
+            if (pitchDeg != 0f) t.rotateX(pitchDeg)
+            t.scale(sx, sy, sz)
+            acc.addBox(t, r, g, b)
+        }
+        fun addCyl(acc: ColorVertexAcc, lx: Float, ly: Float, lz: Float, diam: Float, h: Float, r: Float, g: Float, b: Float, pitchDeg: Float = 0f) {
+            t.identity()
+            t.translate(lx, ly, lz)
+            if (pitchDeg != 0f) t.rotateX(pitchDeg)
+            t.scale(diam, h, diam)
+            acc.addCylinder(t, cylSegs, r, g, b)
+        }
+
+        // Backplate + rivets + bracket arm + diagonal strut + iron collars + ember ring
+        addBox(iron, 0f, -0.02f, 0.015f, 0.12f, 0.34f, 0.03f, 0.38f, 0.36f, 0.34f)
+        addBox(iron, 0f, 0.11f, 0.034f, 0.038f, 0.038f, 0.018f, 0.56f, 0.52f, 0.48f)
+        addBox(iron, 0f, -0.14f, 0.034f, 0.038f, 0.038f, 0.018f, 0.56f, 0.52f, 0.48f)
+        addBox(iron, 0f, -0.01f, 0.10f, 0.040f, 0.040f, 0.18f, 0.42f, 0.39f, 0.36f)
+        addBox(iron, 0f, -0.09f, 0.075f, 0.032f, 0.18f, 0.032f, 0.36f, 0.34f, 0.32f, pitchDeg = -40f)
+        addCyl(iron, 0f, 0.00f, 0.19f, 0.11f, 0.062f, 0.44f, 0.40f, 0.38f, pitchDeg = 22f)
+        addCyl(iron, 0f, -0.10f, 0.15f, 0.078f, 0.040f, 0.40f, 0.36f, 0.34f, pitchDeg = 22f)
+        addCyl(iron, 0f, 0.28f, 0.295f, 0.088f, 0.045f, 0.85f, 0.32f, 0.08f, pitchDeg = 22f)
+
+        // Wooden handle & pitch-soaked linen wrap
+        addCyl(wood, 0f, 0.05f, 0.205f, 0.056f, 0.40f, 0.44f, 0.29f, 0.18f, pitchDeg = 22f)
+        addCyl(linen, 0f, 0.23f, 0.275f, 0.108f, 0.13f, 0.24f, 0.16f, 0.13f, pitchDeg = 22f)
+
+        wallTorchIronMesh = BatchedGlMesh(iron.toArray())
+        wallTorchWoodMesh = BatchedGlMesh(wood.toArray())
+        wallTorchLinenMesh = BatchedGlMesh(linen.toArray())
+    }
 
     private fun drawLitBoxLocal(
         lit: LitProgram,
@@ -99,8 +150,9 @@ internal class EnvironmentPropRenderer(
         mesh.drawUnlit(unlit)
     }
 
-    /** Wrought-iron wall sconce, riveted backplate, angled wooden torch shaft & pitch-soaked head. */
+    /** Wrought-iron wall sconce, riveted backplate, angled wooden torch shaft & pitch-soaked head (3 batched draws). */
     fun drawWallTorch(lit: LitProgram, vpMatrix: FloatArray, b: BrazierLight) {
+        ensureWallTorchMeshes()
         val nx = b.wallNormalX
         val nz = b.wallNormalZ
         val wallX = b.x - nx * 0.135f
@@ -108,21 +160,13 @@ internal class EnvironmentPropRenderer(
         val yawDeg = atan2(nx, nz) * (180f / PI.toFloat())
         val my = b.mountY
 
-        // Backplate + rivets flush against stone wall face
-        drawLitBoxLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, -0.02f, 0.015f, 0.12f, 0.34f, 0.03f, textures.iron, 0.38f, 0.36f, 0.34f, 0.48f)
-        drawLitBoxLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, 0.11f, 0.034f, 0.038f, 0.038f, 0.018f, textures.iron, 0.56f, 0.52f, 0.48f, 0.62f)
-        drawLitBoxLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, -0.14f, 0.034f, 0.038f, 0.038f, 0.018f, textures.iron, 0.56f, 0.52f, 0.48f, 0.62f)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, wallX, my, wallZ)
+        if (yawDeg != 0f) Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
 
-        // Bracket arm + diagonal lower support strut + iron ring collar
-        drawLitBoxLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, -0.01f, 0.10f, 0.040f, 0.040f, 0.18f, textures.iron, 0.42f, 0.39f, 0.36f, 0.50f)
-        drawLitBoxLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, -0.09f, 0.075f, 0.032f, 0.18f, 0.032f, textures.iron, 0.36f, 0.34f, 0.32f, 0.46f, pitchDeg = -40f)
-        drawLitCylLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, 0.00f, 0.19f, 0.11f, 0.062f, textures.iron, 0.44f, 0.40f, 0.38f, 0.55f, pitchDeg = 22f)
-        drawLitCylLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, -0.10f, 0.15f, 0.078f, 0.040f, textures.iron, 0.40f, 0.36f, 0.34f, 0.50f, pitchDeg = 22f)
-
-        // Wooden handle & charred pitch-wrapped burning head leaning outward (+Z)
-        drawLitCylLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, 0.05f, 0.205f, 0.056f, 0.40f, textures.wood, 0.44f, 0.29f, 0.18f, 0.10f, pitchDeg = 22f)
-        drawLitCylLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, 0.23f, 0.275f, 0.108f, 0.13f, heroTextures.linen, 0.24f, 0.16f, 0.13f, 0.06f, pitchDeg = 22f)
-        drawLitCylLocal(lit, vpMatrix, wallX, my, wallZ, yawDeg, 0f, 0.28f, 0.295f, 0.088f, 0.045f, textures.iron, 0.85f, 0.32f, 0.08f, 0.25f, pitchDeg = 22f)
+        wallTorchIronMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.iron, 1f, 1f, 1f, 0.48f, 0f) }
+        wallTorchWoodMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.wood, 1f, 1f, 1f, 0.10f, 0f) }
+        wallTorchLinenMesh?.let { lit.drawBatched(it, model, vpMatrix, heroTextures.linen, 1f, 1f, 1f, 0.06f, 0f) }
     }
 
     /** Persistent low solid pile of broken materials matching the destroyed obstacle's construction. */

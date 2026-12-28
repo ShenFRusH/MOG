@@ -28,6 +28,7 @@ class CatacombChunkMesh(
     val wallOuterCornerMesh: GlMesh?,
     val wallInnerCornerMesh: GlMesh?,
     val wallLowCapMesh: GlMesh?,
+    val wallMergedMesh: BatchedGlMesh? = null,
     val staticStoneMesh: GlMesh?,
     val staticWoodMesh: GlMesh?,
     val staticIronMesh: GlMesh?,
@@ -40,6 +41,7 @@ class CatacombChunkMesh(
         wallOuterCornerMesh?.dispose()
         wallInnerCornerMesh?.dispose()
         wallLowCapMesh?.dispose()
+        wallMergedMesh?.dispose()
         staticStoneMesh?.dispose()
         staticWoodMesh?.dispose()
         staticIronMesh?.dispose()
@@ -103,6 +105,7 @@ class PreparedCatacombChunkData(
     var wallOuterCornerData: FloatArray?,
     var wallInnerCornerData: FloatArray?,
     var wallLowCapData: FloatArray?,
+    var wallMergedData: FloatArray? = null,
     var staticStoneData: FloatArray?,
     var staticWoodData: FloatArray?,
     var staticIronData: FloatArray?,
@@ -115,6 +118,7 @@ class PreparedCatacombChunkData(
         wallOuterCornerData = null
         wallInnerCornerData = null
         wallLowCapData = null
+        wallMergedData = null
         staticStoneData = null
         staticWoodData = null
         staticIronData = null
@@ -354,6 +358,12 @@ object CatacombMeshBuilder {
                     val arr = acc.toArray()
                     return if (arr.isEmpty()) null else arr
                 }
+                val highArr = toArrOrNull(wallHighAccs[ci])
+                val lowArr = toArrOrNull(wallLowAccs[ci])
+                val outerArr = toArrOrNull(wallOuterAccs[ci])
+                val innerArr = toArrOrNull(wallInnerAccs[ci])
+                val capArr = toArrOrNull(wallLowCapAccs[ci])
+                val mergedWallArr = mergeWallVertexArrays(highArr, lowArr, outerArr, innerArr, capArr)
                 preparedChunks.add(
                     PreparedCatacombChunkData(
                         cx = cx,
@@ -362,11 +372,12 @@ object CatacombMeshBuilder {
                         centerZ = centerZ,
                         boundingRadius = chunkRad,
                         floorData = toArrOrNull(floorAccs[ci]),
-                        wallHighData = toArrOrNull(wallHighAccs[ci]),
-                        wallLowData = toArrOrNull(wallLowAccs[ci]),
-                        wallOuterCornerData = toArrOrNull(wallOuterAccs[ci]),
-                        wallInnerCornerData = toArrOrNull(wallInnerAccs[ci]),
-                        wallLowCapData = toArrOrNull(wallLowCapAccs[ci]),
+                        wallHighData = highArr,
+                        wallLowData = lowArr,
+                        wallOuterCornerData = outerArr,
+                        wallInnerCornerData = innerArr,
+                        wallLowCapData = capArr,
+                        wallMergedData = mergedWallArr,
                         staticStoneData = toArrOrNull(stoneAccs[ci]),
                         staticWoodData = toArrOrNull(woodAccs[ci]),
                         staticIronData = toArrOrNull(ironAccs[ci]),
@@ -394,9 +405,48 @@ object CatacombMeshBuilder {
         )
     }
 
+    private fun mergeWallVertexArrays(
+        high: FloatArray?,
+        low: FloatArray?,
+        outer: FloatArray?,
+        inner: FloatArray?,
+        lowCap: FloatArray?
+    ): FloatArray? {
+        val totalSrcVerts =
+            ((high?.size ?: 0) + (low?.size ?: 0) + (outer?.size ?: 0) + (inner?.size ?: 0) + (lowCap?.size ?: 0)) / 8
+        if (totalSrcVerts <= 0) return null
+        val out = FloatArray(totalSrcVerts * 11)
+        var dst = 0
+        fun copyTint(src: FloatArray?, r: Float, g: Float, b: Float) {
+            if (src == null) return
+            var i = 0
+            while (i + 7 < src.size) {
+                out[dst++] = src[i]
+                out[dst++] = src[i + 1]
+                out[dst++] = src[i + 2]
+                out[dst++] = src[i + 3]
+                out[dst++] = src[i + 4]
+                out[dst++] = src[i + 5]
+                out[dst++] = src[i + 6]
+                out[dst++] = src[i + 7]
+                out[dst++] = r
+                out[dst++] = g
+                out[dst++] = b
+                i += 8
+            }
+        }
+        copyTint(high, 1f, 1f, 1f)
+        copyTint(low, 1f, 1f, 1f)
+        copyTint(outer, 1f, 1f, 1f)
+        copyTint(inner, 1f, 1f, 1f)
+        copyTint(lowCap, 0.78f, 0.78f, 0.80f)
+        return out
+    }
+
     /** Uploads one prepared catacomb chunk to GLES 3.0 VBOs and frees its CPU arrays immediately. */
     fun uploadPreparedChunk(chunk: PreparedCatacombChunkData): CatacombChunkMesh {
         fun up(arr: FloatArray?): GlMesh? = if (arr == null || arr.isEmpty()) null else GlMesh(arr)
+        fun upBatched(arr: FloatArray?): BatchedGlMesh? = if (arr == null || arr.isEmpty()) null else BatchedGlMesh(arr)
         val mesh = CatacombChunkMesh(
             cx = chunk.cx,
             cz = chunk.cz,
@@ -409,6 +459,7 @@ object CatacombMeshBuilder {
             wallOuterCornerMesh = up(chunk.wallOuterCornerData),
             wallInnerCornerMesh = up(chunk.wallInnerCornerData),
             wallLowCapMesh = up(chunk.wallLowCapData),
+            wallMergedMesh = upBatched(chunk.wallMergedData),
             staticStoneMesh = up(chunk.staticStoneData),
             staticWoodMesh = up(chunk.staticWoodData),
             staticIronMesh = up(chunk.staticIronData),

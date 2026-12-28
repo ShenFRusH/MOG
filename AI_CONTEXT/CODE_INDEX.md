@@ -43,6 +43,7 @@
   - Crypt stair trigger & collision: automatic transition deep inside the descending crypt stairwell (`hero.y <= floorZ - stairDrop * stairTriggerDepthFrac`) fades to black and calls `loadFloorInternal(2)` (`Biome.CATACOMBS`).
   - Catacombs (Level 2) APIs: `updateCatacombConfig(cfg)`, `jumpToLevel2(newSeed, cfg)`, `regenerateLevel2(newSeed, cfg)`, `getCatacombMapSnapshot()`, `updateCatacombFog(dt, instant)`, `hasCatacombSight(...)`, plus `OpenCatacombDoor`, `UnlockCatacombExit`, `SearchWardrobe`, `SearchWeaponRack`, `OpenSafe`, destructible doors (`200f`), barricades (`120f`), dummies (`60f`), and automatic `level2Ended` on exit stair descent.
   - Spatial collision grid (2.0 m cells): `ensureCollisionSpatialGrid()`, called inside `startSandbox()`, `loadFloorInternal()`, and `canStandWithoutProps(...)` / `canStepTo(...)`. Also prewarms `ensureLevel1NavGrid(EnemyKind.HOUND.radius)` in `loadFloorInternal()`.
+  - Optimization helpers: `activeObstacleAnims` + `trackObstacleAnim(o)` (replaces full obstacle scan in `updateObstacles`), idle fast-path cache in `updateGroupActivation`, 10 Hz `distSq`-culled `updateTorchAmbience`, early-exit-first `updateCatacombFog`, and reverse `downTo 0` removal loops replacing `.iterator()`.
 
 ### `CatacombConfig.kt`, `CatacombRooms.kt`, `CatacombGenerator.kt`, `CatacombWallLayout.kt`
 - `CatacombGenParams`, `CatacombRoomParams`, `CatacombEnemyParams`, `CatacombLootParams`, `CatacombLightingParams` (18 fields), `CatacombDebugConfig` (`CATACOMB_DEFAULT_CONFIG`, `buildChangesSnippet(seed, level1State, godMode)`): strictly `<= 20` fields per class; `CatacombData` carries `spawnYaw` (default `PI`); `CatacombStairMeta` exposes `tAt(wx, wz)` and `heightAt(wx, wz)`.
@@ -54,7 +55,7 @@
 ## `com.example.gl`
 
 ### `CatacombMeshBuilder.kt` & `WallLightMaskBuilder.kt`
-- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallHighMesh, wallLowMesh, wallOuterCornerMesh, wallInnerCornerMesh, wallLowCapMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — static spawn-oriented category walls (`2.5 m` / `1.2 m` / `1.5 m` / ramped inner corners) plus `0.22 m` top caps strictly on `< 2.5 m` walls (zero caps on `2.5 m`).
+- `CatacombChunkMesh(cx, cz, ..., floorMesh, wallHighMesh, wallLowMesh, wallOuterCornerMesh, wallInnerCornerMesh, wallLowCapMesh, wallMergedMesh, staticStoneMesh, staticWoodMesh, staticIronMesh, stairsMesh)` — static spawn-oriented category walls (`2.5 m` / `1.2 m` / `1.5 m` / ramped inner corners) plus `0.22 m` top caps strictly on `< 2.5 m` walls (zero caps on `2.5 m`), and `wallMergedMesh: BatchedGlMesh?` merging all 5 wall meshes into 1 DC per chunk (falling back to individual meshes when debug category coloring is enabled).
 - `CatacombMeshSet` — adds `cellSize`, `brazierBuckets`, `dynamicObsBuckets`, `propBuckets`, and `chunkRangeForRadius(wx, wz, radius, out4)`.
 - `CatacombMeshBuilder.prepareCpuData(floor, cat, pillarMaskInsetM)` / `buildSpatialBuckets(...)`: builds 16x16 culled chunks driven by `CatacombWallLayout` (plus exit shaft & physical `0.20x0.25 m` stone stairs) and bakes `512x512` wall-light SDF (`WallLightMaskBuilder.LEVEL1_RESOLUTION`).
 - `WallLightMaskBuilder.snapshotCatacombBlockers(floor, pillarInsetM)` / `bakeCatacomb(floor, cat, resolution, pillarInsetM)` / `bakeCatacombFromSnapshot(...)`: rasterizes wall/closed-door/pillar occlusion texture asynchronously on `meshBuildExecutor` when `cat.stateVersion` or `pillarMaskInsetM` changes.
@@ -87,8 +88,13 @@
 - `class HeroSkinnedCache(heroTex, skinnedLit)` — builds 1 shared `1024x1024` 4x4 PBR atlas (all 16 `HeroTextures` slots registered on `SkinnedLitProgram`), reuses `EnemySkinnedCache.SkinnedAcc`, rebuilds unified `SkinnedGlMesh` only on `HeroSkinnedKey` change (disposing previous mesh), `dispose()`.
 - `class HeroRenderer` — `draw(..., skinnedLit, skinnedCache, useSkinned)` dispatches to 1-DC GPU skinning (zero-alloc scratch buffers + bone-transformed weapon trail & torch tip anchors) when `perfHeroSkinned == true`, preserving the legacy part-by-part path when `false`.
 
+### `SharedEnvTorchFire.kt`, `EnvironmentPropRenderer.kt`, `HeroRenderer.kt`
+- `internal class TransparentSpriteBatcher(maxQuads = 1024)` (`SharedEnvTorchFire.kt`): `initGl()`, `dispose()`, `begin()`, `addGroundQuad(...)`, `addVerticalQuad(...)`, `flush(prog, vpMatrix, texId, perfProfiler)` — batches transparent contact shadows, decals, particles, and flames into minimal draw calls.
+- `EnvironmentPropRenderer`: lazy cached `wallTorchIronMesh`, `wallTorchWoodMesh`, `wallTorchLinenMesh` (`drawWallTorch` collapsed to 3 `BatchedGlMesh` DCs) + `dispose()`.
+- `HeroRenderer`: lazy cached `droppedGoldSmallMesh`, `droppedGoldMidMesh`, `droppedGoldBigMesh`, `droppedIronMesh`, `droppedBandageLinenMesh`, `droppedBandageStrapMesh`, `droppedCryptKeyMesh` + `dispose()`.
+
 ### `PerfProfiler.kt` & `PerfMath.kt`
-- `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, zero-alloc Catacomb category breakdown (`Chunks`, `Obs`, `Enemies`, `Torch`, `Props`, `Hero`, `Loot`, `PP`, plus `Shadow`/`Trn`/`Fog`/`Ovl`/residual `Other` so `sum == totalDrawCalls`), `CATA` logcat line, GC/alloc tracking.
+- `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, zero-alloc Catacomb category breakdown (`Chunks`, `Obs`, `Enemies`, `Torch`, `Props`, `Hero`, `Loot`, `PP`, plus `Shadow`/`Trn`/`Fog`/`Ovl`/residual `Other` so `sum == totalDrawCalls`), `CATA` logcat line, GC/alloc tracking; `endFrame(nowMs, logcatEnabled, wallFrameMs, realFps)` separates real wall-clock FPS/p95 from `renderCpuMs`.
 - `object PerfMath` — `extractFrustumPlanes`, `isSphereInFrustum`, `shouldRebuildShadowMap`.
 
 ## `com.example.ui` & `com.example.viewmodel`

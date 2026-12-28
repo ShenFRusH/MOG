@@ -346,16 +346,16 @@ class HeroMeshSet(
 
         private fun buildLoft(
             rawRings: List<Ring>,
-            segments: Int = 30,
-            smoothSubdiv: Int = 2,
+            segments: Int = 16,
+            smoothSubdiv: Int = 1,
             capBottom: Boolean = true,
             capTop: Boolean = true
         ): GlMesh = GlMesh(buildLoftData(rawRings, segments, smoothSubdiv, capBottom, capTop))
 
         private fun buildLoftData(
             rawRings: List<Ring>,
-            segments: Int = 30,
-            smoothSubdiv: Int = 2,
+            segments: Int = 16,
+            smoothSubdiv: Int = 1,
             capBottom: Boolean = true,
             capTop: Boolean = true
         ): FloatArray {
@@ -494,7 +494,7 @@ class HeroMeshSet(
                 Ring(0.065f, rx = 0.192f, rzFront = 0.138f, rzBack = 0.146f, squareness = 0.28f, backSplit = 0.018f),
                 Ring(0.135f, rx = 0.184f, rzFront = 0.136f, rzBack = 0.134f, squareness = 0.32f)
             ),
-            segments = 32
+            segments = 16
         )
 
         private fun buildPelvis(): GlMesh = GlMesh(buildPelvisData())
@@ -506,7 +506,7 @@ class HeroMeshSet(
                 Ring(0.060f, rx = 0.198f, rzFront = 0.144f, rzBack = 0.150f, squareness = 0.30f),
                 Ring(0.115f, rx = 0.190f, rzFront = 0.142f, rzBack = 0.138f, squareness = 0.32f)
             ),
-            segments = 30
+            segments = 14
         )
 
         private fun buildUnderwear(): GlMesh = GlMesh(buildUnderwearData())
@@ -518,7 +518,7 @@ class HeroMeshSet(
                 Ring(-0.015f, rx = 0.115f, rzFront = 0.120f, rzBack = 0.124f),
                 Ring(0.038f, rx = 0.110f, rzFront = 0.114f, rzBack = 0.118f)
             ),
-            segments = 28,
+            segments = 14,
             capBottom = true,
             capTop = true
         )
@@ -535,7 +535,7 @@ class HeroMeshSet(
                 Ring(0.495f, rx = 0.226f, rzFront = 0.136f, rzBack = 0.142f, offsetZ = 0.006f, squareness = 0.30f),
                 Ring(0.555f, rx = 0.108f, rzFront = 0.092f, rzBack = 0.098f, offsetZ = 0.002f)
             ),
-            segments = 36
+            segments = 18
         )
 
         private fun buildTorso(): GlMesh = GlMesh(buildTorsoData())
@@ -547,7 +547,7 @@ class HeroMeshSet(
                 Ring(0.410f, rx = 0.258f, rzFront = 0.184f, rzBack = 0.172f, offsetZ = 0.018f, squareness = 0.46f, pecBulge = 0.034f, keelBulge = 0.020f),
                 Ring(0.498f, rx = 0.228f, rzFront = 0.148f, rzBack = 0.152f, offsetZ = 0.008f, squareness = 0.34f)
             ),
-            segments = 34
+            segments = 16
         )
 
         private fun buildCuirassPlate(): GlMesh = GlMesh(buildCuirassPlateData())
@@ -558,7 +558,7 @@ class HeroMeshSet(
                 Ring(-0.080f, rx = 0.214f, rzFront = 0.158f, rzBack = 0.176f, squareness = 0.36f),
                 Ring(0.060f, rx = 0.198f, rzFront = 0.146f, rzBack = 0.146f, squareness = 0.34f)
             ),
-            segments = 32,
+            segments = 16,
             capBottom = false
         )
 
@@ -569,7 +569,7 @@ class HeroMeshSet(
                 Ring(-0.042f, rx = 0.200f, rzFront = 0.154f, rzBack = 0.152f, squareness = 0.36f),
                 Ring(0.042f, rx = 0.200f, rzFront = 0.155f, rzBack = 0.148f, squareness = 0.36f)
             ),
-            segments = 30
+            segments = 14
         )
 
         private fun buildBelt(): GlMesh = GlMesh(buildBeltData())
@@ -580,7 +580,7 @@ class HeroMeshSet(
                 Ring(0.045f, rx = 0.070f, rzFront = 0.070f, rzBack = 0.074f),
                 Ring(0.105f, rx = 0.068f, rzFront = 0.070f, rzBack = 0.072f)
             ),
-            segments = 24
+            segments = 12
         )
 
         private fun buildNeck(): GlMesh = GlMesh(buildNeckData())
@@ -594,7 +594,7 @@ class HeroMeshSet(
                 Ring(0.214f, rx = 0.078f, rzFront = 0.090f, rzBack = 0.096f, offsetZ = -0.004f, squareness = 0.16f),
                 Ring(0.245f, rx = 0.042f, rzFront = 0.048f, rzBack = 0.052f, offsetZ = -0.005f)
             ),
-            segments = 32
+            segments = 16
         )
 
         private fun buildHead(): GlMesh = GlMesh(buildHeadData())
@@ -607,7 +607,7 @@ class HeroMeshSet(
                 Ring(0.244f, rx = 0.068f, rzFront = 0.078f, rzBack = 0.082f, offsetZ = -0.004f, squareness = 0.18f),
                 Ring(0.258f, rx = 0.026f, rzFront = 0.030f, rzBack = 0.032f, offsetZ = -0.004f)
             ),
-            segments = 28
+            segments = 14
         )
 
         private fun buildHairCap(): GlMesh = GlMesh(buildHairCapData())
@@ -617,7 +617,7 @@ class HeroMeshSet(
                 Ring(-0.012f, rx = 0.066f, rzFront = 0.022f, rzBack = 0.010f, squareness = 0.48f),
                 Ring(0.012f, rx = 0.070f, rzFront = 0.025f, rzBack = 0.012f, squareness = 0.48f)
             ),
-            segments = 18
+            segments = 10
         )
 
         private fun buildBrowRidge(): GlMesh = GlMesh(buildBrowRidgeData())
@@ -628,7 +628,7 @@ class HeroMeshSet(
                 Ring(0.000f, rx = 0.015f, rzFront = 0.022f, rzBack = 0.009f, offsetZ = 0.004f),
                 Ring(0.028f, rx = 0.010f, rzFront = 0.014f, rzBack = 0.007f)
             ),
-            segments = 16
+            segments = 10
         )
 
         private fun buildNose(): GlMesh = GlMesh(buildNoseData())
@@ -639,7 +639,7 @@ class HeroMeshSet(
                 Ring(0.000f, rx = 0.014f, rzFront = 0.018f, rzBack = 0.022f, offsetZ = -0.004f),
                 Ring(0.026f, rx = 0.011f, rzFront = 0.015f, rzBack = 0.018f, offsetZ = -0.003f)
             ),
-            segments = 14,
+            segments = 8,
             smoothSubdiv = 1
         )
 
@@ -653,7 +653,7 @@ class HeroMeshSet(
                 Ring(0.048f, rx = 0.082f, rzFront = 0.084f, rzBack = 0.082f),
                 Ring(0.082f, rx = 0.044f, rzFront = 0.046f, rzBack = 0.046f)
             ),
-            segments = 24,
+            segments = 12,
             smoothSubdiv = 1
         )
 
@@ -666,7 +666,7 @@ class HeroMeshSet(
                 Ring(-0.105f, rx = 0.090f, rzFront = 0.095f, rzBack = 0.092f),
                 Ring(0.020f, rx = 0.086f, rzFront = 0.090f, rzBack = 0.088f)
             ),
-            segments = 28
+            segments = 14
         )
 
         private fun buildUpperArm(): GlMesh = GlMesh(buildUpperArmData())
@@ -678,7 +678,7 @@ class HeroMeshSet(
                 Ring(-0.075f, rx = 0.072f, rzFront = 0.076f, rzBack = 0.072f),
                 Ring(0.010f, rx = 0.058f, rzFront = 0.062f, rzBack = 0.060f)
             ),
-            segments = 28
+            segments = 14
         )
 
         private fun buildForearm(): GlMesh = GlMesh(buildForearmData())
@@ -689,7 +689,7 @@ class HeroMeshSet(
                 Ring(-0.042f, rx = 0.046f, rzFront = 0.052f, rzBack = 0.046f, squareness = 0.40f),
                 Ring(0.010f, rx = 0.043f, rzFront = 0.046f, rzBack = 0.045f, squareness = 0.30f)
             ),
-            segments = 22
+            segments = 12
         )
 
         private fun buildHand(): GlMesh = GlMesh(buildHandData())
@@ -700,7 +700,7 @@ class HeroMeshSet(
                 Ring(-0.042f, rx = 0.056f, rzFront = 0.064f, rzBack = 0.056f, squareness = 0.46f),
                 Ring(0.020f, rx = 0.054f, rzFront = 0.056f, rzBack = 0.056f, squareness = 0.36f)
             ),
-            segments = 24
+            segments = 12
         )
 
         private fun buildGauntlet(): GlMesh = GlMesh(buildGauntletData())
@@ -712,7 +712,7 @@ class HeroMeshSet(
                 Ring(-0.145f, rx = 0.110f, rzFront = 0.118f, rzBack = 0.114f, offsetZ = 0.005f),
                 Ring(0.030f, rx = 0.106f, rzFront = 0.112f, rzBack = 0.116f)
             ),
-            segments = 30
+            segments = 14
         )
 
         private fun buildThigh(): GlMesh = GlMesh(buildThighData())
@@ -724,7 +724,7 @@ class HeroMeshSet(
                 Ring(-0.135f, rx = 0.082f, rzFront = 0.078f, rzBack = 0.102f, offsetZ = -0.012f),
                 Ring(0.010f, rx = 0.074f, rzFront = 0.080f, rzBack = 0.076f)
             ),
-            segments = 30
+            segments = 14
         )
 
         private fun buildCalf(): GlMesh = GlMesh(buildCalfData())
@@ -736,7 +736,7 @@ class HeroMeshSet(
                 Ring(-0.004f, rx = 0.052f, rzFront = 0.082f, rzBack = 0.068f, offsetZ = 0.008f, squareness = 0.24f),
                 Ring(0.040f, rx = 0.052f, rzFront = 0.056f, rzBack = 0.058f)
             ),
-            segments = 24
+            segments = 12
         )
 
         private fun buildBareFoot(): GlMesh = GlMesh(buildBareFootData())
@@ -748,7 +748,7 @@ class HeroMeshSet(
                 Ring(0.025f, rx = 0.058f, rzFront = 0.080f, rzBack = 0.074f, offsetZ = 0.006f, squareness = 0.26f),
                 Ring(0.105f, rx = 0.066f, rzFront = 0.070f, rzBack = 0.074f)
             ),
-            segments = 28
+            segments = 14
         )
 
         private fun buildBoot(): GlMesh = GlMesh(buildBootData())
@@ -760,7 +760,7 @@ class HeroMeshSet(
                 Ring(0.068f, rx = 0.106f, rzFront = 0.110f, rzBack = 0.110f),
                 Ring(0.120f, rx = 0.046f, rzFront = 0.050f, rzBack = 0.050f)
             ),
-            segments = 28
+            segments = 14
         )
 
         private fun buildPauldron(): GlMesh = GlMesh(buildPauldronData())
@@ -773,7 +773,7 @@ class HeroMeshSet(
                 Ring(0.26f, rx = 0.44f, rzFront = 0.44f),
                 Ring(0.5f, rx = 0.18f, rzFront = 0.18f)
             ),
-            segments = 18,
+            segments = 10,
             smoothSubdiv = 1
         )
 
@@ -789,7 +789,7 @@ class HeroMeshSet(
                 Ring(0.076f, rx = 0.022f, rzFront = 0.022f, rzBack = 0.022f),
                 Ring(0.092f, rx = 0.016f, rzFront = 0.016f, rzBack = 0.016f)
             ),
-            segments = 20,
+            segments = 12,
             smoothSubdiv = 1
         )
 
@@ -810,8 +810,8 @@ class HeroMeshSet(
             curveBack: Float,
             pleatAmp: Float
         ): FloatArray {
-            val cols = 14
-            val rows = 5
+            val cols = 8
+            val rows = 3
             val t = 0.028f
             val acc = VertexAcc((cols * rows * 12 + rows * 12) * 8)
 
@@ -870,7 +870,7 @@ class HeroMeshSet(
                 Ring(0.222f, rx = 0.102f, rzFront = 0.116f, rzBack = 0.120f, squareness = 0.22f),
                 Ring(0.276f, rx = 0.052f, rzFront = 0.060f, rzBack = 0.068f)
             ),
-            segments = 28
+            segments = 16
         )
 
         private fun buildHelmBarbute(): GlMesh = GlMesh(buildHelmBarbuteData())
@@ -882,7 +882,7 @@ class HeroMeshSet(
                 Ring(0.228f, rx = 0.108f, rzFront = 0.120f, rzBack = 0.120f, squareness = 0.46f),
                 Ring(0.276f, rx = 0.092f, rzFront = 0.102f, rzBack = 0.102f, squareness = 0.42f)
             ),
-            segments = 28
+            segments = 16
         )
 
         private fun buildHelmExecutioner(): GlMesh = GlMesh(buildHelmExecutionerData())
@@ -895,7 +895,7 @@ class HeroMeshSet(
                 Ring(0.230f, rx = 0.098f, rzFront = 0.108f, rzBack = 0.108f),
                 Ring(0.276f, rx = 0.044f, rzFront = 0.048f, rzBack = 0.048f)
             ),
-            segments = 32
+            segments = 16
         )
 
         private fun buildHelmKettle(): GlMesh = GlMesh(buildHelmKettleData())
@@ -929,9 +929,9 @@ class HeroMeshSet(
             radius: Float,
             depth: Float,
             spiked: Boolean = false,
-            segs: Int = 20
+            segs: Int = 10
         ) {
-            val rings = 5
+            val rings = 3
             for (r in 0 until rings) {
                 val t0 = r.toFloat() / rings
                 val t1 = (r + 1).toFloat() / rings
@@ -999,7 +999,7 @@ class HeroMeshSet(
             horizBow: Float,
             rimW: Float,
             topDip: Float = 0f,
-            cols: Int = 10,
+            cols: Int = 6,
             addCrossRibs: Boolean = false,
             crossYFrac: Float = 0.28f,
             addCenterKeelRib: Boolean = false,
@@ -1023,7 +1023,7 @@ class HeroMeshSet(
             horizBow: Float,
             rimW: Float,
             topDip: Float = 0f,
-            cols: Int = 10,
+            cols: Int = 6,
             addCrossRibs: Boolean = false,
             crossYFrac: Float = 0.28f,
             addCenterKeelRib: Boolean = false,
@@ -1214,8 +1214,8 @@ class HeroMeshSet(
             radialBands: Int,
             singleFistGrip: Boolean
         ): Pair<FloatArray, FloatArray> {
-            val segs = 32
-            val rings = 5
+            val segs = 16
+            val rings = 3
             val body = VertexAcc(segs * rings * 14 * 8)
             val trim = VertexAcc(segs * 24 * 8)
 
@@ -1478,7 +1478,7 @@ class HeroMeshSet(
                 Ring(0.18f, rx = 0.048f, rzFront = 0.048f),
                 Ring(0.32f, rx = 0.012f, rzFront = 0.012f) // top armor-piercing finial spike
             ),
-            segments = 42
+            segments = 21
         )
 
         private fun buildMaceHead(): GlMesh = GlMesh(buildMaceHeadData())

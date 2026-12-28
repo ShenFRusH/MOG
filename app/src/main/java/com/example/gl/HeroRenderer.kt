@@ -39,6 +39,101 @@ class HeroRenderer(
     private val skWorldOffhand = FloatArray(16)
     private val skAnchors = FloatArray(6)
     private val skPt = FloatArray(3)
+    private var droppedGoldSmallMesh: BatchedGlMesh? = null
+    private var droppedGoldMidMesh: BatchedGlMesh? = null
+    private var droppedGoldBigMesh: BatchedGlMesh? = null
+    private var droppedIronMesh: BatchedGlMesh? = null
+    private var droppedBandageLinenMesh: BatchedGlMesh? = null
+    private var droppedBandageStrapMesh: BatchedGlMesh? = null
+    private var droppedCryptKeyMesh: BatchedGlMesh? = null
+
+    fun dispose() {
+        droppedGoldSmallMesh?.dispose(); droppedGoldSmallMesh = null
+        droppedGoldMidMesh?.dispose(); droppedGoldMidMesh = null
+        droppedGoldBigMesh?.dispose(); droppedGoldBigMesh = null
+        droppedIronMesh?.dispose(); droppedIronMesh = null
+        droppedBandageLinenMesh?.dispose(); droppedBandageLinenMesh = null
+        droppedBandageStrapMesh?.dispose(); droppedBandageStrapMesh = null
+        droppedCryptKeyMesh?.dispose(); droppedCryptKeyMesh = null
+    }
+
+    private fun buildGoldMesh(stacks: Int): BatchedGlMesh {
+        val t = BatchTransform()
+        val acc = ColorVertexAcc(1024)
+        val segs = 8
+        fun coin(lx: Float, ly: Float, lz: Float, diam: Float, h: Float, r: Float, g: Float, b: Float, rotZDeg: Float = 0f) {
+            t.identity()
+            t.translate(lx, ly, lz)
+            if (rotZDeg != 0f) t.rotateZ(rotZDeg)
+            t.scale(diam, h, diam)
+            acc.addCylinder(t, segs, r, g, b)
+        }
+        coin(0f, 0.045f, 0f, 0.17f, 0.055f, 0.96f, 0.76f, 0.22f)
+        coin(0.01f, 0.095f, -0.01f, 0.16f, 0.040f, 1.0f, 0.82f, 0.28f)
+        if (stacks >= 2) {
+            coin(0.13f, 0.030f, 0.07f, 0.15f, 0.036f, 0.90f, 0.68f, 0.18f)
+            coin(-0.11f, 0.024f, 0.09f, 0.14f, 0.028f, 0.98f, 0.80f, 0.26f)
+        }
+        if (stacks >= 3) {
+            coin(-0.09f, 0.055f, -0.11f, 0.16f, 0.068f, 0.94f, 0.74f, 0.20f)
+        }
+        if (stacks >= 4) {
+            coin(0.11f, 0.08f, -0.08f, 0.15f, 0.032f, 1.0f, 0.84f, 0.30f, rotZDeg = 24f)
+        }
+        return BatchedGlMesh(acc.toArray())
+    }
+
+    private fun ensureDroppedLootMeshes() {
+        if (droppedIronMesh != null) return
+        droppedGoldSmallMesh = buildGoldMesh(2)
+        droppedGoldMidMesh = buildGoldMesh(3)
+        droppedGoldBigMesh = buildGoldMesh(4)
+
+        val t = BatchTransform()
+        val ironAcc = ColorVertexAcc(1024)
+        t.identity(); t.rotateX(18f); t.rotateZ(-14f); t.translate(0f, 0.09f, 0f); t.scale(0.22f, 0.17f, 0.19f)
+        ironAcc.addBox(t, 0.60f, 0.65f, 0.74f)
+        t.identity(); t.translate(0.13f, 0.06f, 0.08f); t.rotateY(42f); t.rotateX(-22f); t.rotateZ(20f); t.scale(0.15f, 0.13f, 0.14f)
+        ironAcc.addBox(t, 0.76f, 0.82f, 0.90f)
+        t.identity(); t.translate(-0.12f, 0.05f, -0.06f); t.rotateY(-34f); t.rotateX(28f); t.rotateZ(-18f); t.scale(0.16f, 0.12f, 0.15f)
+        ironAcc.addBox(t, 0.44f, 0.48f, 0.56f)
+        t.identity(); t.translate(-0.03f, 0.16f, 0.04f); t.scale(0.09f, 0.07f, 0.08f)
+        ironAcc.addBox(t, 0.84f, 0.88f, 0.96f)
+        droppedIronMesh = BatchedGlMesh(ironAcc.toArray())
+
+        val bandLinen = ColorVertexAcc(1024)
+        val bandStrap = ColorVertexAcc(512)
+        t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.scale(0.19f, 0.24f, 0.19f)
+        bandLinen.addCylinder(t, 8, 0.90f, 0.86f, 0.78f)
+        t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.translate(0f, -0.118f, 0f); t.scale(0.18f, 0.015f, 0.18f)
+        bandLinen.addCylinder(t, 8, 0.82f, 0.77f, 0.68f)
+        t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.translate(0f, 0.122f, 0f); t.scale(0.065f, 0.012f, 0.065f)
+        bandLinen.addCylinder(t, 6, 0.56f, 0.50f, 0.42f)
+        t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.translate(0f, -0.122f, 0f); t.scale(0.065f, 0.012f, 0.065f)
+        bandLinen.addCylinder(t, 6, 0.56f, 0.50f, 0.42f)
+        t.identity(); t.translate(0.10f, -0.02f, 0.02f); t.scale(0.18f, 0.024f, 0.22f)
+        bandLinen.addBox(t, 0.88f, 0.83f, 0.74f)
+        t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.scale(0.205f, 0.068f, 0.205f)
+        bandStrap.addCylinder(t, 8, 0.68f, 0.14f, 0.14f)
+        droppedBandageLinenMesh = BatchedGlMesh(bandLinen.toArray())
+        droppedBandageStrapMesh = BatchedGlMesh(bandStrap.toArray())
+
+        val keyAcc = ColorVertexAcc(2048)
+        val br = 0.94f; val bg = 0.76f; val bb = 0.30f
+        fun kbox(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, r: Float = br, g: Float = bg, b: Float = bb) {
+            t.identity(); t.translate(lx, ly, lz); t.scale(sx, sy, sz)
+            keyAcc.addBox(t, r, g, b)
+        }
+        kbox(0f, 0.22f, 0f, 0.18f, 0.045f, 0.045f)
+        kbox(0f, 0.06f, 0f, 0.18f, 0.045f, 0.045f)
+        kbox(-0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f)
+        kbox(0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f)
+        kbox(0f, 0.01f, 0f, 0.09f, 0.04f, 0.06f, 0.86f, 0.66f, 0.22f)
+        kbox(0f, -0.14f, 0f, 0.048f, 0.30f, 0.048f)
+        kbox(0.075f, -0.22f, 0f, 0.11f, 0.045f, 0.042f)
+        kbox(0.06f, -0.285f, 0f, 0.085f, 0.042f, 0.042f, 0.86f, 0.68f, 0.24f)
+        droppedCryptKeyMesh = BatchedGlMesh(keyAcc.toArray())
+    }
 
     var hasWeaponTrailSample = false
         private set
@@ -930,7 +1025,7 @@ class HeroRenderer(
         drawWeaponGeometry(lit, vpMatrix, textures, kind, tr * wear, tg * wear, tb * wear, wear, 0f)
     }
 
-    /** Gleaming cluster of stamped brass-gold coins (replaces abstract flat disk). */
+    /** Gleaming cluster of stamped brass-gold coins (1 batched draw call). */
     fun drawDroppedGold(
         lit: LitProgram,
         vpMatrix: FloatArray,
@@ -940,35 +1035,20 @@ class HeroRenderer(
         yawDeg: Float,
         amount: Int
     ) {
+        ensureDroppedLootMeshes()
         top = 0
         Matrix.setIdentityM(stack[0], 0)
         translate(x, y - 0.06f, z)
         rotY(yawDeg)
-        val stacks = when {
-            amount >= 20 -> 4
-            amount >= 10 -> 3
-            else -> 2
+        val mesh = when {
+            amount >= 20 -> droppedGoldBigMesh
+            amount >= 10 -> droppedGoldMidMesh
+            else -> droppedGoldSmallMesh
         }
-        // Main center coin stack
-        emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.plateSteel, 0f, 0.045f, 0f, 0.17f, 0.055f, 0.17f, 0.96f, 0.76f, 0.22f, 0.88f, 0f)
-        emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.plateSteel, 0.01f, 0.095f, -0.01f, 0.16f, 0.040f, 0.16f, 1.0f, 0.82f, 0.28f, 0.94f, 0f)
-        if (stacks >= 2) {
-            emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.plateSteel, 0.13f, 0.030f, 0.07f, 0.15f, 0.036f, 0.15f, 0.90f, 0.68f, 0.18f, 0.84f, 0f)
-            emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.plateSteel, -0.11f, 0.024f, 0.09f, 0.14f, 0.028f, 0.14f, 0.98f, 0.80f, 0.26f, 0.90f, 0f)
-        }
-        if (stacks >= 3) {
-            emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.plateSteel, -0.09f, 0.055f, -0.11f, 0.16f, 0.068f, 0.16f, 0.94f, 0.74f, 0.20f, 0.88f, 0f)
-        }
-        if (stacks >= 4) {
-            push()
-            translate(0.11f, 0.08f, -0.08f)
-            rotZ(24f)
-            emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.plateSteel, 0f, 0f, 0f, 0.15f, 0.032f, 0.15f, 1.0f, 0.84f, 0.30f, 0.94f, 0f)
-            pop()
-        }
+        mesh?.let { lit.drawBatched(it, stack[0], vpMatrix, heroTex.plateSteel, 1f, 1f, 1f, 0.90f, 0f) }
     }
 
-    /** Faceted cluster of raw iron ore chunks with metallic glint veins. */
+    /** Faceted cluster of raw iron ore chunks with metallic glint veins (1 batched draw call). */
     fun drawDroppedIron(
         lit: LitProgram,
         vpMatrix: FloatArray,
@@ -978,28 +1058,15 @@ class HeroRenderer(
         z: Float,
         yawDeg: Float
     ) {
+        ensureDroppedLootMeshes()
         top = 0
         Matrix.setIdentityM(stack[0], 0)
         translate(x, y - 0.02f, z)
         rotY(yawDeg)
-        push()
-        rotX(18f); rotZ(-14f)
-        emitScaled(lit, vpMatrix, meshes.cube, textures.iron, 0f, 0.09f, 0f, 0.22f, 0.17f, 0.19f, 0.60f, 0.65f, 0.74f, 0.62f, 0f)
-        pop()
-        push()
-        translate(0.13f, 0.06f, 0.08f)
-        rotY(42f); rotX(-22f); rotZ(20f)
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, 0f, 0.15f, 0.13f, 0.14f, 0.76f, 0.82f, 0.90f, 0.82f, 0f)
-        pop()
-        push()
-        translate(-0.12f, 0.05f, -0.06f)
-        rotY(-34f); rotX(28f); rotZ(-18f)
-        emitScaled(lit, vpMatrix, meshes.cube, textures.stoneWall, 0f, 0f, 0f, 0.16f, 0.12f, 0.15f, 0.44f, 0.48f, 0.56f, 0.34f, 0f)
-        pop()
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, -0.03f, 0.16f, 0.04f, 0.09f, 0.07f, 0.08f, 0.84f, 0.88f, 0.96f, 0.90f, 0f)
+        droppedIronMesh?.let { lit.drawBatched(it, stack[0], vpMatrix, heroTex.plateSteel, 1f, 1f, 1f, 0.72f, 0f) }
     }
 
-    /** Rolled homespun linen bandage bound in crimson cloth + small leather remedy vial (replaces abstract red cube). */
+    /** Rolled homespun linen bandage bound in crimson cloth + compact remedy flask (3 draws vs 9). */
     fun drawDroppedBandage(
         lit: LitProgram,
         vpMatrix: FloatArray,
@@ -1008,37 +1075,22 @@ class HeroRenderer(
         z: Float,
         yawDeg: Float
     ) {
+        ensureDroppedLootMeshes()
         top = 0
         Matrix.setIdentityM(stack[0], 0)
         translate(x, y + 0.04f, z)
         rotY(yawDeg)
-        // Main rolled linen bandage lying slightly angled horizontally
-        push()
-        translate(-0.04f, 0.06f, 0f)
-        rotX(90f)
-        emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.linen, 0f, 0f, 0f, 0.19f, 0.24f, 0.19f, 0.90f, 0.86f, 0.78f, 0.08f, 0f)
-        // Close bottom end of cylinder so both spiral faces stay solid
-        emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.linen, 0f, -0.118f, 0f, 0.18f, 0.015f, 0.18f, 0.82f, 0.77f, 0.68f, 0.06f, 0f)
-        // Dark recessed spiral core marks on both ends
-        emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.linen, 0f, 0.122f, 0f, 0.065f, 0.012f, 0.065f, 0.56f, 0.50f, 0.42f, 0.04f, 0f)
-        emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.linen, 0f, -0.122f, 0f, 0.065f, 0.012f, 0.065f, 0.56f, 0.50f, 0.42f, 0.04f, 0f)
-        // Crimson woven medical binding strap around the middle
-        emitScaled(lit, vpMatrix, meshes.cylinder, heroTex.woolCloak, 0f, 0f, 0f, 0.205f, 0.068f, 0.205f, 0.68f, 0.14f, 0.14f, 0.10f, 0f)
-        pop()
-        // Short unrolled linen tail resting beside the roll
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.linen, 0.10f, -0.02f, 0.02f, 0.18f, 0.024f, 0.22f, 0.88f, 0.83f, 0.74f, 0.06f, 0f)
-        // Companion compact leather-wrapped remedy flask (matches +1 flask charge / heal pickup)
+        droppedBandageLinenMesh?.let { lit.drawBatched(it, stack[0], vpMatrix, heroTex.linen, 1f, 1f, 1f, 0.08f, 0f) }
+        droppedBandageStrapMesh?.let { lit.drawBatched(it, stack[0], vpMatrix, heroTex.woolCloak, 1f, 1f, 1f, 0.10f, 0f) }
         push()
         translate(0.14f, 0.09f, -0.11f)
         rotZ(-18f)
         scale(1.15f, 1.15f, 1.15f)
         emit(lit, vpMatrix, meshes.flask, heroTex.leather, 0.52f, 0.30f, 0.18f, 0.24f, 0f)
-        emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, 0f, 0.068f, 0f, 0.048f, 0.018f, 0.048f, 0.80f, 0.66f, 0.34f, 0.76f, 0f)
-        emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.linen, 0f, 0.088f, 0f, 0.030f, 0.022f, 0.030f, 0.78f, 0.62f, 0.42f, 0.08f, 0f)
         pop()
     }
 
-    /** Gleaming antique-brass medieval crypt key dropped by one of the armored guards on Level 1. */
+    /** Gleaming antique-brass medieval crypt key (1 batched draw call). */
     fun drawDroppedCryptKey(
         lit: LitProgram,
         vpMatrix: FloatArray,
@@ -1047,24 +1099,13 @@ class HeroRenderer(
         z: Float,
         yawDeg: Float
     ) {
+        ensureDroppedLootMeshes()
         top = 0
         Matrix.setIdentityM(stack[0], 0)
         translate(x, y + 0.14f, z)
         rotY(yawDeg)
         rotX(26f)
-        // Bow (ornate brass ring built from 4 beveled bars)
-        val br = 0.94f; val bg = 0.76f; val bb = 0.30f; val metal = 0.88f
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.22f, 0f, 0.18f, 0.045f, 0.045f, br, bg, bb, metal, 0.15f)
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.06f, 0f, 0.18f, 0.045f, 0.045f, br, bg, bb, metal, 0.15f)
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, -0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f, br, bg, bb, metal, 0.15f)
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f, br, bg, bb, metal, 0.15f)
-        // Collar ring
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.01f, 0f, 0.09f, 0.04f, 0.06f, 0.86f, 0.66f, 0.22f, metal, 0.12f)
-        // Long shaft
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, -0.14f, 0f, 0.048f, 0.30f, 0.048f, br, bg, bb, metal, 0.15f)
-        // Key bit (two asymmetric teeth)
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.075f, -0.22f, 0f, 0.11f, 0.045f, 0.042f, br, bg, bb, metal, 0.15f)
-        emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.06f, -0.285f, 0f, 0.085f, 0.042f, 0.042f, 0.86f, 0.68f, 0.24f, metal, 0.15f)
+        droppedCryptKeyMesh?.let { lit.drawBatched(it, stack[0], vpMatrix, heroTex.plateSteel, 1f, 1f, 1f, 0.88f, 0.15f) }
     }
 
     private fun drawFlask(lit: LitProgram, vpMatrix: FloatArray, flash: Float) {

@@ -238,16 +238,39 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     private var settingsReturnRoute: ScreenRoute = ScreenRoute.CAMP
+    private var settingsReturnOverlay: GameOverlay = GameOverlay.None
 
     fun openSettingsFrom(from: ScreenRoute) {
+        if (_overlay.value is GameOverlay.Settings && _route.value == ScreenRoute.GAME) return
         settingsReturnRoute = from
+        settingsReturnOverlay = if (from == ScreenRoute.GAME) _overlay.value else GameOverlay.None
+        simulation.paused = true
+        soundSynth.pauseTorchLoop()
+        inputState.clearAll()
         _devMenuOpen.value = false
-        _route.value = ScreenRoute.SETTINGS
+        if (from != ScreenRoute.GAME) {
+            _hud.value = simulation.buildHudSnapshot(
+                includeLevel1Debug = _debugLevel1Enabled.value
+            ) { _, _, _ -> null }
+        }
+        _overlay.value = GameOverlay.Settings
+        _route.value = ScreenRoute.GAME
     }
 
     fun exitSettings() {
         _devMenuOpen.value = false
-        _route.value = settingsReturnRoute
+        if (settingsReturnRoute == ScreenRoute.GAME) {
+            val restorePause = settingsReturnOverlay is GameOverlay.Pause
+            _overlay.value = if (restorePause) GameOverlay.Pause else GameOverlay.None
+            simulation.paused = restorePause
+            settingsReturnOverlay = GameOverlay.None
+            _route.value = ScreenRoute.GAME
+        } else {
+            _overlay.value = GameOverlay.None
+            simulation.paused = true
+            settingsReturnOverlay = GameOverlay.None
+            _route.value = settingsReturnRoute
+        }
     }
 
     fun openUpdateDialog() {
@@ -428,6 +451,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
 
     fun resetDevCategory(category: DevTuningCategory) {
         updateDevTuning(_devTuning.value.resetCategory(category))
+    }
+
+    fun updateCameraTuning(config: DevTuningConfig) {
+        val clean = config.sanitized()
+        _devTuning.value = clean
+        simulation.updateTuning(clean)
+    }
+
+    fun persistCameraTuning() {
+        tuningRepository.save(_devTuning.value)
+    }
+
+    fun resetCameraTuning() {
+        updateDevTuning(_devTuning.value.resetCategory(DevTuningCategory.CAMERA))
     }
 
     fun resetAllDevTuning() {
@@ -945,6 +982,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
     }
 
     fun closeOverlay() {
+        if (_overlay.value is GameOverlay.Settings) {
+            exitSettings()
+            return
+        }
         if (_overlay.value is GameOverlay.LevelUp || _overlay.value is GameOverlay.Summary) return
         _anvilNotice.value = null
         _overlay.value = GameOverlay.None

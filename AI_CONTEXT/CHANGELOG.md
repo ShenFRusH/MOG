@@ -1,5 +1,22 @@
 # Technical Changelog
 
+## 2026-12-28 — Live In-Game Camera Settings on Paused Level
+### Summary
+Updated Settings mode so entering Settings from Menu, Camp, or the in-game Pause overlay always opens the currently loaded 3D level paused (`simulation.paused = true`, torch audio paused, inputs cleared) with live camera controls visible over the unobstructed 3D viewport. Wired `DevTuningConfig.cameraSmoothUnits` into `IsometricGLRenderer` so every camera slider drives the live renderer immediately and persists via `DevTuningRepository`.
+
+### Code Changes
+- `app/src/main/java/com/example/model/GameModels.kt`: Added `GameOverlay.Settings`.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Wired `cfg.cameraSmoothUnits` into `followTau` (preserving default `0.15f` at `20` u.e.).
+- `app/src/main/java/com/example/viewmodel/GameViewModel.kt`: Updated `openSettingsFrom` / `exitSettings` / `closeOverlay` to open the loaded level paused with `GameOverlay.Settings` and restore prior route/`PauseOverlay`; added `updateCameraTuning`, `persistCameraTuning`, and `resetCameraTuning`.
+- `app/src/main/java/com/example/ui/screens/SettingsScreen.kt`: Added `liveCameraPreview` bottom-docked translucent mode (`Камера` / `Прочее` tabs, height toggle, «На паузе» badge, all 7 live camera sliders with active FOV orientation badge, «Сбросить камеру») and included Camera settings in standalone fallback mode.
+- `app/src/main/java/com/example/ui/screens/GameOverlays.kt`: Added «Настройки» button (`pause_settings_button`) in `PauseOverlay`.
+- `app/src/main/java/com/example/ui/screens/GameScreen.kt` & `app/src/main/java/com/example/MainActivity.kt`: Wired `GameOverlay.Settings` and hid HUD, vignette, damage flash, floating numbers, and Level 1 note while Settings is open.
+- `app/src/main/res/values/strings.xml`: Added Russian strings for camera settings and pause menu entry.
+
+### Verification
+- `compile_applet` & `lint_applet`: Executed after final edits.
+- Gradle APK build (`assembleDebug`) & Android device runtime check: Requires GitHub Actions CI + Android device verification.
+
 ## 2026-12-28 — Static Directional Wall Heights, Corridor Turn Transitions & Low Wall Caps (`v1.3.7-catacombs`)
 ### Summary
 Replaced both dynamic cutaway walls and the previous passage-face-only/black-void experiment on Level 2 (Catacombs) with a static spawn-locked wall architecture (`CatacombWallLayout` + `CatacombMeshBuilder`): `+X/-Y` straight walls at `2.5 m` (inward normal, no top cap), `-X/+Y` straight walls at `1.2 m` (outward normal, reversed winding, `0.22 m` top cap), general `(incomingDir D, turnSign)` corridor turn rules across all 4 axes (3 m smooth `2.5→1.2 m` inner corner ramp, `1.5 m` outer corner approach with sharp `2.5 m` corner jump), `min`-candidate junction continuity across T-junctions/4-way crosses/dead-ends, unchanged physical tile collision, and a live «Показать категории стен» debug toggle. Kept `HeroSkinnedBoneMath.kt` hero visibility fix intact and bumped `app.versionPatch` (`6` -> `7`).

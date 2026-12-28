@@ -51,6 +51,7 @@ import com.example.game.TreeData
 import com.example.game.TreeSpecies
 import com.example.game.LocationLoadStateMachine
 import com.example.game.WolfRole
+import com.example.model.DevTuningConfig
 import com.example.model.EnemyKind
 import com.example.model.HudSnapshot
 import com.example.model.ItemRarity
@@ -876,9 +877,11 @@ class IsometricGLRenderer(
                 camVelZ = 0f
                 camInitialized = true
             } else {
-                val (nx, vx) = LocomotionProfile.criticallyDampedStep(camX, renderHeroX, camVelX, dbg.cameraFollowTauSec, dt)
-                val (nz, vz) = LocomotionProfile.criticallyDampedStep(camZ, renderHeroZ, camVelZ, dbg.cameraFollowTauSec, dt)
-                val (ny, vy) = LocomotionProfile.criticallyDampedStep(camY, camTargetY, camVelY, dbg.cameraFollowTauSec, dt)
+                val followTau = (dbg.cameraFollowTauSec * (DevTuningConfig.BASE_UNITS.toFloat() / cfg.cameraSmoothUnits.coerceAtLeast(1)))
+                    .coerceIn(0.03f, 0.90f)
+                val (nx, vx) = LocomotionProfile.criticallyDampedStep(camX, renderHeroX, camVelX, followTau, dt)
+                val (nz, vz) = LocomotionProfile.criticallyDampedStep(camZ, renderHeroZ, camVelZ, followTau, dt)
+                val (ny, vy) = LocomotionProfile.criticallyDampedStep(camY, camTargetY, camVelY, followTau, dt)
                 camX = nx; camVelX = vx
                 camZ = nz; camVelZ = vz
                 camY = ny; camVelY = vy

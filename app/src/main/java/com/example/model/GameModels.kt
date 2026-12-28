@@ -1020,6 +1020,7 @@ data class RunSummaryData(
 sealed interface GameOverlay {
     data object None : GameOverlay
     data object Pause : GameOverlay
+    data object Settings : GameOverlay
     data class Inventory(val state: InventoryState) : GameOverlay
     data class LevelUp(val offer: LevelUpOffer) : GameOverlay
     data class Anvil(val state: AnvilState) : GameOverlay

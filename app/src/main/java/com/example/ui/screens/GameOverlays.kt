@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material3.Icon
@@ -328,6 +329,7 @@ private fun AnvilActionRow(
 @Composable
 fun PauseOverlay(
     onResume: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenDevMenu: () -> Unit,
     onSaveAndExit: () -> Unit,
     onAbandon: () -> Unit,
@@ -359,6 +361,14 @@ fun PauseOverlay(
                 icon = Icons.Filled.PlayArrow,
                 modifier = Modifier.fillMaxWidth(),
                 tag = "pause_resume_button"
+            )
+            Spacer(Modifier.height(10.dp))
+            IronSecondaryButton(
+                text = stringResource(R.string.pause_settings),
+                onClick = onOpenSettings,
+                icon = Icons.Filled.Settings,
+                modifier = Modifier.fillMaxWidth(),
+                tag = "pause_settings_button"
             )
             Spacer(Modifier.height(10.dp))
             IronSecondaryButton(

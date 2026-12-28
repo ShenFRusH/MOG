@@ -142,7 +142,11 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 qualityMode = qualityMode,
                 onUpdateQualityMode = viewModel::updateQualityMode,
                 availableUpdateVersion = availableUpdateVersion,
-                onOpenUpdate = viewModel::openUpdateDialog
+                onOpenUpdate = viewModel::openUpdateDialog,
+                cameraConfig = devTuning,
+                onUpdateCamera = viewModel::updateCameraTuning,
+                onPersistCamera = viewModel::persistCameraTuning,
+                onResetCamera = viewModel::resetCameraTuning
             )
             ScreenRoute.GAME -> {
                 val hud by viewModel.hud.collectAsStateWithLifecycle()
@@ -212,7 +216,19 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 loadStateMachine = viewModel.locationLoadStateMachine,
                 onRetryLocationLoad = viewModel::retryLocationLoad,
                 gles3UnsupportedReason = gles3UnsupportedReason,
-                onGles3Unsupported = viewModel::onGles3Unsupported
+                onGles3Unsupported = viewModel::onGles3Unsupported,
+                settings = settings,
+                cameraConfig = devTuning,
+                onUpdateSettings = viewModel::updateSettings,
+                onUpdateCameraTuning = viewModel::updateCameraTuning,
+                onPersistCameraTuning = viewModel::persistCameraTuning,
+                onResetCameraTuning = viewModel::resetCameraTuning,
+                onResetProgress = viewModel::resetAllProgress,
+                onUpdateQualityMode = viewModel::updateQualityMode,
+                availableUpdateVersion = availableUpdateVersion,
+                onOpenUpdate = viewModel::openUpdateDialog,
+                onOpenSettings = { viewModel.openSettingsFrom(ScreenRoute.GAME) },
+                onExitSettings = viewModel::exitSettings
                 )
             }
         }

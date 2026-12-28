@@ -84,7 +84,9 @@ import com.example.game.QualityMode
 import com.example.gl.HeroPreviewController
 import com.example.gl.IsometricGameView
 import com.example.gl.SoakTestLogger
+import com.example.data.AppSettingsEntity
 import com.example.model.CatacombMapSnapshot
+import com.example.model.DevTuningConfig
 import com.example.model.FloatingTextKind
 import com.example.model.GameOverlay
 import com.example.model.HeroOrigin
@@ -187,7 +189,19 @@ fun GameScreen(
     loadStateMachine: LocationLoadStateMachine = remember { LocationLoadStateMachine() },
     onRetryLocationLoad: () -> Unit = {},
     gles3UnsupportedReason: String? = null,
-    onGles3Unsupported: (String) -> Unit = {}
+    onGles3Unsupported: (String) -> Unit = {},
+    settings: AppSettingsEntity = AppSettingsEntity(),
+    cameraConfig: DevTuningConfig = DevTuningConfig.DEFAULT,
+    onUpdateSettings: (AppSettingsEntity) -> Unit = {},
+    onUpdateCameraTuning: (DevTuningConfig) -> Unit = {},
+    onPersistCameraTuning: () -> Unit = {},
+    onResetCameraTuning: () -> Unit = {},
+    onResetProgress: () -> Unit = {},
+    onUpdateQualityMode: (QualityMode) -> Unit = {},
+    availableUpdateVersion: String? = null,
+    onOpenUpdate: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onExitSettings: () -> Unit = {}
 ) {
     BackHandler(enabled = overlay is GameOverlay.None) {
         onOpenPause()
@@ -203,6 +217,7 @@ fun GameScreen(
         val isCompactPortrait = maxWidth < 520.dp
         val isNarrowPhone = maxWidth < 400.dp
         val isInventoryOpen = overlay is GameOverlay.Inventory
+        val isSettingsOpen = overlay is GameOverlay.Settings
         val heroPreview = remember { HeroPreviewController() }
         SideEffect { heroPreview.active = isInventoryOpen }
         LaunchedEffect(isInventoryOpen) {
@@ -227,22 +242,24 @@ fun GameScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Subtle atmospheric corner vignette
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.55f to Color.Transparent,
-                            1.0f to ObsidianVoid.copy(alpha = 0.52f)
+        // Subtle atmospheric corner vignette (hidden during live camera settings for a clear view)
+        if (!isSettingsOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.55f to Color.Transparent,
+                                1.0f to ObsidianVoid.copy(alpha = 0.52f)
+                            )
                         )
                     )
-                )
-        )
+            )
+        }
 
         // Crimson damage flash vignette
-        if (!isInventoryOpen && hud.damageFlashAlpha > 0.01f) {
+        if (!isInventoryOpen && !isSettingsOpen && hud.damageFlashAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -258,7 +275,7 @@ fun GameScreen(
         }
 
         // World-space projected floating damage & pickup numbers
-        if (!isInventoryOpen) hud.floatingTexts.forEach { ft ->
+        if (!isInventoryOpen && !isSettingsOpen) hud.floatingTexts.forEach { ft ->
             val color = when (ft.kind) {
                 FloatingTextKind.DAMAGE -> ParchmentInk
                 FloatingTextKind.CRIT -> BrassBright
@@ -282,7 +299,7 @@ fun GameScreen(
         }
 
         // HUD Overlay Layer
-        if (overlay !is GameOverlay.Summary && !isInventoryOpen) {
+        if (overlay !is GameOverlay.Summary && !isInventoryOpen && !isSettingsOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -995,11 +1012,29 @@ fun GameScreen(
             GameOverlay.None -> Unit
             GameOverlay.Pause -> PauseOverlay(
                 onResume = onCloseOverlay,
+                onOpenSettings = onOpenSettings,
                 onOpenDevMenu = onOpenDevMenu,
                 onSaveAndExit = onSaveAndExit,
                 onAbandon = onAbandonRun,
                 debugLevel1Enabled = debugLevel1Enabled,
                 onToggleDebugLevel1 = onToggleDebugLevel1
+            )
+            GameOverlay.Settings -> SettingsScreen(
+                settings = settings,
+                onUpdateSettings = onUpdateSettings,
+                onResetProgress = onResetProgress,
+                onBack = onExitSettings,
+                debugLevel1Enabled = debugLevel1Enabled,
+                onToggleDebugLevel1 = onToggleDebugLevel1,
+                qualityMode = qualityMode,
+                onUpdateQualityMode = onUpdateQualityMode,
+                availableUpdateVersion = availableUpdateVersion,
+                onOpenUpdate = onOpenUpdate,
+                liveCameraPreview = true,
+                cameraConfig = cameraConfig,
+                onUpdateCamera = onUpdateCameraTuning,
+                onPersistCamera = onPersistCameraTuning,
+                onResetCamera = onResetCameraTuning
             )
             is GameOverlay.Inventory -> InventoryOverlay(
                 state = overlay.state,
@@ -1032,7 +1067,7 @@ fun GameScreen(
         }
 
         // Level 1 parchment scrap-of-paper intro note
-        if (hud.level1NoteVisible) {
+        if (hud.level1NoteVisible && !isSettingsOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

@@ -51,6 +51,22 @@
     <string name="settings_reset_button">Сбросить весь прогресс</string>
     <string name="settings_reset_title">Стереть все сохранения?</string>
     <string name="settings_reset_body">Золото, руда, улучшения кузницы, хроника и текущий спуск будут удалены без возможности восстановления.</string>
+    <string name="settings_paused_badge">На паузе</string>
+    <string name="settings_tab_camera">Камера</string>
+    <string name="settings_tab_other">Прочее</string>
+    <string name="settings_camera_section">Камера</string>
+    <string name="settings_camera_hint">Игра на паузе — изменения применяются к загруженному уровню сразу. Плавность и тряска заметны в движении и бою.</string>
+    <string name="settings_camera_zoom">Отдаление</string>
+    <string name="settings_camera_dist">Гориз. смещение</string>
+    <string name="settings_camera_height">Высота камеры</string>
+    <string name="settings_camera_fov_portrait">FOV (портрет)</string>
+    <string name="settings_camera_fov_landscape">FOV (альбом)</string>
+    <string name="settings_camera_active_badge">активен</string>
+    <string name="settings_camera_smooth">Плавность следования</string>
+    <string name="settings_camera_shake">Сила тряски</string>
+    <string name="settings_camera_reset">Сбросить камеру</string>
+    <string name="settings_panel_expand">Выше</string>
+    <string name="settings_panel_collapse">Ниже</string>
 
     <!-- HUD & Controls -->
     <string name="hud_floor_format">Этаж %1$d · %2$s</string>
@@ -117,6 +133,7 @@
 
     <string name="pause_title">Передышка</string>
     <string name="pause_resume">Продолжить бой</string>
+    <string name="pause_settings">Настройки</string>
     <string name="pause_save_camp">Сохранить и в лагерь</string>
     <string name="pause_abandon">Завершить спуск</string>
 

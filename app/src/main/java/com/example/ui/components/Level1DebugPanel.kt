@@ -903,6 +903,13 @@ fun CatacombUnifiedDebugContent(
             ) { enabled ->
                 onUpdateLevel1DebugState(level1DebugState.copy(perfEnemySkinned = enabled))
             }
+            DebugSwitchRow(
+                label = "Скиннинг героя (1 DC)",
+                checked = level1DebugState.perfHeroSkinned,
+                tag = "debug_hero_skinned"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(perfHeroSkinned = enabled))
+            }
         }
 
         // Section 5: Fine-tuning Catacombs lighting, SDF occlusion, shadows, flames & walls
@@ -1615,10 +1622,22 @@ private fun CatacombPerfDiagCard(
                     pm.totalDrawCalls, pm.totalTriangles, pm.activeDynamicLights
                 )
             )
+            val sumDc = pm.catacombChunkDrawCalls + pm.catacombDynamicObsDrawCalls +
+                pm.catacombEnemiesDrawCalls + pm.catacombTorchDrawCalls + pm.catacombPropsDrawCalls +
+                pm.catacombChestsDrawCalls + pm.catacombShovelsDrawCalls + pm.catacombHeroDrawCalls +
+                pm.catacombProjPartDrawCalls + pm.catacombLootDrawCalls + pm.catacombUiDrawCalls +
+                pm.shadowDrawCalls + pm.transparentDrawCalls + pm.fogDrawCalls +
+                pm.overlaysDrawCalls + pm.catacombOtherDrawCalls
+            val sumTri = pm.catacombChunkTris + pm.catacombDynamicObsTris +
+                pm.catacombEnemiesTris + pm.catacombTorchTris + pm.catacombPropsTris +
+                pm.catacombChestsTris + pm.catacombShovelsTris + pm.catacombHeroTris +
+                pm.catacombProjPartTris + pm.catacombLootTris + pm.catacombUiTris +
+                pm.shadowTris + pm.transparentTris + pm.fogTris +
+                pm.overlaysTris + pm.catacombOtherTris
             append(
                 String.format(
                     Locale.US,
-                    "DC/Tri: Chunks=%d/%d(%d) Obs=%d/%d(%d) Enemies=%d/%d(%d) Torch=%d/%d(%d) Props=%d/%d(%d) Chests=%d/%d Shovels=%d/%d Hero=%d/%d Proj/Part=%d/%d Loot=%d/%d UI3D=%d/%d\n",
+                    "DC/Tri: Chunks=%d/%d(%d) Obs=%d/%d(%d) Enemies=%d/%d(%d) Torch=%d/%d(%d) Props=%d/%d(%d) Chests=%d/%d Shovels=%d/%d Hero=%d/%d Proj/Part=%d/%d Loot=%d/%d UI3D=%d/%d Shadow=%d/%d Trn=%d/%d Fog=%d/%d Ovl=%d/%d Other=%d/%d [Sum=%d/%d]\n",
                     pm.catacombChunkDrawCalls, pm.catacombChunkTris, pm.catacombChunksVisible,
                     pm.catacombDynamicObsDrawCalls, pm.catacombDynamicObsTris, pm.catacombDynamicObsVisible,
                     pm.catacombEnemiesDrawCalls, pm.catacombEnemiesTris, pm.catacombEnemiesVisible,
@@ -1629,7 +1648,13 @@ private fun CatacombPerfDiagCard(
                     pm.catacombHeroDrawCalls, pm.catacombHeroTris,
                     pm.catacombProjPartDrawCalls, pm.catacombProjPartTris,
                     pm.catacombLootDrawCalls, pm.catacombLootTris,
-                    pm.catacombUiDrawCalls, pm.catacombUiTris
+                    pm.catacombUiDrawCalls, pm.catacombUiTris,
+                    pm.shadowDrawCalls, pm.shadowTris,
+                    pm.transparentDrawCalls, pm.transparentTris,
+                    pm.fogDrawCalls, pm.fogTris,
+                    pm.overlaysDrawCalls, pm.overlaysTris,
+                    pm.catacombOtherDrawCalls, pm.catacombOtherTris,
+                    sumDc, sumTri
                 )
             )
             append(
@@ -1749,6 +1774,26 @@ private fun CatacombPerfDiagCard(
                         pm.catacombProjPartDrawCalls, pm.catacombProjPartTris,
                         pm.catacombLootDrawCalls, pm.catacombLootTris,
                         pm.catacombUiDrawCalls, pm.catacombUiTris
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+                val cardSumDc = pm.catacombChunkDrawCalls + pm.catacombDynamicObsDrawCalls +
+                    pm.catacombEnemiesDrawCalls + pm.catacombTorchDrawCalls + pm.catacombPropsDrawCalls +
+                    pm.catacombChestsDrawCalls + pm.catacombShovelsDrawCalls + pm.catacombHeroDrawCalls +
+                    pm.catacombProjPartDrawCalls + pm.catacombLootDrawCalls + pm.catacombUiDrawCalls +
+                    pm.shadowDrawCalls + pm.transparentDrawCalls + pm.fogDrawCalls +
+                    pm.overlaysDrawCalls + pm.catacombOtherDrawCalls
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Shadow %d/%d · Trn %d/%d · Fog %d/%d · Ovl %d/%d · Other %d/%d (Σ=%d)",
+                        pm.shadowDrawCalls, pm.shadowTris,
+                        pm.transparentDrawCalls, pm.transparentTris,
+                        pm.fogDrawCalls, pm.fogTris,
+                        pm.overlaysDrawCalls, pm.overlaysTris,
+                        pm.catacombOtherDrawCalls, pm.catacombOtherTris,
+                        cardSumDc
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                     color = AshLinen

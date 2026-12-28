@@ -144,9 +144,11 @@ class IsometricGLRenderer(
     private lateinit var enemyMeshes: EnemyMeshSet
     private lateinit var enemyRenderer: EnemyRenderer
     private lateinit var enemySkinnedCache: EnemySkinnedCache
+    private lateinit var heroSkinnedCache: HeroSkinnedCache
     private lateinit var envRenderer: EnvironmentPropRenderer
     private lateinit var weaponTrailRenderer: WeaponTrailRenderer
     private val heroAnimator = HeroAnimator()
+    private val torchTipClampOut = FloatArray(3)
 
     private var dungeonMeshes: GreyboxMeshSet? = null
     private var cemeteryMeshes: CemeteryMeshSet? = null
@@ -474,6 +476,7 @@ class IsometricGLRenderer(
         skinnedLit = SkinnedLitProgram()
         skinnedShadowProgram = SkinnedShadowProgram()
         enemySkinnedCache = EnemySkinnedCache(context, heroTextures, skinnedLit)
+        heroSkinnedCache = HeroSkinnedCache(heroTextures, skinnedLit)
         weaponTrailRenderer = WeaponTrailRenderer()
 
         builtGenerationId = -1L
@@ -1250,7 +1253,8 @@ class IsometricGLRenderer(
                     (if (dbg.perfMergedTrees) 16 else 0) or
                     (if (dbg.perfMergedFence) 32 else 0) or
                     (if (dbg.perfStaticBatching) 64 else 0) or
-                    (if (dbg.perfEnemySkinned) 128 else 0)
+                    (if (dbg.perfEnemySkinned) 128 else 0) or
+                    (if (dbg.perfHeroSkinned) 256 else 0)
                 if (flagsHash != lastShadowFlagsHash) {
                     shadowDirty = true
                     lastShadowFlagsHash = flagsHash
@@ -1448,7 +1452,7 @@ class IsometricGLRenderer(
                 occSmoothHi = if (isCatacombs) catLight.occSmoothHi else 0.12f,
                 occMaxSteps = if (isCatacombs) catLight.occMaxSteps else 10,
                 fillLightScale = if (isCatacombs) catLight.fillLightScale else -1f,
-                syncSkinned = !isLevel1 && dbg.perfEnemySkinned
+                syncSkinned = dbg.perfHeroSkinned || (!isLevel1 && dbg.perfEnemySkinned)
             )
 
             var visibleCount = 0
@@ -2082,11 +2086,13 @@ class IsometricGLRenderer(
             // Articulated Hero (strictly untouched by cutaway and always uOpacity = 1.0)
             val heroStartDc = if (isCatacombs) lit.drawCalls else 0
             val heroStartTri = if (isCatacombs) lit.triangleCount else 0
+            val skHeroStartDc = if (isCatacombs) skinnedLit.drawCalls else 0
+            val skHeroStartTri = if (isCatacombs) skinnedLit.triangleCount else 0
             drawHero(heroPose, dt, heroGroundY, renderHeroX, renderHeroZ, renderHeroYaw)
             visibleCount++
             if (isCatacombs) {
-                perfProfiler.catacombHeroDrawCalls = lit.drawCalls - heroStartDc
-                perfProfiler.catacombHeroTris = lit.triangleCount - heroStartTri
+                perfProfiler.catacombHeroDrawCalls = (lit.drawCalls - heroStartDc) + (skinnedLit.drawCalls - skHeroStartDc)
+                perfProfiler.catacombHeroTris = (lit.triangleCount - heroStartTri) + (skinnedLit.triangleCount - skHeroStartTri)
             }
 
             // Articulated Enemies & Bosses (reuses single-pass frustum + distance visibility cache)
@@ -3101,6 +3107,7 @@ class IsometricGLRenderer(
         val origZ = hero.z
         val origYaw = hero.yaw
         val origFlash = hero.hitFlash
+        val previewSkinned = level1DebugState.perfHeroSkinned
         try {
             hero.x = 0f
             hero.z = 0f
@@ -3116,7 +3123,21 @@ class IsometricGLRenderer(
                 try {
                     drawCylinder(0f, -0.045f, 0f, 0.94f, 0.09f, textures.stoneFloor, 1f, 1f, 1f, 0f)
                     drawCylinder(0f, -0.125f, 0f, 1.14f, 0.07f, textures.stoneWall, 1f, 1f, 1f, 0f)
-                    heroRenderer.draw(lit, activeVp, textures, simulation, previewPose)
+                    if (previewSkinned) {
+                        skinnedLit.activeShadowProgram = skinnedShadowProgram
+                        GLES30.glUseProgram(skinnedShadowProgram.programId)
+                        try {
+                            heroRenderer.draw(
+                                lit, activeVp, textures, simulation, previewPose,
+                                skinnedLit = skinnedLit, skinnedCache = heroSkinnedCache, useSkinned = true
+                            )
+                        } finally {
+                            skinnedLit.activeShadowProgram = null
+                            GLES30.glUseProgram(shadowMap.program.programId)
+                        }
+                    } else {
+                        heroRenderer.draw(lit, activeVp, textures, simulation, previewPose)
+                    }
                 } finally {
                     lit.activeShadowProgram = null
                     activeVp = vpMatrix
@@ -3222,7 +3243,8 @@ class IsometricGLRenderer(
                 ambR = 0.46f, ambG = 0.44f, ambB = 0.45f,
                 fogR = 0.055f, fogG = 0.048f, fogB = 0.044f,
                 fogStart = 45f, fogEnd = 90f,
-                shadowStrength = if (shadowMap.isAvailable) 0.58f else 0f
+                shadowStrength = if (shadowMap.isAvailable) 0.58f else 0f,
+                syncSkinned = previewSkinned
             )
 
             // Two-tier carved stone pedestal with tarnished brass rim
@@ -3231,7 +3253,21 @@ class IsometricGLRenderer(
             drawCylinder(0f, -0.125f, 0f, 1.16f, 0.07f, textures.stoneWall, 0.50f, 0.47f, 0.44f, 0.06f)
 
             // Live articulated warrior in currently equipped armor, helm, weapon, and shield
-            heroRenderer.draw(lit, vpMatrix, textures, simulation, previewPose)
+            if (previewSkinned) {
+                GLES30.glUseProgram(skinnedLit.programId)
+                skinnedLit.invalidateMaterialCache()
+                try {
+                    heroRenderer.draw(
+                        lit, vpMatrix, textures, simulation, previewPose,
+                        skinnedLit = skinnedLit, skinnedCache = heroSkinnedCache, useSkinned = true
+                    )
+                } finally {
+                    GLES30.glUseProgram(lit.programId)
+                    lit.invalidateMaterialCache()
+                }
+            } else {
+                heroRenderer.draw(lit, vpMatrix, textures, simulation, previewPose)
+            }
 
             // Soft boot contact shadow on the pedestal top
             GLES30.glUseProgram(unlit.programId)
@@ -3343,7 +3379,7 @@ class IsometricGLRenderer(
             fogStart = 60f, fogEnd = 110f,
             shadowStrength = if (shadowMap.isAvailable) 0.48f else 0f,
             heroY = heroY,
-            syncSkinned = dbg.perfEnemySkinned
+            syncSkinned = dbg.perfEnemySkinned || dbg.perfHeroSkinned
         )
 
         dungeonMeshes?.let { dm ->
@@ -3892,7 +3928,21 @@ class IsometricGLRenderer(
                     }
                 }
             }
-            heroRenderer.draw(lit, activeVp, textures, simulation, heroPose, heroY, heroX, heroZ, heroYaw)
+            if (dbg.perfHeroSkinned) {
+                skinnedLit.activeShadowProgram = skinnedShadowProgram
+                GLES30.glUseProgram(skinnedShadowProgram.programId)
+                try {
+                    heroRenderer.draw(
+                        lit, activeVp, textures, simulation, heroPose, heroY, heroX, heroZ, heroYaw,
+                        skinnedLit = skinnedLit, skinnedCache = heroSkinnedCache, useSkinned = true
+                    )
+                } finally {
+                    skinnedLit.activeShadowProgram = null
+                    GLES30.glUseProgram(shadowMap.program.programId)
+                }
+            } else {
+                heroRenderer.draw(lit, activeVp, textures, simulation, heroPose, heroY, heroX, heroZ, heroYaw)
+            }
         } finally {
             lit.activeShadowProgram = null
             activeVp = vpMatrix
@@ -4791,7 +4841,40 @@ class IsometricGLRenderer(
         renderZ: Float = simulation.hero.z,
         renderYaw: Float = simulation.hero.yaw
     ) {
-        heroRenderer.draw(lit, vpMatrix, textures, simulation, pose, groundY, renderX, renderZ, renderYaw)
+        val useSkinned = level1DebugState.perfHeroSkinned
+        if (useSkinned) {
+            GLES30.glUseProgram(skinnedLit.programId)
+            skinnedLit.invalidateMaterialCache()
+            try {
+                heroRenderer.draw(
+                    lit, vpMatrix, textures, simulation, pose, groundY, renderX, renderZ, renderYaw,
+                    skinnedLit = skinnedLit, skinnedCache = heroSkinnedCache, useSkinned = true
+                )
+            } finally {
+                GLES30.glUseProgram(lit.programId)
+                lit.invalidateMaterialCache()
+            }
+        } else {
+            heroRenderer.draw(lit, vpMatrix, textures, simulation, pose, groundY, renderX, renderZ, renderYaw)
+        }
+        if (heroRenderer.hasTorchTip) {
+            if (heroAnimator.clampTorchTip(
+                    floor = simulation.floor,
+                    heroX = renderX,
+                    heroY = groundY,
+                    heroZ = renderZ,
+                    tipX = heroRenderer.torchTipX,
+                    tipY = heroRenderer.torchTipY,
+                    tipZ = heroRenderer.torchTipZ,
+                    dt = dt,
+                    outTip3 = torchTipClampOut
+                )
+            ) {
+                heroRenderer.overrideTorchTip(torchTipClampOut[0], torchTipClampOut[1], torchTipClampOut[2])
+            }
+        } else {
+            heroAnimator.resetTorchWallClearance()
+        }
         weaponTrailRenderer.update(
             pose = pose,
             heroRenderer = heroRenderer,

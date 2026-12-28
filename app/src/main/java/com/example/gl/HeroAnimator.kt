@@ -1173,6 +1173,24 @@ class HeroAnimator {
         return pose
     }
 
+    /** Clamps the rendered torch flame tip away from nearby walls/obstacles using the shared [armSolver]. */
+    fun clampTorchTip(
+        floor: com.example.game.DungeonFloor,
+        heroX: Float,
+        heroY: Float,
+        heroZ: Float,
+        tipX: Float,
+        tipY: Float,
+        tipZ: Float,
+        dt: Float,
+        outTip3: FloatArray
+    ): Boolean = armSolver.clampTorchTipToWalls(floor, heroX, heroY, heroZ, tipX, tipY, tipZ, dt, outTip3)
+
+    /** Resets temporal smoothing for torch wall-clearance clamping when the torch is stowed. */
+    fun resetTorchWallClearance() {
+        armSolver.resetTorchWallClearance()
+    }
+
     // =========================================================================
     // Seamless 3-Variation Sword Combo (Left Arm = Weapon, Right Arm = Shield)
     // Hit 1: Windup -> mid-torso descending diagonal cut (L->R, higher to lower)

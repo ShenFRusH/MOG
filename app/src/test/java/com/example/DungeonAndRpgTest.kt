@@ -2920,6 +2920,68 @@ class DungeonAndRpgTest {
     }
 
     @Test
+    fun torchTipWallClearanceClampsAndRecoversSmoothly() {
+        val solver = com.example.game.ArmCollisionSolver()
+        val outTip = FloatArray(3)
+        val openFloor = makeFloorWithObstacles(emptyList())
+
+        // 1. Far from any wall: no clamping and exact raw coordinates preserved
+        val unchanged = solver.clampTorchTipToWalls(
+            floor = openFloor,
+            heroX = 12.0f, heroY = 0f, heroZ = 12.0f,
+            tipX = 12.2f, tipY = 1.6f, tipZ = 12.6f,
+            dt = 0.016f, outTip3 = outTip
+        )
+        assertFalse("Open space must not clamp torch tip", unchanged)
+        assertEquals(12.2f, outTip[0], 1e-5f)
+        assertEquals(1.6f, outTip[1], 1e-5f)
+        assertEquals(12.6f, outTip[2], 1e-5f)
+
+        // 2. Wall ahead (front face at z = 12.60f): raw tip at z = 12.80f is pulled back >= 0.30m clear
+        val frontWall = ObstacleSim(10, ObstacleKind.WALL_SEGMENT, x = 12.0f, z = 12.85f, halfW = 3.0f, halfD = 0.25f, height = 2.6f)
+        val wallFloor = makeFloorWithObstacles(listOf(frontWall))
+        val clamped = solver.clampTorchTipToWalls(
+            floor = wallFloor,
+            heroX = 12.0f, heroY = 0f, heroZ = 12.0f,
+            tipX = 12.0f, tipY = 1.6f, tipZ = 12.80f,
+            dt = 0.016f, outTip3 = outTip
+        )
+        assertTrue("Torch tip inside/near wall must be clamped", clamped)
+        val clampedZ = outTip[2]
+        assertTrue(
+            "Clamped tip ($clampedZ) must keep >= 0.30m clearance from wall face z=12.60",
+            clampedZ <= 12.60f - com.example.game.ArmCollisionSolver.TORCH_WALL_CLEARANCE_M + 0.03f
+        )
+
+        // 3. Stepping away from wall: smooth ~0.15s recovery (no single-frame snap back)
+        val midRecover = solver.clampTorchTipToWalls(
+            floor = openFloor,
+            heroX = 12.0f, heroY = 0f, heroZ = 12.0f,
+            tipX = 12.0f, tipY = 1.6f, tipZ = 12.80f,
+            dt = 0.016f, outTip3 = outTip
+        )
+        assertTrue("Recovery must remain active immediately after moving away", midRecover)
+        assertTrue("Recovery step must move smoothly (${outTip[2]} between $clampedZ and 12.80)", outTip[2] > clampedZ && outTip[2] < 12.75f)
+        repeat(80) {
+            solver.clampTorchTipToWalls(openFloor, 12.0f, 0f, 12.0f, 12.0f, 1.6f, 12.80f, 0.016f, outTip)
+        }
+        assertEquals(12.80f, outTip[2], 0.01f)
+
+        // 4. Thin prison bar between hero and raw tip is caught by ray sampling
+        solver.resetTorchWallClearance()
+        val bar = ObstacleSim(11, ObstacleKind.IRON_FENCE, x = 12.0f, z = 12.45f, halfW = 1.5f, halfD = 0.05f, height = 2.6f)
+        val barFloor = makeFloorWithObstacles(listOf(bar))
+        val barClamped = solver.clampTorchTipToWalls(
+            floor = barFloor,
+            heroX = 12.0f, heroY = 0f, heroZ = 12.0f,
+            tipX = 12.0f, tipY = 1.6f, tipZ = 12.80f,
+            dt = 0.016f, outTip3 = outTip
+        )
+        assertTrue("Thin iron bar between hero and flame must clamp torch tip", barClamped)
+        assertTrue("Flame tip (${outTip[2]}) must stay on hero side of bar face z=12.40", outTip[2] <= 12.40f)
+    }
+
+    @Test
     fun verticalMovementHandlesCurbsLedgesStairsRampsAndJumping() {
         var nowMs = 1_000L
         val input = InputState(clockMs = { nowMs })

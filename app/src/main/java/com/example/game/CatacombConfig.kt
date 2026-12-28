@@ -256,6 +256,7 @@ data class CatacombDebugConfig(
         diffF(l1Body, "packRingRadiusM", level1State.packRingRadiusM, defL1.packRingRadiusM)
         diffB(l1Body, "perfStaggeredAi", level1State.perfStaggeredAi, defL1.perfStaggeredAi)
         diffB(l1Body, "perfEnemySkinned", level1State.perfEnemySkinned, defL1.perfEnemySkinned)
+        diffB(l1Body, "perfHeroSkinned", level1State.perfHeroSkinned, defL1.perfHeroSkinned)
         diffB(l1Body, "showPackDebug", level1State.showPackDebug, defL1.showPackDebug)
 
         lines.add("// MOG Catacombs Debug Diff (seed = ${seed}L)")

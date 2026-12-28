@@ -39,6 +39,9 @@ class ArmCollisionSolver {
     private var lastHeroX = 0f
     private var lastHeroZ = 0f
     private var hasLastPos = false
+    private var hasColliderCache = false
+    private var smoothTorchPitchBackDeg = 0f
+    private var smoothTorchTipScale = 1f
 
     // Output pose adjustments written by solve()
     var outLeftArmPitch = 0f
@@ -82,6 +85,15 @@ class ArmCollisionSolver {
         leftFront = 0f; leftSide = 0f; leftRear = 0f
         rightFront = 0f; rightSide = 0f; rightRear = 0f
         hasLastPos = false
+        hasColliderCache = false
+        smoothTorchPitchBackDeg = 0f
+        smoothTorchTipScale = 1f
+    }
+
+    /** Clears temporal smoothing for torch wall-clearance clamping (e.g., when torch is extinguished). */
+    fun resetTorchWallClearance() {
+        smoothTorchPitchBackDeg = 0f
+        smoothTorchTipScale = 1f
     }
 
     fun solve(
@@ -164,6 +176,7 @@ class ArmCollisionSolver {
 
         // Collect colliders within ~2.3m once for both arms
         collectNearbyColliders(floor, heroX, heroZ, ignoreDestructibles = swingActive)
+        hasColliderCache = !swingActive
 
         val totalYawDeg = heroYawRad * RAD_TO_DEG + extraSpinYawDeg
         val totalYawRad = totalYawDeg * DEG_TO_RAD
@@ -233,6 +246,165 @@ class ArmCollisionSolver {
             maxElbowBendDeg = safeMaxElbow,
             dt = stepDt
         )
+
+        // 3. Torch-only flame-tip wall clearance: tilts torch shaft back slightly toward chest
+        //    without altering regular combat stance, shield, attacks, or walk animations.
+        if (holdingTorch) {
+            updateTorchPitchClearance(floor, heroX, heroY, heroZ, stepDt)
+        } else {
+            smoothTorchPitchBackDeg = 0f
+        }
+    }
+
+    private fun updateTorchPitchClearance(
+        floor: DungeonFloor,
+        heroX: Float,
+        heroY: Float,
+        heroZ: Float,
+        dt: Float
+    ) {
+        // Reconstruct right-hand wrist + torch matrix from final solved pose
+        matCopy(baseSpineMat, shoulderMat)
+        matTranslate(shoulderMat, 0.244f, 0.435f, 0f)
+        matCopy(shoulderMat, upperMat)
+        matRotateX(upperMat, outRightArmPitch)
+        matRotateZ(upperMat, outRightArmRoll)
+        matRotateY(upperMat, outRightArmYaw)
+        matCopy(upperMat, foreMat)
+        matTranslate(foreMat, 0f, -0.31f, 0f)
+        matRotateX(foreMat, outRightElbowPitch)
+        matCopy(foreMat, wristMat)
+        matTranslate(wristMat, 0f, -0.29f, 0f)
+        matCopy(wristMat, itemMat)
+        matTranslate(itemMat, 0.02f, -0.02f, 0.05f)
+        matRotateX(itemMat, 108f + outTorchPitchOffset)
+        matMulVec3(itemMat, 0f, TORCH_TIP_LOCAL_Y, 0f, ptScratch)
+
+        val tipX = ptScratch[0]
+        val tipY = ptScratch[1]
+        val tipZ = ptScratch[2]
+        queryNearestCollider(floor, tipX, tipY, tipY - heroY, tipZ, downReachM = 0.22f, ignoreDestructibles = false)
+        val tipDist = sdfOut[0]
+
+        var targetBackDeg = 0f
+        if (tipDist < TORCH_WALL_CLEARANCE_M) {
+            // Only tilt torch backward (-Z) when the wall/bar actually faces against the hero->tip vector
+            val dx = tipX - heroX
+            val dz = tipZ - heroZ
+            val dLen = sqrt(dx * dx + dz * dz)
+            val facingWall = if (dLen > 1e-4f) {
+                (dx / dLen) * sdfOut[1] + (dz / dLen) * sdfOut[2]
+            } else {
+                -1f
+            }
+            if (facingWall < -0.15f) {
+                val deficit = (TORCH_WALL_CLEARANCE_M - tipDist).coerceIn(0f, TORCH_WALL_CLEARANCE_M)
+                val align = ((-facingWall - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                targetBackDeg = (deficit / TORCH_WALL_CLEARANCE_M) * align * TORCH_MAX_BACK_TILT_DEG
+            }
+        }
+
+        if (dt > 0f) {
+            val rate = if (targetBackDeg > smoothTorchPitchBackDeg) TORCH_PULL_IN_RATE else 1f / TORCH_WALL_SMOOTH_TAU_SEC
+            smoothTorchPitchBackDeg += (targetBackDeg - smoothTorchPitchBackDeg) * dampAlpha(rate, dt)
+            if (targetBackDeg == 0f && smoothTorchPitchBackDeg < 0.05f) smoothTorchPitchBackDeg = 0f
+        } else {
+            smoothTorchPitchBackDeg = targetBackDeg
+        }
+
+        if (smoothTorchPitchBackDeg > 0f) {
+            outTorchPitchOffset -= smoothTorchPitchBackDeg
+        }
+    }
+
+    /**
+     * Checks the horizontal line from `(heroX, heroZ)` to `(tipX, tipZ)` using the existing
+     * SDF collider cache ([queryNearestCollider]) and pulls the torch flame tip back along
+     * the same line if it enters or approaches closer than [TORCH_WALL_CLEARANCE_M] to a wall,
+     * prison bar, or solid obstacle.
+     *
+     * Pull-in is immediate so the flame never visibly clips geometry; recovery when stepping
+     * away is smoothly damped over ~[TORCH_WALL_SMOOTH_TAU_SEC] s so the flame never snaps back.
+     */
+    fun clampTorchTipToWalls(
+        floor: DungeonFloor,
+        heroX: Float,
+        heroY: Float,
+        heroZ: Float,
+        tipX: Float,
+        tipY: Float,
+        tipZ: Float,
+        dt: Float,
+        outTip3: FloatArray
+    ): Boolean {
+        val dx = tipX - heroX
+        val dz = tipZ - heroZ
+        val spanSq = dx * dx + dz * dz
+        if (spanSq < 1e-6f) {
+            outTip3[0] = tipX; outTip3[1] = tipY; outTip3[2] = tipZ
+            return false
+        }
+
+        // Reuse the current frame's collider cache when already populated near the hero
+        if (!hasColliderCache || floor.generationId != lastGenId ||
+            (heroX - lastHeroX) * (heroX - lastHeroX) + (heroZ - lastHeroZ) * (heroZ - lastHeroZ) > 0.0025f
+        ) {
+            collectNearbyColliders(floor, heroX, heroZ, ignoreDestructibles = false)
+            lastGenId = floor.generationId
+            lastHeroX = heroX
+            lastHeroZ = heroZ
+            hasLastPos = true
+            hasColliderCache = true
+        }
+
+        val relY = tipY - heroY
+        var firstBlockedT = -1f
+        for (i in 1..TORCH_RAY_SAMPLES) {
+            val s = i.toFloat() / TORCH_RAY_SAMPLES.toFloat()
+            val sx = heroX + dx * s
+            val sz = heroZ + dz * s
+            queryNearestCollider(floor, sx, tipY, relY, sz, downReachM = 0.22f, ignoreDestructibles = false)
+            if (sdfOut[0] < TORCH_WALL_CLEARANCE_M) {
+                firstBlockedT = s
+                break
+            }
+        }
+
+        val targetScale: Float
+        if (firstBlockedT < 0f) {
+            targetScale = 1f
+        } else {
+            var lo = 0f
+            var hi = firstBlockedT
+            queryNearestCollider(floor, heroX, tipY, relY, heroZ, downReachM = 0.22f, ignoreDestructibles = false)
+            if (sdfOut[0] < TORCH_WALL_CLEARANCE_M) {
+                targetScale = 0f
+            } else {
+                for (iter in 0 until 5) {
+                    val mid = 0.5f * (lo + hi)
+                    queryNearestCollider(floor, heroX + dx * mid, tipY, relY, heroZ + dz * mid, downReachM = 0.22f, ignoreDestructibles = false)
+                    if (sdfOut[0] >= TORCH_WALL_CLEARANCE_M) lo = mid else hi = mid
+                }
+                targetScale = lo
+            }
+        }
+
+        val stepDt = dt.coerceIn(0f, 0.05f)
+        if (targetScale < smoothTorchTipScale || stepDt <= 0f) {
+            smoothTorchTipScale = targetScale
+        } else {
+            smoothTorchTipScale += (targetScale - smoothTorchTipScale) * dampAlpha(1f / TORCH_WALL_SMOOTH_TAU_SEC, stepDt)
+            if (targetScale == 1f && smoothTorchTipScale > 0.998f) smoothTorchTipScale = 1f
+        }
+
+        if (smoothTorchTipScale >= 1f) {
+            outTip3[0] = tipX; outTip3[1] = tipY; outTip3[2] = tipZ
+            return false
+        }
+        outTip3[0] = heroX + dx * smoothTorchTipScale
+        outTip3[1] = tipY
+        outTip3[2] = heroZ + dz * smoothTorchTipScale
+        return true
     }
 
     private fun collectNearbyColliders(
@@ -1159,6 +1331,14 @@ class ArmCollisionSolver {
     }
 
     companion object {
+        const val TORCH_WALL_CLEARANCE_M = 0.30f
+        const val TORCH_WALL_SMOOTH_TAU_SEC = 0.15f
+
+        private const val TORCH_TIP_LOCAL_Y = 0.56f
+        private const val TORCH_MAX_BACK_TILT_DEG = 38f
+        private const val TORCH_PULL_IN_RATE = 24f
+        private const val TORCH_RAY_SAMPLES = 4
+
         private const val HERO_RENDER_SCALE = 0.92f
         private const val MIN_BLOCKER_HEIGHT_M = 0.45f
         private const val DESIRED_CLEARANCE_M = 0.03f

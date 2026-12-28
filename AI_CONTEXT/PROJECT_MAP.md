@@ -28,7 +28,7 @@
     - `Shaders.kt` — GLSL `#version 300 es` programs: `LitProgram`, `SkinnedLitProgram`, `UnlitProgram`, `BatchedFlameProgram`, `TerrainProgram`, `GroundFogProgram`.
     - `ShadowMap.kt` — 512x512 24-bit RGB packed depth shadow FBO (`#version 300 es` `ShadowProgram` & `SkinnedShadowProgram`, `GL_RGBA8` + `GL_DEPTH_COMPONENT24`, strict `EGL_OPENGL_ES3_BIT_KHR` config chooser).
     - `MeshBuilder.kt`, `CatacombMeshBuilder.kt`, `BatchedGlMesh.kt`, `SkinnedGlMesh.kt`, `BatchedMeshBuilder.kt`, `StaticBatchChunk.kt` — GLES 3.0 VAO-backed meshes (including 56 B dual-bone `SkinnedGlMesh`), single shared Level 1 terrain GPU buffer, split CPU-prep (`prepareCpuData` / `prepareStaticBatchChunksCpu`) and incremental GL upload (`uploadPreparedChunk` / `uploadStaticBatchChunk`).
-    - `HeroMeshSet.kt`, `HeroRenderer.kt`, `HeroAnimator.kt`, `MotionMatchingAnimator.kt`, `HeroTextures.kt`, `GarrisonArmorMeshSet.kt`, `GarrisonArmorTextures.kt` — articulated hero meshes & animations.
+    - `HeroMeshSet.kt`, `HeroRenderer.kt`, `HeroAnimator.kt`, `MotionMatchingAnimator.kt`, `HeroTextures.kt`, `HeroSkinnedBoneMath.kt`, `HeroSkinnedCache.kt`, `GarrisonArmorMeshSet.kt`, `GarrisonArmorTextures.kt` — articulated hero meshes, animations, and 16-bone GPU skinning cache (`PERF_HERO_SKINNED`).
     - `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnemySkinnedCache.kt`, `SkinnedBoneMath.kt`, `EnvironmentPropRenderer.kt`, `WeaponTrailRenderer.kt` — NPC/wolf/prop/Catacomb obstacle meshes, GPU-skinned enemy atlas + 16-bone pose evaluator (`PERF_ENEMY_SKINNED`), & renderers (with VAO + `dispose()` on `WeaponTrailRenderer`).
     - `FenceMeshCache.kt`, `TreeMeshCache.kt`, `Level1SpatialGrid.kt`, `TerrainChunk.kt`, `TerrainChunkUtils.kt` — chunked spatial culling & instanced/merged geometry.
     - `StaticFogMaskBuilder.kt`, `WallLightMaskBuilder.kt`, `SharedEnvTorchFire.kt`, `PbrMapGenerator.kt`, `ProceduralTextures.kt`, `AssetLoader.kt` — SDF fog collision (`GL_RGBA8`) & single-channel wall light masks (`GL_R8`/`GL_RED`), batched torch fire, PBR texture synthesis & `.obj` loader.
@@ -41,6 +41,6 @@
   - `viewmodel/` — `GameViewModel.kt`.
 - `app/src/main/assets/` — PBR material/object PNG textures (`albedo` / `normal`).
 - `app/src/main/res/` — `strings.xml`, mipmaps, `cormorant_garamond.ttf`, `inter.ttf`, `torch_fire_loop.ogg`, XML configs.
-- `app/src/test/java/com/example/` — unit tests (`DungeonAndRpgTest`, `PbrAndShadowTest`, `StaticFogMaskBuilderTest`, `AssetLoaderObjTest`, `GameModelsJsonTest`, `InventoryLogicTest`, `AppUpdateManagerTest`, `gl/EnemySkinningTest`).
+- `app/src/test/java/com/example/` — unit tests (`DungeonAndRpgTest`, `PbrAndShadowTest`, `StaticFogMaskBuilderTest`, `AssetLoaderObjTest`, `GameModelsJsonTest`, `InventoryLogicTest`, `AppUpdateManagerTest`, `gl/EnemySkinningTest`, `gl/HeroSkinningTest`).
 - `scripts/check-kotlin.mjs` — fast Node-based Kotlin & Android XML static preflight check (`npm run lint`).
 - `.github/workflows/` — `build-apk.yml`, `generate-debug-keystore.yml`.

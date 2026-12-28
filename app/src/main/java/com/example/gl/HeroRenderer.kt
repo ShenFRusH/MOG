@@ -33,6 +33,12 @@ class HeroRenderer(
     private val mvp = FloatArray(16)
     private val trailIn = FloatArray(4)
     private val trailOut = FloatArray(4)
+    private val skModel = FloatArray(16)
+    private val skBones = FloatArray(HeroSkinnedBoneMath.BONE_COUNT * 16)
+    private val skWorldWeapon = FloatArray(16)
+    private val skWorldOffhand = FloatArray(16)
+    private val skAnchors = FloatArray(6)
+    private val skPt = FloatArray(3)
 
     var hasWeaponTrailSample = false
         private set
@@ -58,6 +64,12 @@ class HeroRenderer(
         private set
     var torchTipZ = 0f
         private set
+
+    fun overrideTorchTip(x: Float, y: Float, z: Float) {
+        torchTipX = x
+        torchTipY = y
+        torchTipZ = z
+    }
 
     private var mr = 0f; private var mg = 0f; private var mb = 0f; private var ms = 0f
     private var tr = 0f; private var tg = 0f; private var tb = 0f
@@ -132,11 +144,55 @@ class HeroRenderer(
         groundY: Float = 0f,
         renderX: Float = sim.hero.x,
         renderZ: Float = sim.hero.z,
-        renderYaw: Float = sim.hero.yaw
+        renderYaw: Float = sim.hero.yaw,
+        skinnedLit: SkinnedLitProgram? = null,
+        skinnedCache: HeroSkinnedCache? = null,
+        useSkinned: Boolean = false
     ) {
         hasWeaponTrailSample = false
         hasTorchTip = false
         val h = sim.hero
+        if (useSkinned && skinnedLit != null && skinnedCache != null) {
+            val mesh = skinnedCache.ensureMeshFor(sim, pose.holdingTorch, pose.holdingFlask)
+            val wpnItem = sim.equippedWeapon
+            HeroSkinnedBoneMath.computeHeroBones(
+                pose = pose,
+                groundY = groundY,
+                renderX = renderX,
+                renderZ = renderZ,
+                renderYawRad = renderYaw,
+                armorClass = sim.equippedArmor?.armorClass,
+                offhandIsBuckler = HeroSkinnedBoneMath.isBuckler(sim.equippedOffhand),
+                modelOut = skModel,
+                bonesOut = skBones,
+                worldWeaponOut = if (wpnItem != null) skWorldWeapon else null,
+                worldOffhandOut = if (pose.holdingTorch) skWorldOffhand else null
+            )
+            if (wpnItem != null) {
+                val wpnKind = wpnItem.weaponKind ?: WeaponKind.SWORD
+                HeroSkinnedBoneMath.weaponTrailLocalAnchors(wpnKind, pose.swingIsThrust, skAnchors)
+                SkinnedBoneMath.transformPoint(skWorldWeapon, skAnchors[0], skAnchors[1], skAnchors[2], skPt, 0)
+                trailBaseX = skPt[0]; trailBaseY = skPt[1]; trailBaseZ = skPt[2]
+                SkinnedBoneMath.transformPoint(skWorldWeapon, skAnchors[3], skAnchors[4], skAnchors[5], skPt, 0)
+                trailTipX = skPt[0]; trailTipY = skPt[1]; trailTipZ = skPt[2]
+                trailWeaponKind = wpnKind
+                hasWeaponTrailSample = true
+            }
+            if (pose.holdingTorch) {
+                SkinnedBoneMath.transformPoint(skWorldOffhand, 0f, 0.56f, 0f, skPt, 0)
+                torchTipX = skPt[0]; torchTipY = skPt[1]; torchTipZ = skPt[2]
+                hasTorchTip = true
+            }
+            skinnedLit.draw(
+                mesh = mesh,
+                modelMatrix = skModel,
+                vpMatrix = vpMatrix,
+                boneMatrices = skBones,
+                texId = skinnedCache.atlasAlbedoTex,
+                flash = h.hitFlash
+            )
+            return
+        }
         val flash = h.hitFlash
         val origin = sim.origin
         val wpnItem = sim.equippedWeapon

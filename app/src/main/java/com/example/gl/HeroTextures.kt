@@ -27,6 +27,25 @@ internal class EnemyAtlasSources(
     val shieldWood: Bitmap
 )
 
+internal class HeroAtlasSources(
+    val plateSteel: Bitmap,
+    val chainmail: Bitmap,
+    val scaleMail: Bitmap,
+    val gambeson: Bitmap,
+    val leather: Bitmap,
+    val linen: Bitmap,
+    val woolCloak: Bitmap,
+    val trousers: Bitmap,
+    val skin: Bitmap,
+    val hair: Bitmap,
+    val bladeSteel: Bitmap,
+    val shieldWood: Bitmap,
+    val brigandine: Bitmap,
+    val rustedSteel: Bitmap,
+    val salletSteel: Bitmap,
+    val rustedChainmail: Bitmap
+)
+
 /**
  * Crisp 1024x1024 mipmapped procedural textures for the hero warrior, each paired with
  * a 512x512 tangent-space normal map and packed ORM (AO/Roughness/Metallic) map.
@@ -96,6 +115,34 @@ class HeroTextures(private val lit: LitProgram) {
             skin = makeSlot(createSkin(sz)),
             bladeSteel = makeSlot(createBladeSteel(sz)),
             shieldWood = makeSlot(createShieldWood(sz))
+        )
+    }
+
+    internal fun buildHeroAtlasSources(slotSize: Int): HeroAtlasSources {
+        fun makeSlot(raw: Bitmap): Bitmap {
+            if (raw.width == slotSize && raw.height == slotSize) return raw
+            val scaled = Bitmap.createScaledBitmap(raw, slotSize, slotSize, true)
+            if (scaled !== raw) raw.recycle()
+            return scaled
+        }
+        val sz = 1024
+        return HeroAtlasSources(
+            plateSteel = makeSlot(createPlateSteel(sz)),
+            chainmail = makeSlot(createChainmail(sz)),
+            scaleMail = makeSlot(createScaleMail(sz)),
+            gambeson = makeSlot(createGambeson(sz)),
+            leather = makeSlot(createLeather(sz)),
+            linen = makeSlot(createLinen(sz)),
+            woolCloak = makeSlot(createWoolCloak(sz)),
+            trousers = makeSlot(createTrousers(sz)),
+            skin = makeSlot(createSkin(sz)),
+            hair = makeSlot(createHair(sz)),
+            bladeSteel = makeSlot(createBladeSteel(sz)),
+            shieldWood = makeSlot(createShieldWood(sz)),
+            brigandine = makeSlot(GarrisonArmorTextures.createBrigandine(sz)),
+            rustedSteel = makeSlot(GarrisonArmorTextures.createRustedSteel(sz)),
+            salletSteel = makeSlot(GarrisonArmorTextures.createSalletSteel(sz)),
+            rustedChainmail = makeSlot(GarrisonArmorTextures.createRustedChainmail(sz))
         )
     }
 

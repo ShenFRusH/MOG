@@ -420,6 +420,7 @@ data class Level1RuntimeDebugState(
     val perfTreesEnabled: Boolean = true,
     val perfEnemiesEnabled: Boolean = true,
     val perfEnemySkinned: Boolean = true,
+    val perfHeroSkinned: Boolean = true,
 
     // Optimization Feature Flags (Steps B & C, all ON by default)
     val perfMergedFence: Boolean = true,
@@ -645,6 +646,7 @@ data class Level1RuntimeDebugState(
         appendLine("packRingCenterSmoothRate = ${"%.1f".format(packRingCenterSmoothRate)}f,")
         appendLine("showPackDebug = $showPackDebug,")
         appendLine("perfEnemySkinned = $perfEnemySkinned,")
+        appendLine("perfHeroSkinned = $perfHeroSkinned,")
         append("maxDynamicLights = $maxDynamicLights")
     }
 }

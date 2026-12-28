@@ -290,3 +290,26 @@ Diagnosed and resolved the 30-40 FPS drop during wolf pack activation/combat, an
 - `compile_applet` (Vite/web bundle): Passed.
 - `lint_applet` (`tsc --noEmit && node scripts/check-kotlin.mjs`): Passed (86 Kotlin files, 1 singleton, 237 class/object defs, 11 XML files checked).
 - Gradle APK build (`./gradlew :app:assembleDebug`) and unit tests (`:app:testDebugUnitTest`): Not run (Android SDK and Gradle unavailable in container).
+
+## 2026-12-28 — Catacombs Exact DC Accounting & Hero GPU Skinning (`app.versionPatch=4`)
+### Sub-item 1 — Exact Catacombs Draw-Call Categories
+- `app/src/main/java/com/example/gl/PerfProfiler.kt`: Subtracted `STAGE_SHADOW`, `STAGE_TRANSPARENT`, `STAGE_FOG`, and `STAGE_OVERLAYS` draw calls/tris from residual `Other` in both `endFrame()` (`CATA` Logcat line) and `buildSnapshot()` so all named categories sum identically to `totalDrawCalls` / `totalTriangles`.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Added `Shadow`, `Trn`, `Fog`, `Ovl`, residual `Other`, and `Σ` verification sum to `CatacombPerfDiagCard` UI and copied diagnostic string.
+
+### Sub-item 2 — Hero GPU Vertex Skinning (`PERF_HERO_SKINNED`)
+- `gradle.properties`: Bumped `app.versionPatch` `3 -> 4`.
+- `app/src/main/java/com/example/game/Level1Config.kt`, `CatacombConfig.kt`, `Level1DebugPanel.kt`: Added `perfHeroSkinned: Boolean = true`, debug toggle `"Скиннинг героя (1 DC)"`, diff export, and snippet line.
+- `app/src/main/java/com/example/gl/HeroSkinnedBoneMath.kt` *(new)*: Pure-Kotlin 16-bone hero pose evaluator (`HeroSkinnedKey` with 5% quantized wear tiers, `computeHeroBones`, `isBuckler`, `weaponTrailLocalAnchors`).
+- `app/src/main/java/com/example/gl/HeroSkinnedCache.kt` *(new)*: Unified `SkinnedGlMesh` + `1024x1024` 4x4 PBR atlas (all 16 `HeroTextures`), reusing `SkinnedLitProgram`, `SkinnedShadowProgram`, `SkinnedGlMesh`, `SkinnedBoneMath`, and `EnemySkinnedCache.SkinnedAcc` (`internal`). Rebuilds VBO only when `HeroSkinnedKey` changes.
+- `app/src/main/java/com/example/gl/HeroTextures.kt`, `MeshBuilder.kt`, `HeroMeshSet.kt`, `EnemySkinnedCache.kt`: Shared `*Data()` builders, `HeroAtlasSources`, and `internal class SkinnedAcc`.
+- `app/src/main/java/com/example/gl/HeroRenderer.kt`: Added zero-alloc skinned 1-DC branch with bone-transformed weapon trail & torch tip anchors; kept legacy part-by-part path intact. `HeroAnimator.kt` untouched.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Wired `heroSkinnedCache`, `flagsHash` bit `256`, `syncSkinned`, `drawHero`, `renderShadowPass`, `renderHeroPreviewFrame`, and Catacombs `catacombHeroDrawCalls/Tris` (`lit` + `skinnedLit` deltas).
+- `app/src/test/java/com/example/gl/HeroSkinningTest.kt` *(new)*: JVM unit tests covering finite bone matrices across 7 poses, pelvis height alignment, trail/torch anchors, wear-tier key quantization, and diff snippet export.
+
+## 2026-12-28 — Torch Wall-Clearance Clamping (`app.versionPatch=5`)
+- `gradle.properties`: Bumped `app.versionPatch` `4 -> 5`.
+- `app/src/main/java/com/example/game/ArmCollisionSolver.kt`: Added `TORCH_WALL_CLEARANCE_M = 0.30f`, `TORCH_WALL_SMOOTH_TAU_SEC = 0.15f`, smooth torch-only backward pitch tilt (`updateTorchPitchClearance`) after `solveSingleArm()`, and zero-alloc `clampTorchTipToWalls()` reusing `queryNearestCollider()` and the current frame's cached collider arrays (4-sample ray + 5-step bisection, instant pull-in, ~0.15 s recovery smoothing).
+- `app/src/main/java/com/example/gl/HeroAnimator.kt`: Added thin `clampTorchTip()` and `resetTorchWallClearance()` delegates to `armSolver`.
+- `app/src/main/java/com/example/gl/HeroRenderer.kt`: Added `overrideTorchTip(x, y, z)` so both flame sprites and `uLightPos[0]` share the clamped flame tip coordinates on both skinned and legacy hero paths.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Clamped `torchTipX/Y/Z` inside `drawHero()` using pre-allocated `torchTipClampOut`.
+- `app/src/test/java/com/example/DungeonAndRpgTest.kt`: Added unit test verifying torch tip clamping at walls, no-op far from walls, and smooth recovery over ~0.15 s.

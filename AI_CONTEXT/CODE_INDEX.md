@@ -74,14 +74,20 @@
 
 ### `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnemySkinnedCache.kt`, `SkinnedBoneMath.kt`
 - `class EnemyMeshSet` — holds shared procedural enemy meshes + `buildRawParts(): EnemyRawParts` (`internal`); `houndHead` is a single combined VBO (`buildHoundHeadCombined()`).
-- `class HeroMeshSet` — adds `internal buildEnemyRawParts(): EnemyHeroRawParts` sharing geometry builders cleanly with `SkinnedGlMesh` assembly.
-- `class HeroTextures` — adds `internal buildEnemyAtlasSources(slotSize): EnemyAtlasSources` scaling procedural albedo sources for the skinned atlas.
+- `class HeroMeshSet` — adds `internal buildEnemyRawParts(): EnemyHeroRawParts` and `internal buildHeroRawParts(): HeroRawParts` sharing geometry builders cleanly with `SkinnedGlMesh` assembly.
+- `class HeroTextures` — adds `internal buildEnemyAtlasSources(slotSize): EnemyAtlasSources` and `internal buildHeroAtlasSources(slotSize): HeroAtlasSources` scaling procedural albedo sources for the skinned atlases.
 - `object SkinnedBoneMath` — pure-Kotlin column-major 4x4 bone matrix evaluator (`TOTAL_BONE_FLOATS = 256`, `computeEnemyModelMatrix`, `computeBoneMatrices`, `computeBipedBoneMatrices`, `computeHoundBoneMatrices`, `applyDualBoneSkinningCpu`).
-- `class EnemySkinnedCache(context, heroTex, skinnedLit)` — builds 1 shared `1024x1024` 4x4 PBR atlas (albedo + normal + ORM) and 1 shared `SkinnedGlMesh` per `EnemyKind` (all 11 kinds) with rest-space transforms, baked tints, and dual-bone seam weights (`deltoidCap` 0.55f, `neck` 0.60f, waist garments 0.65f).
+- `class EnemySkinnedCache(context, heroTex, skinnedLit)` — builds 1 shared `1024x1024` 4x4 PBR atlas (albedo + normal + ORM) and 1 shared `SkinnedGlMesh` per `EnemyKind` (all 11 kinds) with rest-space transforms, baked tints, and dual-bone seam weights (`deltoidCap` 0.55f, `neck` 0.60f, waist garments 0.65f); exposes `internal class SkinnedAcc` reused by `HeroSkinnedCache`.
 - `class EnemyRenderer` — `draw(..., skinnedLit, skinnedCache, useSkinned)` dispatches to 1-DC GPU skinning when `useSkinned == true` (Catacombs/greybox with `dbg.perfEnemySkinned`) or legacy `push/pop` (`8` lit / `6` shadow for hound; `12..16` for bipeds) on Level 1 / toggle OFF.
 
+### `HeroSkinnedBoneMath.kt`, `HeroSkinnedCache.kt`, `HeroRenderer.kt`
+- `data class HeroSkinnedKey` (`wearTierOf`, `fromEquipment`) — equipment/origin/quantized durability wear tier (5% steps)/`holdingTorch`/`holdingFlask` cache key.
+- `object HeroSkinnedBoneMath` — pure-Kotlin 16-bone hero evaluator (`BONE_COUNT = 16`, `isBuckler`, `computeHeroBones`, `weaponTrailLocalAnchors`) reusing `SkinnedBoneMath`.
+- `class HeroSkinnedCache(heroTex, skinnedLit)` — builds 1 shared `1024x1024` 4x4 PBR atlas (all 16 `HeroTextures` slots registered on `SkinnedLitProgram`), reuses `EnemySkinnedCache.SkinnedAcc`, rebuilds unified `SkinnedGlMesh` only on `HeroSkinnedKey` change (disposing previous mesh), `dispose()`.
+- `class HeroRenderer` — `draw(..., skinnedLit, skinnedCache, useSkinned)` dispatches to 1-DC GPU skinning (zero-alloc scratch buffers + bone-transformed weapon trail & torch tip anchors) when `perfHeroSkinned == true`, preserving the legacy part-by-part path when `false`.
+
 ### `PerfProfiler.kt` & `PerfMath.kt`
-- `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, zero-alloc Catacomb Step A category breakdown (`inCatacombsFrame`, `catacomb*DrawCalls/Tris/Visible`, `CATA` logcat line), GC/alloc tracking.
+- `class PerfProfiler` — 120-frame rolling window, 7 stages (`STAGE_PREP`..`STAGE_OVERLAYS`), draw/tri counters, zero-alloc Catacomb category breakdown (`Chunks`, `Obs`, `Enemies`, `Torch`, `Props`, `Hero`, `Loot`, `PP`, plus `Shadow`/`Trn`/`Fog`/`Ovl`/residual `Other` so `sum == totalDrawCalls`), `CATA` logcat line, GC/alloc tracking.
 - `object PerfMath` — `extractFrustumPlanes`, `isSphereInFrustum`, `shouldRebuildShadowMap`.
 
 ## `com.example.ui` & `com.example.viewmodel`
@@ -96,3 +102,6 @@
 - `StaticBatchChunk.kt`: `prepareStaticBatchChunksCpu(...)`, `uploadStaticBatchChunk(prepared)`, synchronous `buildStaticBatchChunks(...)` wrapper.
 - `DungeonFloor.sampleVerticalAt(...)`: optional `obsBuckets`, `obsBaseYs`, `colGridW`, `colGridH`, `colInvCell` params for zero-alloc broad-phase filtering.
 - `DungeonSimulation`: `asyncLevelTransitionHandler`, `currentRunSeed()`, `installGeneratedFloor(..., resetHeroStats, newRunSeed)`, `applyHeroHpDamage(amount, lethal, deathCause)`, `ensureCatacombDoorCache(cat)`, hoisted `packIsBlockedFn`.
+- `ArmCollisionSolver` (`ArmCollisionSolver.kt`): `TORCH_WALL_CLEARANCE_M = 0.30f`, `TORCH_WALL_SMOOTH_TAU_SEC = 0.15f`, `updateTorchPitchClearance()`, `clampTorchTipToWalls()`, `resetTorchWallClearance()`.
+- `HeroAnimator` (`HeroAnimator.kt`): `clampTorchTip()`, `resetTorchWallClearance()`.
+- `HeroRenderer` (`HeroRenderer.kt`): `overrideTorchTip(x, y, z)`.

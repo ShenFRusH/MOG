@@ -1167,7 +1167,9 @@ object MeshBuilder {
         return acc.toArray()
     }
 
-    fun buildCylinder(segments: Int = 10): GlMesh {
+    fun buildCylinder(segments: Int = 10): GlMesh = GlMesh(buildCylinderData(segments))
+
+    internal fun buildCylinderData(segments: Int = 10): FloatArray {
         val acc = VertexAcc(segments * 12 * 8)
         val r = 0.5f
         val hy = 0.5f
@@ -1190,7 +1192,7 @@ object MeshBuilder {
             acc.vert(c1 * r, hy, s1 * r, 0f, 1f, 0f, 0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f)
             acc.vert(c0 * r, hy, s0 * r, 0f, 1f, 0f, 0.5f + c0 * 0.5f, 0.5f + s0 * 0.5f)
         }
-        return GlMesh(acc.toArray())
+        return acc.toArray()
     }
 
     fun buildGroundQuad(): GlMesh {

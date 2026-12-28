@@ -48,6 +48,36 @@ internal class EnemyHeroRawParts(
     val cube: FloatArray
 )
 
+internal class HeroRawParts(
+    val base: EnemyHeroRawParts,
+    val underwear: FloatArray,
+    val underwearLeg: FloatArray,
+    val nose: FloatArray,
+    val ear: FloatArray,
+    val hand: FloatArray,
+    val bareFoot: FloatArray,
+    val jointCap: FloatArray,
+    val flask: FloatArray,
+    val helmBarbute: FloatArray,
+    val helmExecutioner: FloatArray,
+    val targeBody: FloatArray,
+    val targeTrim: FloatArray,
+    val kiteBody: FloatArray,
+    val kiteTrim: FloatArray,
+    val roundBody: FloatArray,
+    val roundTrim: FloatArray,
+    val paviseBody: FloatArray,
+    val paviseTrim: FloatArray,
+    val ecuBody: FloatArray,
+    val ecuTrim: FloatArray,
+    val swordBlade: FloatArray,
+    val axeBlade: FloatArray,
+    val maceHead: FloatArray,
+    val saberBlade: FloatArray,
+    val cylinder: FloatArray,
+    val garrison: Map<String, FloatArray>
+)
+
 /**
  * High-detail procedural smooth-shaded anatomical meshes for the hero warrior
  * (28–36 radial segments with Catmull-Rom vertical subdivision).
@@ -225,6 +255,44 @@ class HeroMeshSet(
                 bucklerBody = bucklerBody,
                 bucklerTrim = bucklerTrim,
                 cube = MeshBuilder.buildUnitCubeData()
+            )
+        }
+
+        internal fun buildHeroRawParts(): HeroRawParts {
+            val base = buildEnemyRawParts()
+            val (targeBody, targeTrim) = buildShieldTargeData()
+            val (kiteBody, kiteTrim) = buildShieldKiteData()
+            val (roundBody, roundTrim) = buildShieldRoundData()
+            val (paviseBody, paviseTrim) = buildShieldPaviseData()
+            val (ecuBody, ecuTrim) = buildShieldEcuData()
+            return HeroRawParts(
+                base = base,
+                underwear = buildUnderwearData(),
+                underwearLeg = buildUnderwearLegData(),
+                nose = buildNoseData(),
+                ear = buildEarData(),
+                hand = buildHandData(),
+                bareFoot = buildBareFootData(),
+                jointCap = buildJointCapData(),
+                flask = buildFlaskData(),
+                helmBarbute = buildHelmBarbuteData(),
+                helmExecutioner = buildHelmExecutionerData(),
+                targeBody = targeBody,
+                targeTrim = targeTrim,
+                kiteBody = kiteBody,
+                kiteTrim = kiteTrim,
+                roundBody = roundBody,
+                roundTrim = roundTrim,
+                paviseBody = paviseBody,
+                paviseTrim = paviseTrim,
+                ecuBody = ecuBody,
+                ecuTrim = ecuTrim,
+                swordBlade = buildSwordBladeData(),
+                axeBlade = buildAxeBladeData(),
+                maceHead = buildMaceHeadData(),
+                saberBlade = buildSaberBladeData(),
+                cylinder = MeshBuilder.buildCylinderData(24),
+                garrison = GarrisonArmorMeshSet.buildRawMeshData()
             )
         }
 
@@ -431,7 +499,7 @@ class HeroMeshSet(
 
         private fun buildPelvis(): GlMesh = GlMesh(buildPelvisData())
 
-        private fun buildUnderwear(): GlMesh = buildLoft(
+        private fun buildUnderwearData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.105f, rx = 0.156f, rzFront = 0.118f, rzBack = 0.150f, squareness = 0.28f, backSplit = 0.014f),
                 Ring(-0.020f, rx = 0.201f, rzFront = 0.140f, rzBack = 0.172f, squareness = 0.30f, backSplit = 0.012f),
@@ -441,7 +509,9 @@ class HeroMeshSet(
             segments = 30
         )
 
-        private fun buildUnderwearLeg(): GlMesh = buildLoft(
+        private fun buildUnderwear(): GlMesh = GlMesh(buildUnderwearData())
+
+        private fun buildUnderwearLegData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.175f, rx = 0.108f, rzFront = 0.116f, rzBack = 0.114f, offsetZ = 0.004f),
                 Ring(-0.100f, rx = 0.114f, rzFront = 0.122f, rzBack = 0.120f, offsetZ = 0.004f),
@@ -452,6 +522,8 @@ class HeroMeshSet(
             capBottom = true,
             capTop = true
         )
+
+        private fun buildUnderwearLeg(): GlMesh = GlMesh(buildUnderwearLegData())
 
         private fun buildTorsoData(): FloatArray = buildLoftData(
             rawRings = listOf(
@@ -550,7 +622,7 @@ class HeroMeshSet(
 
         private fun buildBrowRidge(): GlMesh = GlMesh(buildBrowRidgeData())
 
-        private fun buildNose(): GlMesh = buildLoft(
+        private fun buildNoseData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.026f, rx = 0.018f, rzFront = 0.028f, rzBack = 0.009f, offsetZ = 0.006f),
                 Ring(0.000f, rx = 0.015f, rzFront = 0.022f, rzBack = 0.009f, offsetZ = 0.004f),
@@ -559,7 +631,9 @@ class HeroMeshSet(
             segments = 16
         )
 
-        private fun buildEar(): GlMesh = buildLoft(
+        private fun buildNose(): GlMesh = GlMesh(buildNoseData())
+
+        private fun buildEarData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.026f, rx = 0.010f, rzFront = 0.014f, rzBack = 0.014f),
                 Ring(0.000f, rx = 0.014f, rzFront = 0.018f, rzBack = 0.022f, offsetZ = -0.004f),
@@ -568,6 +642,8 @@ class HeroMeshSet(
             segments = 14,
             smoothSubdiv = 1
         )
+
+        private fun buildEar(): GlMesh = GlMesh(buildEarData())
 
         /** Smooth anatomical deltoid cap bridging torso & upper arm to eliminate armpit gaps. */
         private fun buildDeltoidCapData(): FloatArray = buildLoftData(
@@ -607,7 +683,7 @@ class HeroMeshSet(
 
         private fun buildForearm(): GlMesh = GlMesh(buildForearmData())
 
-        private fun buildHand(): GlMesh = buildLoft(
+        private fun buildHandData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.095f, rx = 0.038f, rzFront = 0.044f, rzBack = 0.040f, squareness = 0.42f),
                 Ring(-0.042f, rx = 0.046f, rzFront = 0.052f, rzBack = 0.046f, squareness = 0.40f),
@@ -615,6 +691,8 @@ class HeroMeshSet(
             ),
             segments = 22
         )
+
+        private fun buildHand(): GlMesh = GlMesh(buildHandData())
 
         private fun buildGauntletData(): FloatArray = buildLoftData(
             rawRings = listOf(
@@ -651,7 +729,7 @@ class HeroMeshSet(
 
         private fun buildCalf(): GlMesh = GlMesh(buildCalfData())
 
-        private fun buildBareFoot(): GlMesh = buildLoft(
+        private fun buildBareFootData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.075f, rx = 0.058f, rzFront = 0.168f, rzBack = 0.080f, offsetZ = 0.042f, squareness = 0.42f),
                 Ring(-0.042f, rx = 0.055f, rzFront = 0.148f, rzBack = 0.076f, offsetZ = 0.034f, squareness = 0.36f),
@@ -660,6 +738,8 @@ class HeroMeshSet(
             ),
             segments = 24
         )
+
+        private fun buildBareFoot(): GlMesh = GlMesh(buildBareFootData())
 
         private fun buildBootData(): FloatArray = buildLoftData(
             rawRings = listOf(
@@ -685,7 +765,7 @@ class HeroMeshSet(
 
         private fun buildPauldron(): GlMesh = GlMesh(buildPauldronData())
 
-        private fun buildJointCap(): GlMesh = buildLoft(
+        private fun buildJointCapData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.5f, rx = 0.18f, rzFront = 0.18f),
                 Ring(-0.26f, rx = 0.44f, rzFront = 0.44f),
@@ -697,7 +777,9 @@ class HeroMeshSet(
             smoothSubdiv = 1
         )
 
-        private fun buildFlask(): GlMesh = buildLoft(
+        private fun buildJointCap(): GlMesh = GlMesh(buildJointCapData())
+
+        private fun buildFlaskData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.075f, rx = 0.040f, rzFront = 0.026f, rzBack = 0.026f),
                 Ring(-0.040f, rx = 0.058f, rzFront = 0.036f, rzBack = 0.036f),
@@ -710,6 +792,8 @@ class HeroMeshSet(
             segments = 20,
             smoothSubdiv = 1
         )
+
+        private fun buildFlask(): GlMesh = GlMesh(buildFlaskData())
 
         private fun buildCapeSegment(
             topW: Float,
@@ -778,7 +862,7 @@ class HeroMeshSet(
             return acc.toArray()
         }
 
-        private fun buildHelmBarbute(): GlMesh = buildLoft(
+        private fun buildHelmBarbuteData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.015f, rx = 0.104f, rzFront = 0.122f, rzBack = 0.118f, squareness = 0.42f),
                 Ring(0.068f, rx = 0.110f, rzFront = 0.128f, rzBack = 0.124f, squareness = 0.44f),
@@ -789,7 +873,9 @@ class HeroMeshSet(
             segments = 28
         )
 
-        private fun buildHelmExecutioner(): GlMesh = buildLoft(
+        private fun buildHelmBarbute(): GlMesh = GlMesh(buildHelmBarbuteData())
+
+        private fun buildHelmExecutionerData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.024f, rx = 0.118f, rzFront = 0.132f, rzBack = 0.132f, squareness = 0.48f),
                 Ring(0.098f, rx = 0.114f, rzFront = 0.128f, rzBack = 0.128f, squareness = 0.50f, keelBulge = 0.008f),
@@ -798,6 +884,8 @@ class HeroMeshSet(
             ),
             segments = 28
         )
+
+        private fun buildHelmExecutioner(): GlMesh = GlMesh(buildHelmExecutionerData())
 
         private fun buildHelmKettleData(): FloatArray = buildLoftData(
             rawRings = listOf(
@@ -921,6 +1009,30 @@ class HeroMeshSet(
             bossRadius: Float = 0.048f,
             bossDepth: Float = 0.032f
         ): ShieldMesh {
+            val (bodyData, trimData) = buildCurvedShieldData(
+                rows, th, horizBow, rimW, topDip, cols,
+                addCrossRibs, crossYFrac, addCenterKeelRib, addChevronRib, addDiagStrap,
+                bossY, bossRadius, bossDepth
+            )
+            return ShieldMesh(GlMesh(bodyData), GlMesh(trimData))
+        }
+
+        private fun buildCurvedShieldData(
+            rows: List<ShieldRow>,
+            th: Float,
+            horizBow: Float,
+            rimW: Float,
+            topDip: Float = 0f,
+            cols: Int = 10,
+            addCrossRibs: Boolean = false,
+            crossYFrac: Float = 0.28f,
+            addCenterKeelRib: Boolean = false,
+            addChevronRib: Boolean = false,
+            addDiagStrap: Boolean = false,
+            bossY: Float? = null,
+            bossRadius: Float = 0.048f,
+            bossDepth: Float = 0.032f
+        ): Pair<FloatArray, FloatArray> {
             val body = VertexAcc(rows.size * cols * 16 * 8)
             val trim = VertexAcc(rows.size * cols * 14 * 8)
             val nRows = rows.size
@@ -1071,7 +1183,7 @@ class HeroMeshSet(
             }
             val span = rows.first().y - rows.last().y
             addRearStraps(trim, gx[nRows / 2][cols / 2] + th, span)
-            return ShieldMesh(GlMesh(body.toArray()), GlMesh(trim.toArray()))
+            return body.toArray() to trim.toArray()
         }
 
         private fun buildRoundDiscShield(
@@ -1209,7 +1321,7 @@ class HeroMeshSet(
         )
 
         /** 2. REAVER_GAMBESON — compact curved targe with upper-front bouche lance notch. */
-        private fun buildShieldTarge(): ShieldMesh = buildCurvedShield(
+        private fun buildShieldTargeData(): Pair<FloatArray, FloatArray> = buildCurvedShieldData(
             rows = listOf(
                 ShieldRow(0.245f, -0.175f, 0.115f, 0.004f),
                 ShieldRow(0.185f, -0.188f, 0.095f, 0.014f), // bouche cutout on +Z front edge
@@ -1223,8 +1335,10 @@ class HeroMeshSet(
             addDiagStrap = true, bossY = 0.01f, bossRadius = 0.042f, bossDepth = 0.026f
         )
 
+        private fun buildShieldTarge(): ShieldMesh = buildShieldTargeData().let { (b, t) -> ShieldMesh(GlMesh(b), GlMesh(t)) }
+
         /** 3. GARRISON_MAIL — tall Norman teardrop kite shield. */
-        private fun buildShieldKite(): ShieldMesh = buildCurvedShield(
+        private fun buildShieldKiteData(): Pair<FloatArray, FloatArray> = buildCurvedShieldData(
             rows = listOf(
                 ShieldRow(0.340f, -0.065f, 0.065f, 0.000f),
                 ShieldRow(0.300f, -0.155f, 0.155f, 0.012f),
@@ -1239,15 +1353,19 @@ class HeroMeshSet(
             addCrossRibs = true, crossYFrac = 0.30f, bossY = 0.16f, bossRadius = 0.048f, bossDepth = 0.030f
         )
 
+        private fun buildShieldKite(): ShieldMesh = buildShieldKiteData().let { (b, t) -> ShieldMesh(GlMesh(b), GlMesh(t)) }
+
         /** 4. MERCENARY_SCALE — broad round rotella with 4 radial bands & spiked boss. */
-        private fun buildShieldRound(): ShieldMesh = buildRoundDiscShield(
+        private fun buildShieldRoundData(): Pair<FloatArray, FloatArray> = buildRoundDiscShieldData(
             radius = 0.275f, th = 0.012f, dishDepth = 0.038f, rimW = 0.022f,
             bossRadius = 0.064f, bossDepth = 0.046f, spikedBoss = true,
             radialBands = 4, singleFistGrip = false
         )
 
+        private fun buildShieldRound(): ShieldMesh = buildShieldRoundData().let { (b, t) -> ShieldMesh(GlMesh(b), GlMesh(t)) }
+
         /** 5. IRON_VOW_PLATE — tall gothic pavise / tower shield with central keel flute. */
-        private fun buildShieldPavise(): ShieldMesh = buildCurvedShield(
+        private fun buildShieldPaviseData(): Pair<FloatArray, FloatArray> = buildCurvedShieldData(
             rows = listOf(
                 ShieldRow(0.385f, -0.205f, 0.205f, 0.000f, keelX = 0.018f),
                 ShieldRow(0.300f, -0.232f, 0.232f, 0.012f, keelX = 0.034f),
@@ -1262,8 +1380,10 @@ class HeroMeshSet(
             bossY = 0.07f, bossRadius = 0.052f, bossDepth = 0.034f
         )
 
+        private fun buildShieldPavise(): ShieldMesh = buildShieldPaviseData().let { (b, t) -> ShieldMesh(GlMesh(b), GlMesh(t)) }
+
         /** 6. EXECUTIONER_PLATE — sharp-pointed gothic ecu/heater with concave top & chevron. */
-        private fun buildShieldEcu(): ShieldMesh = buildCurvedShield(
+        private fun buildShieldEcuData(): Pair<FloatArray, FloatArray> = buildCurvedShieldData(
             rows = listOf(
                 ShieldRow(0.295f, -0.240f, 0.240f, 0.004f, keelX = 0.014f),
                 ShieldRow(0.175f, -0.236f, 0.236f, 0.016f, keelX = 0.024f),
@@ -1276,11 +1396,15 @@ class HeroMeshSet(
             addCenterKeelRib = true, addChevronRib = true
         )
 
+        private fun buildShieldEcu(): ShieldMesh = buildShieldEcuData().let { (b, t) -> ShieldMesh(GlMesh(b), GlMesh(t)) }
+
         // =====================================================================
         // Weapon Heads & Blades
         // =====================================================================
 
-        private fun buildSwordBlade(): GlMesh {
+        private fun buildSwordBlade(): GlMesh = GlMesh(buildSwordBladeData())
+
+        private fun buildSwordBladeData(): FloatArray {
             // Hexagonal-diamond blade with ricasso flare, crisp bevels, and tapered armor-piercing tip
             val segs = 10
             val acc = VertexAcc((segs * 24 + 12) * 8)
@@ -1316,10 +1440,12 @@ class HeroMeshSet(
             tri(hw, 0f, 0f, -ht, 0.45f, -0.72f)
             tri(0f, -ht, -hw, 0f, -0.45f, -0.72f)
             tri(-hw, 0f, 0f, ht, -0.45f, 0.72f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildAxeBlade(): GlMesh {
+        private fun buildAxeBlade(): GlMesh = GlMesh(buildAxeBladeData())
+
+        private fun buildAxeBladeData(): FloatArray {
             // Swept bearded medieval battle axe blade (+X cutting edge) + flat rear hammer poll (-X)
             val cols = 14
             val acc = VertexAcc((cols * 18 + 30) * 8)
@@ -1340,10 +1466,10 @@ class HeroMeshSet(
             acc.quad(-0.02f, 0.036f, -0.055f, 0.3f, 0f, -0.135f, 0.030f, -0.048f, 0.1f, 0f, -0.135f, 0.030f, 0.052f, 0.1f, 1f, -0.02f, 0.036f, 0.058f, 0.3f, 1f, 0f, 1f, 0f)
             acc.quad(-0.135f, -0.030f, -0.048f, 0.1f, 0f, -0.02f, -0.036f, -0.055f, 0.3f, 0f, -0.02f, -0.036f, 0.058f, 0.3f, 1f, -0.135f, -0.030f, 0.052f, 0.1f, 1f, 0f, -1f, 0f)
             acc.quad(-0.135f, 0.030f, -0.048f, 0f, 0f, -0.135f, -0.030f, -0.048f, 0.2f, 0f, -0.135f, -0.030f, 0.052f, 0.2f, 1f, -0.135f, 0.030f, 0.052f, 0f, 1f, -1f, 0f, 0f)
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
-        private fun buildMaceHead(): GlMesh = buildLoft(
+        private fun buildMaceHeadData(): FloatArray = buildLoftData(
             rawRings = listOf(
                 Ring(-0.17f, rx = 0.054f, rzFront = 0.054f),
                 Ring(-0.10f, rx = 0.118f, rzFront = 0.118f, flangeCount = 7, flangeDepth = 0.48f),
@@ -1355,7 +1481,11 @@ class HeroMeshSet(
             segments = 42
         )
 
-        private fun buildSaberBlade(): GlMesh {
+        private fun buildMaceHead(): GlMesh = GlMesh(buildMaceHeadData())
+
+        private fun buildSaberBlade(): GlMesh = GlMesh(buildSaberBladeData())
+
+        private fun buildSaberBladeData(): FloatArray {
             // Sweeping curved cavalry saber with false-edge yelman tip
             val segs = 16
             val len = 0.94f
@@ -1371,7 +1501,7 @@ class HeroMeshSet(
                 acc.quad(c0 + w0, -0.004f, z0, 1f, t0, c1 + w1, -0.004f, z1, 1f, t1, c1, -sp, z1, 0.45f, t1, c0, -sp, z0, 0.45f, t0, 0f, -1f, 0f)
                 acc.quad(c0, -sp, z0, 0.30f, t0, c1, -sp, z1, 0.30f, t1, c1, sp, z1, 0.65f, t1, c0, sp, z0, 0.65f, t0, -1f, 0f, 0f)
             }
-            return GlMesh(acc.toArray())
+            return acc.toArray()
         }
 
         private fun buildHalberdHead(): GlMesh = GlMesh(buildHalberdHeadData())

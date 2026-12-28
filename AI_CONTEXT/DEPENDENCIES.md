@@ -26,6 +26,8 @@ Enforced by `scripts/check-kotlin.mjs` (section 7a):
    - `GlMesh` / `BatchedGlMesh` coordinate vertex attribute `aColor` state via `LitProgram.aColorConstReady`.
    - `EnemyRenderer` depends on `EnemyMeshSet`, `HeroMeshSet`, `HeroTextures`, `TextureAtlas`, `LitProgram`, and optionally (`useSkinned = !isLevel1 && dbg.perfEnemySkinned`) `SkinnedBoneMath`, `EnemySkinnedCache`, and `SkinnedLitProgram`.
    - `EnemySkinnedCache` depends on `HeroMeshSet.buildEnemyRawParts()`, `EnemyMeshSet.buildRawParts()`, `HeroTextures.buildEnemyAtlasSources()`, `PbrMapGenerator`, `AssetLoader`, `SkinnedBoneMath`, `SkinnedGlMesh`, and registers its 4x4 PBR atlas on `SkinnedLitProgram` (reusing `LitProgram.FRAGMENT_SRC`, paired with `SkinnedShadowProgram` reusing `ShadowProgram.FRAGMENT_SRC`).
+   - `HeroRenderer` depends on `HeroMeshSet`, `HeroTextures`, `TextureAtlas`, `LitProgram`, and optionally (`useSkinned = dbg.perfHeroSkinned`) `HeroSkinnedBoneMath`, `HeroSkinnedCache`, `SkinnedBoneMath`, and `SkinnedLitProgram`.
+   - `HeroSkinnedCache` reuses `EnemySkinnedCache.SkinnedAcc`, `SkinnedGlMesh`, `SkinnedLitProgram`, and `SkinnedShadowProgram`, sourcing geometry from `HeroMeshSet.buildHeroRawParts()` and textures from `HeroTextures.buildHeroAtlasSources()`.
    - `EnvironmentPropRenderer` renders Level 1 props/grave shovels and Level 2 dynamic Catacomb furniture/doors/safes.
 5. **UI Layer (`ui/`)**:
    - `GameViewModel` coordinates `LocationLoadStateMachine` (`preparing -> generating -> building -> uploading -> ready | failed`) with `DungeonSimulation.asyncLevelTransitionHandler` / `installGeneratedFloor()` and `IsometricGLRenderer` async chunk uploads.

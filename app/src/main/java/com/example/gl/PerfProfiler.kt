@@ -249,22 +249,36 @@ class PerfProfiler {
                     )
                 )
                 if (inCatacombsFrame) {
+                    val shDc = stageDrawCalls[STAGE_SHADOW]
+                    val shTri = stageTris[STAGE_SHADOW]
+                    val trnDc = stageDrawCalls[STAGE_TRANSPARENT]
+                    val trnTri = stageTris[STAGE_TRANSPARENT]
+                    val fogDc = stageDrawCalls[STAGE_FOG]
+                    val fogTri = stageTris[STAGE_FOG]
+                    val ovlDc = stageDrawCalls[STAGE_OVERLAYS]
+                    val ovlTri = stageTris[STAGE_OVERLAYS]
                     val othDc = (totalDc - catacombChunkDrawCalls - catacombTorchDrawCalls -
                         catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls -
                         catacombChestsDrawCalls - catacombShovelsDrawCalls - catacombHeroDrawCalls -
-                        catacombProjPartDrawCalls - catacombLootDrawCalls - catacombUiDrawCalls).coerceAtLeast(0)
+                        catacombProjPartDrawCalls - catacombLootDrawCalls - catacombUiDrawCalls -
+                        shDc - trnDc - fogDc - ovlDc).coerceAtLeast(0)
                     val othTri = (totalTri - catacombChunkTris - catacombTorchTris -
                         catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris -
                         catacombChestsTris - catacombShovelsTris - catacombHeroTris -
-                        catacombProjPartTris - catacombLootTris - catacombUiTris).coerceAtLeast(0)
+                        catacombProjPartTris - catacombLootTris - catacombUiTris -
+                        shTri - trnTri - fogTri - ovlTri).coerceAtLeast(0)
                     Log.i(
                         TAG,
-                        "CATA chunks=%d/%d(%d) torch=%d/%d(%d) obs=%d/%d(%d) props=%d/%d(%d) en=%d/%d(%d) oth=%d/%d".format(
+                        "CATA chunks=%d/%d(%d) torch=%d/%d(%d) obs=%d/%d(%d) props=%d/%d(%d) en=%d/%d(%d) hero=%d/%d loot=%d/%d pp=%d/%d sh=%d/%d trn=%d/%d fog=%d/%d ovl=%d/%d oth=%d/%d".format(
                             catacombChunkDrawCalls, catacombChunkTris, catacombChunksVisible,
                             catacombTorchDrawCalls, catacombTorchTris, catacombTorchesVisible,
                             catacombDynamicObsDrawCalls, catacombDynamicObsTris, catacombDynamicObsVisible,
                             catacombPropsDrawCalls, catacombPropsTris, catacombPropsVisible,
                             catacombEnemiesDrawCalls, catacombEnemiesTris, catacombEnemiesVisible,
+                            catacombHeroDrawCalls, catacombHeroTris,
+                            catacombLootDrawCalls, catacombLootTris,
+                            catacombProjPartDrawCalls, catacombProjPartTris,
+                            shDc, shTri, trnDc, trnTri, fogDc, fogTri, ovlDc, ovlTri,
                             othDc, othTri
                         )
                     )
@@ -372,11 +386,15 @@ class PerfProfiler {
         catacombOtherDrawCalls = (totalDrawCalls() - catacombChunkDrawCalls - catacombTorchDrawCalls -
             catacombDynamicObsDrawCalls - catacombPropsDrawCalls - catacombEnemiesDrawCalls -
             catacombChestsDrawCalls - catacombShovelsDrawCalls - catacombHeroDrawCalls -
-            catacombProjPartDrawCalls - catacombLootDrawCalls - catacombUiDrawCalls).coerceAtLeast(0),
+            catacombProjPartDrawCalls - catacombLootDrawCalls - catacombUiDrawCalls -
+            stageDrawCalls[STAGE_SHADOW] - stageDrawCalls[STAGE_TRANSPARENT] -
+            stageDrawCalls[STAGE_FOG] - stageDrawCalls[STAGE_OVERLAYS]).coerceAtLeast(0),
         catacombOtherTris = (totalTriangles() - catacombChunkTris - catacombTorchTris -
             catacombDynamicObsTris - catacombPropsTris - catacombEnemiesTris -
             catacombChestsTris - catacombShovelsTris - catacombHeroTris -
-            catacombProjPartTris - catacombLootTris - catacombUiTris).coerceAtLeast(0),
+            catacombProjPartTris - catacombLootTris - catacombUiTris -
+            stageTris[STAGE_SHADOW] - stageTris[STAGE_TRANSPARENT] -
+            stageTris[STAGE_FOG] - stageTris[STAGE_OVERLAYS]).coerceAtLeast(0),
         catacombChunksVisible = catacombChunksVisible,
         catacombTorchesVisible = catacombTorchesVisible,
         catacombDynamicObsVisible = catacombDynamicObsVisible,

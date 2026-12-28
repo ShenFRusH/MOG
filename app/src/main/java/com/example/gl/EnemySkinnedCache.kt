@@ -170,7 +170,7 @@ class EnemySkinnedCache(
         return Bitmap.createScaledBitmap(bmp, SLOT_SIZE, SLOT_SIZE, true)
     }
 
-    private class SkinnedAcc(initialFloats: Int = 65536) {
+    internal class SkinnedAcc(initialFloats: Int = 65536) {
         private var buf = FloatArray(initialFloats)
         var size: Int = 0
             private set

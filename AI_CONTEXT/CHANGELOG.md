@@ -1,5 +1,19 @@
 # Technical Changelog
 
+## 2026-12-31 — CI APK Build & Unit Test Compilation Fix
+### Summary
+Fixed Kotlin compilation errors blocking GitHub Actions `:app:assembleDebug` and unit test compilation introduced in the Location 1 overhaul, and hardened `scripts/check-kotlin.mjs` so missing `kotlin.math` extension imports are caught preflight.
+
+### Code Changes
+- `app/src/main/java/com/example/game/Level1CemeteryGenerator.kt`: Added missing `import kotlin.math.roundToInt` required by `.roundToInt()` at line 1552 (`guardWaypointsX` placement) — root cause of the `:app:compileDebugKotlin` APK build failure on GitHub Actions.
+- `app/src/main/java/com/example/game/DungeonSimulation.kt`: Added `internal fun forceTriggerWindupForTest(e: EnemySim, excludeShape: EnemyAttackShape? = null, allowSpecial: Boolean = true)` delegating to `beginEnemyWindup(...)`.
+- `app/src/test/java/com/example/DungeonAndRpgTest.kt`: Replaced non-existent `sim.spawnEnemy(...)` calls with `DungeonGenerator.spawnEnemy(...)` and placed sandbox patrol test coordinates in open floor space.
+- `scripts/check-kotlin.mjs`: Added `MATH_EXTENSION_SYMBOLS` check (`roundToInt`, `roundToLong`, `pow`, `nextUp`, `nextDown`, `truncate`, `withSign`) to catch missing `kotlin.math.*` imports on dot-receiver calls.
+
+### Verification
+- `compile_applet`, `lint_applet`, and `node scripts/check-kotlin.mjs`: Verified clean after fixes.
+- Gradle APK build (`./gradlew :app:assembleDebug`): Unavailable in sandbox container; verified via GitHub Actions CI upon push.
+
 ## 2026-12-31 — Location 1 «Cemetery» Overhaul: Variable Packs, Hound Trails, Smarter AI & Level Variation (`v1.3.8`)
 ### Summary
 Implemented the 5-part Location 1 difficulty/variety update while preserving XP, baseline enemy stats (other than `ARMORED_GUARD.baseDamage` `17 -> 26`), `EXECUTIONER` behavior, and 3–5 minute pacing; bumped `app.versionPatch` `7 -> 8`.

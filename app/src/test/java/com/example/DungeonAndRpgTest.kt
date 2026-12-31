@@ -4591,11 +4591,11 @@ class DungeonAndRpgTest {
         val sim = com.example.game.DungeonSimulation(input)
         sim.startSandbox()
         sim.floor.enemies.clear()
-        val digger = sim.spawnEnemy(EnemyKind.GRAVEDIGGER, 18f, 18f, aggroRadius = 11f)
+        val digger = DungeonGenerator.spawnEnemy(9901, EnemyKind.GRAVEDIGGER, 12f, 20f, 1, Random(1), aggroRadius = 11f)
         sim.floor.enemies.add(digger)
         digger.patrolWaitTimer = 0.05f
-        sim.hero.x = 18f
-        sim.hero.z = 32f
+        sim.hero.x = 12f
+        sim.hero.z = 7f
         val startX = digger.x
         val startZ = digger.z
         var observedSpeed = 0f
@@ -4617,10 +4617,10 @@ class DungeonAndRpgTest {
             digger.state = com.example.game.EnemyAiState.WINDUP
             digger.stateTimer = 0f
             digger.attackCooldown = 0f
-            digger.x = 18f
-            digger.z = 18f
-            sim.hero.x = 18f
-            sim.hero.z = 19.1f
+            digger.x = 12f
+            digger.z = 14f
+            sim.hero.x = 12f
+            sim.hero.z = 15.1f
             sim.forceTriggerWindupForTest(digger, allowSpecial = false)
             durations.add(kotlin.math.round(digger.activeWindupSec * 100f).toInt())
         }
@@ -4638,7 +4638,7 @@ class DungeonAndRpgTest {
         val input = com.example.game.InputState(clockMs = { 3_000L })
         val sim = com.example.game.DungeonSimulation(input)
         sim.startSandbox()
-        val guard = sim.spawnEnemy(EnemyKind.ARMORED_GUARD, 20f, 20f, aggroRadius = 11f)
+        val guard = DungeonGenerator.spawnEnemy(9902, EnemyKind.ARMORED_GUARD, 12f, 14f, 1, Random(2), aggroRadius = 11f)
         var circleWindup = -1f
         var lineWindup = -1f
         var coneWindup = -1f

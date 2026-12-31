@@ -5196,6 +5196,19 @@ class DungeonSimulation(
         e.activeWindupSec = e.stateTimer.coerceAtLeast(0.08f)
     }
 
+    internal fun forceTriggerWindupForTest(
+        e: EnemySim,
+        excludeShape: EnemyAttackShape? = null,
+        allowSpecial: Boolean = true
+    ) {
+        val dx = hero.x - e.x
+        val dz = hero.z - e.z
+        val dist = hypot(dx, dz)
+        val dirX = if (dist > 0.001f) dx / dist else 0f
+        val dirZ = if (dist > 0.001f) dz / dist else 1f
+        beginEnemyWindup(e, dirX, dirZ, excludeShape = excludeShape, allowSpecial = allowSpecial)
+    }
+
     private fun executeEnemyAttack(e: EnemySim, audioQueue: MutableList<AudioEvent>): Boolean {
         if (e.kind.isRanged) {
             projectiles.add(

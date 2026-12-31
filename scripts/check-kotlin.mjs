@@ -165,6 +165,10 @@ const MATH_SYMBOLS = [
   'ln', 'log10', 'exp', 'sign', 'PI',
 ];
 
+const MATH_EXTENSION_SYMBOLS = [
+  'roundToInt', 'roundToLong', 'pow', 'nextUp', 'nextDown', 'truncate', 'withSign',
+];
+
 const COMMON_EXPLICIT_IMPORTS = {
   GLES20: 'android.opengl.GLES20',
   GLES30: 'android.opengl.GLES30',
@@ -301,6 +305,14 @@ for (const { rel, raw, stripped, pkg, decls } of parsedFiles) {
       const m = re.exec(body);
       if (m) {
         errors.push(`${rel}:${lineNumberAt(body, m.index)}: missing 'import kotlin.math.${sym}'`);
+      }
+    }
+    for (const extSym of MATH_EXTENSION_SYMBOLS) {
+      if (importFulls.has(`kotlin.math.${extSym}`) || localFuns.has(extSym)) continue;
+      const re = new RegExp(`\\.\\s*${extSym}\\s*\\(`, 'g');
+      const m = re.exec(body);
+      if (m) {
+        errors.push(`${rel}:${lineNumberAt(body, m.index)}: missing 'import kotlin.math.${extSym}'`);
       }
     }
   }

@@ -150,25 +150,28 @@ object Level1CemeteryGenerator {
             widthMeters = cellSize * 4f
         )
 
-        // 3. Far row (r = 5 -> sy = 0): Crypt & Secret Storehouse in two distinct random sectors
+        // 3. Far rows (r = 4..5 -> sy in 0..1): Crypt row & column vary by seed; Secret Storehouse in row 0 distinct from Crypt.
+        //    Both stay far from spawn (>= 44m) with South-facing open approach and >= 3 free cells inside sector.
         val cryptW = cfg.cryptWidthCells // 4
         val cryptD = cfg.cryptDepthCells // 6
         val storeW = cfg.storehouseWidthCells // 4
         val storeD = cfg.storehouseDepthCells // 4
 
+        val cryptSy = if (sectorRows >= 2) rng.nextInt(0, 2) else 0
         val cryptSx = rng.nextInt(0, sectorCols)
-        val storeCandidates = (0 until sectorCols).filter { it != cryptSx }
+        val storeSy = 0
+        val storeCandidates = (0 until sectorCols).filter { it != cryptSx || storeSy != cryptSy }
         val storeSx = storeCandidates[rng.nextInt(storeCandidates.size)]
 
-        sectorKinds[sectorIndex(cryptSx, 0)] = SectorKind.CRYPT
-        assignedSectors[sectorIndex(cryptSx, 0)] = true
-        sectorKinds[sectorIndex(storeSx, 0)] = SectorKind.STOREHOUSE
-        assignedSectors[sectorIndex(storeSx, 0)] = true
+        sectorKinds[sectorIndex(cryptSx, cryptSy)] = SectorKind.CRYPT
+        assignedSectors[sectorIndex(cryptSx, cryptSy)] = true
+        sectorKinds[sectorIndex(storeSx, storeSy)] = SectorKind.STOREHOUSE
+        assignedSectors[sectorIndex(storeSx, storeSy)] = true
 
-        // South-facing buildings with >= 3 free cells in front inside their 14x14 sector (y in 2..15)
+        // South-facing buildings with >= 3 free cells in front inside their 14x14 sector
         val cryptCellX = sectorStartX(cryptSx) + (secSize - cryptW) / 2
-        val cryptMaxStartY = sectorStartY(0) + secSize - cryptD - 3 // 2 + 14 - 6 - 3 = 7
-        val cryptCellY = rng.nextInt(sectorStartY(0) + 1, cryptMaxStartY + 1) // 3..7
+        val cryptMaxStartY = sectorStartY(cryptSy) + secSize - cryptD - 3
+        val cryptCellY = rng.nextInt(sectorStartY(cryptSy) + 1, cryptMaxStartY + 1)
 
         for (y in cryptCellY until cryptCellY + cryptD) {
             for (x in cryptCellX until cryptCellX + cryptW) {
@@ -186,8 +189,8 @@ object Level1CemeteryGenerator {
         val cryptApproachY = cryptCellY + cryptD
 
         val storeCellX = sectorStartX(storeSx) + (secSize - storeW) / 2
-        val storeMaxStartY = sectorStartY(0) + secSize - storeD - 3 // 2 + 14 - 4 - 3 = 9
-        val storeCellY = rng.nextInt(sectorStartY(0) + 1, storeMaxStartY + 1) // 3..9
+        val storeMaxStartY = sectorStartY(storeSy) + secSize - storeD - 3
+        val storeCellY = rng.nextInt(sectorStartY(storeSy) + 1, storeMaxStartY + 1)
         val storeDoorCellX = storeCellX + 1 + rng.nextInt(0, 2)
         val storeDoorCellY = storeCellY + storeD - 1
         for (y in storeCellY until storeCellY + storeD) {
@@ -969,6 +972,108 @@ object Level1CemeteryGenerator {
             return false
         }
 
+        // 10b. 1-2 false/decoy dead-end alcoves inside EMPTY sectors (open 2-cell road entrance, lit fence spur, decorative rubble/bush)
+        //      Built BEFORE staticBuckets & staticVisited BFS so full map reachability always holds cleanly.
+        val decoyTargets = mutableListOf<Pair<Float, Float>>()
+        val emptySectorsList = mutableListOf<Pair<Int, Int>>()
+        for (sy in 0 until sectorRows - 1) {
+            for (sx in 0 until sectorCols) {
+                if (sectorKinds[sectorIndex(sx, sy)] == SectorKind.EMPTY) {
+                    emptySectorsList.add(sx to sy)
+                }
+            }
+        }
+        // Fallback if RNG rolled 0 empty sectors in rows 0..4: check row 5 EMPTY sectors too
+        if (emptySectorsList.isEmpty()) {
+            for (sx in 0 until sectorCols) {
+                if (sectorKinds[sectorIndex(sx, sectorRows - 1)] == SectorKind.EMPTY) {
+                    emptySectorsList.add(sx to (sectorRows - 1))
+                }
+            }
+        }
+        emptySectorsList.shuffle(rng)
+        val decoyCount = minOf(emptySectorsList.size, rng.nextInt(1, 3))
+        for (di in 0 until decoyCount) {
+            val (dsx, dsy) = emptySectorsList[di]
+            val bx = sectorStartX(dsx) + 4
+            val by = sectorStartY(dsy) + 4
+            val bw = 6
+            val bh = 6
+            val openSouth = rng.nextBoolean()
+            val decoyKeys = mutableListOf<FenceCellKey>()
+            for (x in bx until bx + bw) {
+                if (openSouth || (x != bx + 2 && x != bx + 3)) {
+                    decoyKeys.add(FenceCellKey(x, by))
+                }
+                if (!openSouth || (x != bx + 2 && x != bx + 3)) {
+                    decoyKeys.add(FenceCellKey(x, by + bh - 1))
+                }
+            }
+            for (y in (by + 1) until (by + bh - 1)) {
+                decoyKeys.add(FenceCellKey(bx, y))
+                decoyKeys.add(FenceCellKey(bx + bw - 1, y))
+            }
+            val decoySet = decoyKeys.toSet()
+            val railHalf = cfg.woodFenceRailHalfThickness
+            for (fk in decoySet) {
+                setCell(fk.gx, fk.gy, CELL_WOOD_FENCE)
+                var mask = 0
+                if (FenceCellKey(fk.gx, fk.gy - 1) in decoySet) mask = mask or ObstacleSim.FENCE_N
+                if (FenceCellKey(fk.gx + 1, fk.gy) in decoySet) mask = mask or ObstacleSim.FENCE_E
+                if (FenceCellKey(fk.gx, fk.gy + 1) in decoySet) mask = mask or ObstacleSim.FENCE_S
+                if (FenceCellKey(fk.gx - 1, fk.gy) in decoySet) mask = mask or ObstacleSim.FENCE_W
+                val wx = cellCenterX(fk.gx)
+                val wy = cellCenterY(fk.gy)
+                val isTorchCorner = (fk.gx == bx || fk.gx == bx + bw - 1) && (fk.gy == by || fk.gy == by + bh - 1)
+                val obs = ObstacleSim(
+                    id = nextObjId++,
+                    kind = ObstacleKind.WOOD_FENCE,
+                    x = wx,
+                    z = wy,
+                    halfW = railHalf,
+                    halfD = railHalf,
+                    height = cfg.fenceHeight,
+                    fenceMask = mask,
+                    gridX = fk.gx,
+                    gridY = fk.gy,
+                    cellHalfLen = cellSize * 0.5f,
+                    hasCornerTorch = isTorchCorner
+                )
+                fenceGrid[fk] = obs
+                obstacles.add(obs)
+                if (isTorchCorner && ((fk.gy == by + bh - 1) == openSouth)) {
+                    torches.add(
+                        BrazierLight(
+                            x = wx,
+                            z = wy,
+                            phase = rng.nextFloat() * 6.28f,
+                            wallNormalX = 0f,
+                            wallNormalZ = 0f,
+                            mountY = sampleHeight(wx, wy) + cfg.fenceTorchMountOffset,
+                            lit = true,
+                            isFreeStanding = true
+                        )
+                    )
+                }
+            }
+            // Decorative boulder & bush inside the decoy pocket + record center for optional non-critical yard chest
+            val dCenterX = (bx + bw * 0.5f) * cellSize
+            val dCenterY = (by + bh * 0.5f) * cellSize
+            decoyTargets.add(dCenterX to dCenterY)
+            val bOffX = if (rng.nextBoolean()) -0.9f else 0.9f
+            val bOffY = if (openSouth) -0.9f else 0.9f
+            val bxW = dCenterX + bOffX
+            val byW = dCenterY + bOffY
+            natureProps.add(
+                NaturePropData(
+                    x = bxW, y = byW, z = sampleHeight(bxW, byW),
+                    kind = NaturePropKind.BOULDER, scale = 0.85f, yawDeg = rng.nextFloat() * 360f,
+                    halfW = 0.36f, halfD = 0.31f, variant = rng.nextInt(0, 3)
+                )
+            )
+            obstacles.add(ObstacleSim(nextObjId++, ObstacleKind.BOULDER, bxW, byW, 0.36f, 0.31f, 0.55f, rotY = rng.nextFloat() * 6.28f, variant = rng.nextInt(0, 3)))
+        }
+
         // Spatial buckets for fast hero-radius collision queries
         val staticBuckets = Array(gridW * gridH) { ArrayList<ObstacleSim>(2) }
         fun addObstacleToBuckets(obs: ObstacleSim) {
@@ -1077,6 +1182,17 @@ object Level1CemeteryGenerator {
 
         val yardChestCount = rng.nextInt(cfg.yardChestMin, cfg.yardChestMax + 1)
         var placedYardChests = 0
+        // First place 1 non-critical optional yard chest inside one of the decoy dead-end spurs (never breaking yardChestMin..yardChestMax)
+        for ((dcx, dcy) in decoyTargets) {
+            if (placedYardChests >= yardChestCount) break
+            val dgx = floor(dcx / cellSize).toInt().coerceIn(marginCells, gridW - marginCells - 1)
+            val dgy = floor(dcy / cellSize).toInt().coerceIn(marginCells, damperStartY - 1)
+            if (staticVisited[dgy * gridW + dgx] && !overlapsStaticObstacles(dcx, dcy, 0.85f)) {
+                chests.add(ChestSim(nextObjId++, cellCenterX(dgx), cellCenterY(dgy), yaw = rng.nextInt(0, 4) * (PI.toFloat() * 0.5f), guaranteedNextLevel = false))
+                placedYardChests++
+                break
+            }
+        }
         for (attempt in 0 until yardChestCount * 20) {
             if (placedYardChests >= yardChestCount) break
             val gx = rng.nextInt(marginCells, gridW - marginCells)
@@ -1329,8 +1445,80 @@ object Level1CemeteryGenerator {
         fun baseHpFor(kind: EnemyKind): Float =
             (kind.baseHp * tuning.enemyHpFactor).toInt().coerceAtLeast(1).toFloat()
 
-        // a) 2 Armored Guards on road gap between farthest two sector rows (gy in 16..17);
-        //    random X >= 4 cells from outer fence; exactly ONE carries the crypt key.
+        // Build walkable patrol route between Secret Storehouse approach (storeApproachX/Y) and Crypt approach (cryptApproachX/Y)
+        val patrolRoutePts = mutableListOf<Pair<Float, Float>>()
+        run {
+            val total = gridW * gridH
+            val parent = IntArray(total) { -1 }
+            val seen = BooleanArray(total)
+            val startNode = storeApproachY.coerceIn(1, gridH - 2) * gridW + storeApproachX.coerceIn(1, gridW - 2)
+            val goalNode = cryptApproachY.coerceIn(1, gridH - 2) * gridW + cryptApproachX.coerceIn(1, gridW - 2)
+            val q = ArrayDeque<Int>()
+            if (isCellVisited(storeApproachX, storeApproachY)) {
+                seen[startNode] = true
+                q.add(startNode)
+            }
+            var foundGoal = false
+            while (q.isNotEmpty()) {
+                val cur = q.removeFirst()
+                if (cur == goalNode) {
+                    foundGoal = true
+                    break
+                }
+                val cx = cur % gridW
+                val cy = cur / gridW
+                for ((dx, dy) in arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+                    val nx = cx + dx
+                    val ny = cy + dy
+                    if (nx !in 1 until gridW - 1 || ny !in 1 until damperStartY) continue
+                    val nIdx = ny * gridW + nx
+                    if (seen[nIdx] || !isCellVisited(nx, ny)) continue
+                    seen[nIdx] = true
+                    parent[nIdx] = cur
+                    q.add(nIdx)
+                }
+            }
+            if (foundGoal) {
+                val revCells = ArrayList<Int>(128)
+                var cur = goalNode
+                while (cur != -1) {
+                    revCells.add(cur)
+                    cur = parent[cur]
+                }
+                revCells.reverse()
+                // Simplify collinear cells into crisp waypoints (plus endpoints)
+                var prevDx = 0
+                var prevDy = 0
+                for (ri in revCells.indices) {
+                    val idx = revCells[ri]
+                    val rx = idx % gridW
+                    val ry = idx / gridW
+                    if (ri == 0 || ri == revCells.size - 1) {
+                        patrolRoutePts.add(cellCenterX(rx) to cellCenterY(ry))
+                    } else {
+                        val nx = revCells[ri + 1] % gridW
+                        val ny = revCells[ri + 1] / gridW
+                        val dx = nx - rx
+                        val dy = ny - ry
+                        if (dx != prevDx || dy != prevDy) {
+                            patrolRoutePts.add(cellCenterX(rx) to cellCenterY(ry))
+                            prevDx = dx
+                            prevDy = dy
+                        }
+                    }
+                }
+            }
+            if (patrolRoutePts.size < 2) {
+                patrolRoutePts.clear()
+                patrolRoutePts.add(cellCenterX(storeApproachX) to cellCenterY(storeApproachY))
+                patrolRoutePts.add(cellCenterX(cryptApproachX) to cellCenterY(cryptApproachY))
+            }
+        }
+        val guardWaypointsX = FloatArray(patrolRoutePts.size) { patrolRoutePts[it].first }
+        val guardWaypointsZ = FloatArray(patrolRoutePts.size) { patrolRoutePts[it].second }
+
+        // a) 2 Armored Guards patrolling between Storehouse approach and Crypt approach (row gaps/walkable route);
+        //    random offset along route >= 4 cells from outer fence; exactly ONE carries the crypt key.
         val guardMinX = 4.5f * cellSize
         val guardMaxX = mapW - 4.5f * cellSize
         val guardGapMinY = sectorStartY(0) + secSize // 16
@@ -1343,9 +1531,7 @@ object Level1CemeteryGenerator {
         fun isGuardSpotValid(wx: Float, wy: Float, minPairDist: Float): Boolean {
             val gx = floor(wx / cellSize).toInt()
             val gy = floor(wy / cellSize).toInt()
-            if (gy !in guardGapMinY..guardGapMaxY) return false
             if (!isCellVisited(gx, gy)) return false
-            if (!roadMask[gy * gridW + gx]) return false
             if (isInsideAnyGraveBlock(gx, gy)) return false
             if (overlapsStaticObstacles(wx, wy, 0.70f)) return false
             if (nearProp(wx, wy, 1.0f)) return false
@@ -1360,23 +1546,28 @@ object Level1CemeteryGenerator {
         for (gi in 0 until guardTargetCount) {
             var guardX = -1f
             var guardY = -1f
-            val pairDists = floatArrayOf(4.0f * cellSize, 1.5f * cellSize, 0.8f * cellSize)
-            for (minPair in pairDists) {
-                for (att in 0 until 200) {
-                    val cx = guardMinX + rng.nextFloat() * (guardMaxX - guardMinX)
-                    val cy = (guardGapMinY + 0.35f + rng.nextFloat() * 1.30f) * cellSize
-                    if (isGuardSpotValid(cx, cy, minPair)) {
-                        guardX = cx
-                        guardY = cy
-                        break
-                    }
+            var startWpIdx = if (gi == 0) 0 else (guardWaypointsX.size - 1).coerceAtLeast(0)
+            // First try placing along the landmark patrol route (20% and 80% / near road gaps)
+            val targetFrac = if (gi % 2 == 0) 0.20f else 0.80f
+            val baseWp = ((guardWaypointsX.size - 1) * targetFrac).roundToInt().coerceIn(0, guardWaypointsX.size - 1)
+            for (delta in 0 until guardWaypointsX.size) {
+                val candIdx = if (gi % 2 == 0) (baseWp + delta) % guardWaypointsX.size else (baseWp - delta + guardWaypointsX.size) % guardWaypointsX.size
+                val cx = guardWaypointsX[candIdx]
+                val cy = guardWaypointsZ[candIdx]
+                if (cx in guardMinX..guardMaxX && isGuardSpotValid(cx, cy, 4.0f * cellSize)) {
+                    guardX = cx
+                    guardY = cy
+                    startWpIdx = if (gi % 2 == 0) minOf(candIdx + 1, guardWaypointsX.size - 1) else maxOf(candIdx - 1, 0)
+                    break
                 }
-                if (guardX >= 0f) break
-                for (gx in 5 until gridW - 5) {
-                    for (gy in guardGapMinY..guardGapMaxY) {
-                        val cx = cellCenterX(gx)
-                        val cy = cellCenterY(gy)
-                        if (isGuardSpotValid(cx, cy, minPair)) {
+            }
+            if (guardX < 0f) {
+                val pairDists = floatArrayOf(4.0f * cellSize, 1.5f * cellSize, 0.8f * cellSize)
+                for (minPair in pairDists) {
+                    for (att in 0 until 200) {
+                        val cx = guardMinX + rng.nextFloat() * (guardMaxX - guardMinX)
+                        val cy = (guardGapMinY + 0.35f + rng.nextFloat() * 1.30f) * cellSize
+                        if (roadMask[floor(cy / cellSize).toInt() * gridW + floor(cx / cellSize).toInt()] && isGuardSpotValid(cx, cy, minPair)) {
                             guardX = cx
                             guardY = cy
                             break
@@ -1384,12 +1575,11 @@ object Level1CemeteryGenerator {
                     }
                     if (guardX >= 0f) break
                 }
-                if (guardX >= 0f) break
             }
             if (guardX < 0f) {
-                val frac = (gi + 1f) / (guardTargetCount + 1f)
-                guardX = guardMinX + frac * (guardMaxX - guardMinX)
-                guardY = (guardGapMinY + 1.0f) * cellSize
+                val wpPick = if (gi % 2 == 0) 0 else guardWaypointsX.size - 1
+                guardX = guardWaypointsX[wpPick]
+                guardY = guardWaypointsZ[wpPick]
             }
             val member = GroupMemberSpawn(
                 slotIndex = gi,
@@ -1405,7 +1595,10 @@ object Level1CemeteryGenerator {
                 carriesCryptKey = (gi == keyGuardIdx),
                 aggroRadius = aggroRadiusM,
                 packId = -1,
-                rngSeed = rng.nextLong()
+                rngSeed = rng.nextLong(),
+                patrolWaypointsX = guardWaypointsX,
+                patrolWaypointsZ = guardWaypointsZ,
+                patrolWaypointIdx = startWpIdx
             )
             guardMembers.add(member)
             recordSpawn(member)
@@ -1423,12 +1616,14 @@ object Level1CemeteryGenerator {
             )
         )
 
-        // b) Wolves: group of 5 in EVERY tree block (sharing packId = tbIdx + 1)
+        // b) Wolves: random pack size in [packSizeMin..packSizeMax] independently per tree block (sharing packId = tbIdx + 1)
         val minEnemyDistM = cfg.enemyMinDistFromSpawnCells * cellSize
-        val wolvesPerBlock = cfg.wolvesPerTreeBlock.coerceAtLeast(1)
+        val minPackWolves = cfg.packSizeMin.coerceAtLeast(1)
+        val maxPackWolves = cfg.packSizeMax.coerceAtLeast(minPackWolves)
         val wolfHp = baseHpFor(EnemyKind.HOUND)
         for (tbIdx in treeBlocks.indices) {
             val tb = treeBlocks[tbIdx]
+            val wolvesPerBlock = rng.nextInt(minPackWolves, maxPackWolves + 1)
             val packId = tbIdx + 1
             val wolfGroupId = nextGroupId++
             val wolfMembers = mutableListOf<GroupMemberSpawn>()

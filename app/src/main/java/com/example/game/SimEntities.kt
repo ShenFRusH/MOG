@@ -698,13 +698,32 @@ class EnemySim(
     var wolfRetreatTimer: Float = 0f,
     var wolfSteerX: Float = 0f,
     var wolfSteerZ: Float = 1f,
-    var wolfSteerInit: Boolean = false
+    var wolfSteerInit: Boolean = false,
+    var patrolWaypointsX: FloatArray = FloatArray(0),
+    var patrolWaypointsZ: FloatArray = FloatArray(0),
+    var patrolWaypointIdx: Int = 0
 ) {
     var prevX: Float = x
     var prevY: Float = y
     var prevZ: Float = z
     var prevYaw: Float = yaw
     var prevWalkCycle: Float = walkCycle
+
+    var patrolMoving: Boolean = false
+    var patrolTargetX: Float = x
+    var patrolTargetZ: Float = z
+    var patrolWaitTimer: Float = 0f
+    var patrolMoveTimer: Float = 0f
+    var patrolForward: Boolean = true
+
+    var activeWindupSec: Float = kind.windupSec
+    var isFeint: Boolean = false
+    var feintTriggerFrac: Float = 0.5f
+    var feintStepTimer: Float = 0f
+    var feintDirX: Float = 0f
+    var feintDirZ: Float = 0f
+    var chainRemaining: Int = 0
+    var lastAttackShape: EnemyAttackShape? = null
 
     fun snapPrevState() {
         prevX = x

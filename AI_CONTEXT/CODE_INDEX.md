@@ -5,7 +5,7 @@
 ### `Level1Config.kt`
 - `class Level1Config` — zero-argument configuration class (converted from `data class` to avoid JVM >255 parameter-word `ClassFormatError`). Houses Level 1 layout, pack activation, `PackBrain`, lighting, fog, cutaway, vertical locomotion, and motion matching constants.
   - Group/NPC activation: `groupActivateRadiusM = 30.0f`, `groupDeactivateRadiusM = 40.0f`, `npcFullAiRadiusM = 18.0f`, `npcFullAiHz = 10.0f`, `npcIdleHz = 4.0f`, `groupLeashRadiusM = 25.0f`, `groupLeashTimeoutSec = 6.0f`, `spatialGridCellM = 8.0f`.
-  - Wolf pack & layout balance: `wolvesPerTreeBlock = 5`, `graveShovelChance = 0.05f`, `cratesPerGraveBlock = 3`, `packDecisionHz = 6.0f`, `packAlertSec = 0.20f`, `packRingRadiusM = 2.60f`, `packSlotMinRadiusM = 1.80f`, `packSlotObstacleAngleDeg = 20.0f`, `packSlotReassignSec = 1.80f`, `packAttackPauseMinSec = 0.00f`, `packAttackPauseMaxSec = 0.18f`, `packArcThresholdDeg = 45.0f`, `packBrakeGain = 4.5f`, `packSlotStopDistM = 0.25f`, `packSlotResumeDistM = 0.60f`, `packWolfMinSepM = 0.80f`, `packPathCooldownSec = 0.45f`, `packRingCenterSmoothRate = 7.5f`, `showPackDebug = false`.
+  - Wolf pack & layout balance: `packSizeMin = 3`, `packSizeMax = 5`, `graveShovelChance = 0.05f`, `cratesPerGraveBlock = 3`, `packDecisionHz = 6.0f`, `packAlertSec = 0.20f`, `packRingRadiusM = 2.60f`, `packSlotMinRadiusM = 1.80f`, `packSlotObstacleAngleDeg = 20.0f`, `packSlotReassignSec = 1.80f`, `packAttackPauseMinSec = 0.00f`, `packAttackPauseMaxSec = 0.18f`, `packArcThresholdDeg = 45.0f`, `packBrakeGain = 4.5f`, `packSlotStopDistM = 0.25f`, `packSlotResumeDistM = 0.60f`, `packWolfMinSepM = 0.80f`, `packPathCooldownSec = 0.45f`, `packRingCenterSmoothRate = 7.5f`, `showPackDebug = false`, `houndTrailEnabled = true`, `houndTrailPoints = 7`, `houndTrailDurationSec = 0.32f`, `houndTrailAlpha = 0.72f`.
   - Crypt staircase: `cryptStairStepHeight = 0.20f`, `cryptStairStepLength = 0.25f`, `cryptStairStepCount = 14`.
   - Constants: `LEVEL1_CONFIG: Level1Config`.
 - `data class Level1RuntimeDebugState` — mutable/copyable runtime sliders exposed in `Level1DebugPanel.kt`.
@@ -15,13 +15,13 @@
   - `fillBoundingHalfExtents(out2: FloatArray)` — zero-alloc writer setting `out2[0] = hx`, `out2[1] = hz` (accounting for fence masks, `subBoxes`, and `rotY`).
   - `boundingHalfExtents(): Pair<Float, Float>` — delegates to `fillBoundingHalfExtents`.
   - `overlapsCircle(cx: Float, cz: Float, r: Float): Boolean`.
-- `class EnemySim` (includes `wolfRetreatTimer`, `wolfSteerX`, `wolfSteerZ`, `wolfSteerInit`), `class GraveShovelSim(id, graveX, graveZ, shovelX, shovelZ, yawDeg, dug)`, `class HeroSim`, `class PropSim`, `class ChestSim`, `class DungeonFloor` (includes `graveShovels`, `sampleVerticalAt` descending stairwell cutout).
+- `class EnemySim` (includes `wolfRetreatTimer`, `wolfSteerX`, `wolfSteerZ`, `wolfSteerInit`, `patrolWaypointsX/Z`, `patrolWaypointIdx`, `patrolMoving`, `activeWindupSec`, `isFeint`, `feintTriggerFrac`, `feintStepTimer`, `chainRemaining`, `lastAttackShape`), `class GraveShovelSim(id, graveX, graveZ, shovelX, shovelZ, yawDeg, dug)`, `class HeroSim`, `class PropSim`, `class ChestSim`, `class DungeonFloor` (includes `graveShovels`, `sampleVerticalAt` descending stairwell cutout).
 - `data class CryptData` (includes `stairStepCount`, `stairStepHeight`, `stairStepLength`, `stairBottomZ`, `stairTriggerDepthFrac`), `data class StairSurface` (includes `isDescending`).
 - `overlapsRotatedBox(px, pz, r, bx, bz, yawRad, halfW, halfD): Boolean`.
 
 ### `GroupSpawn.kt`
-- `class GroupMemberSpawn(slotIndex, enemyId, homeX, homeZ, x, z, yaw, hp, maxHp, alive, carriesCryptKey, aggroRadius, packId, rngSeed)` — lightweight persistent state for collapsed NPCs/wolves; dead members never respawn and crypt keys persist.
-- `class GroupSpawn(groupId, kind, homeX, homeZ, packId, members, active, leashOutTimer, returningHome)` — materialized when hero is within `groupActivateRadiusM`, collapsed beyond `groupDeactivateRadiusM` if not in combat.
+- `class GroupMemberSpawn(..., patrolWaypointsX, patrolWaypointsZ, patrolWaypointIdx)` — lightweight persistent state for collapsed NPCs/wolves; dead members never respawn and crypt keys & patrol waypoints persist.
+- `class GroupSpawn(groupId, kind, homeX, homeZ, packId, members, active, leashOutTimer, returningHome)` — materialized when hero is within `groupActivateRadiusM` (including `minMemberDistSq` for patrolling guards), collapsed beyond `groupDeactivateRadiusM` if not in combat.
 - `class EnemySpatialGrid(cellSizeM = 8.0f)`
   - `configure(worldWidthM, worldHeightM, cellM)`, `clear()`, `insert(enemyIndex, x, z)`, `forEachNearby(x, z, radius, action)`, `bucketIndicesFor(x, z, radius, out)`.
 
@@ -38,7 +38,7 @@
 - `class DungeonSimulation(val input: InputState)`
   - Public state: `floor: DungeonFloor`, `hero: HeroSim`, `packBrains: HashMap<Int, PackBrain>`, `enemySpatialGrid: EnemySpatialGrid`, `runEnded: Boolean` (`private set`).
   - Key lifecycle & loop: `startSandbox()`, `startNewRun(chosenOrigin, upgrades)`, `loadFloorInternal(...)`, `step(rawDt: Float)`.
-  - AI & grouping: `updateGroupActivation(dt: Float)` (single linear pass with primitive scratch arrays), `updateEnemies(dt: Float, audioQueue)`, `smoothWolfMove(...)` (exponential steering, velocity & yaw smoothing).
+  - AI & grouping: `updateGroupActivation(dt: Float)` (single linear pass with primitive scratch arrays + `minMemberDistSq`), `updateEnemies(dt: Float, audioQueue)` (`GRAVEDIGGER` 10–14 m active patrol + hero-vector search bias + windup jitter 0.80..1.30 + 20% feints; `ARMORED_GUARD` landmark patrol + shape windup/cooldown timings `CIRCLE/LINE/CONE` + 15% feints + 25% non-`CIRCLE` combo chains), `smoothWolfMove(...)`, `beginEnemyWindup(...)` (also exposed via `forceTriggerWindupForTest` for unit tests).
   - Loot & interactions: `onEnemyKilled(...)` (species-specific loot tables), `InteractPrompt.DigGrave` handling in `computeInteractPromptInternal()` / `triggerInteract()`.
   - Crypt stair trigger & collision: automatic transition deep inside the descending crypt stairwell (`hero.y <= floorZ - stairDrop * stairTriggerDepthFrac`) fades to black and calls `loadFloorInternal(2)` (`Biome.CATACOMBS`).
   - Catacombs (Level 2) APIs: `updateCatacombConfig(cfg)`, `jumpToLevel2(newSeed, cfg)`, `regenerateLevel2(newSeed, cfg)`, `getCatacombMapSnapshot()`, `updateCatacombFog(dt, instant)`, `hasCatacombSight(...)`, plus `OpenCatacombDoor`, `UnlockCatacombExit`, `SearchWardrobe`, `SearchWeaponRack`, `OpenSafe`, destructible doors (`200f`), barricades (`120f`), dummies (`60f`), and automatic `level2Ended` on exit stair descent.
@@ -67,20 +67,21 @@
 - `EnvironmentPropRenderer.drawCatacombDynamicObstacle(...)`: renders Catacomb doors, prison bars, wardrobes, shelves, weapon racks, barricades, training dummies, and safes (gold highlight for Officer Safe).
 
 ### `Shaders.kt`, `MeshBuilder.kt`, `BatchedGlMesh.kt`, `SkinnedGlMesh.kt`, `ShadowMap.kt`
-- `class LitProgram` — manages PBR uniforms, cutaway uniforms, `uOccParams`/`uFillScale` live Catacomb occlusion/fill uniforms, material normal/ORM lookup, `invalidateMaterialCache()`, and `aColorConstReady: Boolean` state cache (reset in `resetFrameState()`).
-- `class SkinnedLitProgram` — GLES 3.0 vertex-skinned PBR shader (`uBoneMatrices[16]`, 84 vertex uniform vec4s <= 128) reusing `LitProgram.FRAGMENT_SRC`, with `registerMaterial`, `draw`, `activeShadowProgram: SkinnedShadowProgram?`, `invalidateMaterialCache`, `resetFrameState`, `resetDrawCalls`, and `setCutMode/setCutBoxes/setCutCone/setWallLightMask`.
+- `class LitProgram` — manages PBR uniforms, cutaway uniforms, `uOccParams`/`uFillScale`, `uHoundEyeMode` (shader-only emissive red hound eyes with fog blend, zero extra geometry), material normal/ORM lookup, `invalidateMaterialCache()`, and `aColorConstReady: Boolean` state cache.
+- `class SkinnedLitProgram` — GLES 3.0 vertex-skinned PBR shader (`uBoneMatrices[16]`, `uHoundEyeMode`, 84 vertex uniform vec4s <= 128) reusing `LitProgram.FRAGMENT_SRC`, with `registerMaterial`, `draw`, `activeShadowProgram: SkinnedShadowProgram?`, `invalidateMaterialCache`, `resetFrameState`, `resetDrawCalls`, and `setCutMode/setCutBoxes/setCutCone/setWallLightMask`.
 - `class SkinnedShadowProgram` — depth-only skinned shadow shader (`uBoneMatrices[16]`, `uMvp`) reusing `ShadowProgram.FRAGMENT_SRC`.
 - `class GlMesh(data: FloatArray)` — 32 B vertex stride; `drawLit(prog: LitProgram)` checks `!prog.aColorConstReady` before disabling/setting `aColor`.
 - `class BatchedGlMesh(data: FloatArray)` — 44 B vertex stride; `drawLit(prog: LitProgram)` resets `prog.aColorConstReady = false` after disabling `aColor`.
 - `class SkinnedGlMesh(data: FloatArray)` — 56 B vertex stride (`14` floats: `pos(3), normal(3), uv(2), color(3), bone1(1), bone2(1), weight(1)`) with cached `litVaoId` & `shadowVaoId`, `drawSkinnedLit`, `drawSkinnedShadow`, `dispose()`.
 
-### `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnemySkinnedCache.kt`, `SkinnedBoneMath.kt`
+### `EnemyMeshSet.kt`, `EnemyRenderer.kt`, `EnemySkinnedCache.kt`, `SkinnedBoneMath.kt`, `HoundTrailRenderer.kt`
 - `class EnemyMeshSet` — holds shared procedural enemy meshes + `buildRawParts(): EnemyRawParts` (`internal`); `houndHead` is a single combined VBO (`buildHoundHeadCombined()`).
 - `class HeroMeshSet` — adds `internal buildEnemyRawParts(): EnemyHeroRawParts` and `internal buildHeroRawParts(): HeroRawParts` sharing geometry builders cleanly with `SkinnedGlMesh` assembly.
 - `class HeroTextures` — adds `internal buildEnemyAtlasSources(slotSize): EnemyAtlasSources` and `internal buildHeroAtlasSources(slotSize): HeroAtlasSources` scaling procedural albedo sources for the skinned atlases.
 - `object SkinnedBoneMath` — pure-Kotlin column-major 4x4 bone matrix evaluator (`TOTAL_BONE_FLOATS = 256`, `computeEnemyModelMatrix`, `computeBoneMatrices`, `computeBipedBoneMatrices`, `computeHoundBoneMatrices`, `applyDualBoneSkinningCpu`).
 - `class EnemySkinnedCache(context, heroTex, skinnedLit)` — builds 1 shared `1024x1024` 4x4 PBR atlas (albedo + normal + ORM) and 1 shared `SkinnedGlMesh` per `EnemyKind` (all 11 kinds) with rest-space transforms, baked tints, and dual-bone seam weights (`deltoidCap` 0.55f, `neck` 0.60f, waist garments 0.65f); exposes `internal class SkinnedAcc` reused by `HeroSkinnedCache`.
-- `class EnemyRenderer` — `draw(..., skinnedLit, skinnedCache, useSkinned)` dispatches to 1-DC GPU skinning when `useSkinned == true` (Catacombs/greybox with `dbg.perfEnemySkinned`) or legacy `push/pop` (`8` lit / `6` shadow for hound; `12..16` for bipeds) on Level 1 / toggle OFF.
+- `class EnemyRenderer` — `draw(..., skinnedLit, skinnedCache, useSkinned)` dispatches to 1-DC GPU skinning when `useSkinned == true` (Catacombs/greybox with `dbg.perfEnemySkinned`) or legacy `push/pop` (`8` lit / `6` shadow for hound; `12..16` for bipeds) on Level 1 / toggle OFF, toggling `setHoundEyeMode` for `HOUND` non-shadow passes and animating walking gait in `IDLE` when patrolling.
+- `class HoundTrailRenderer` — allocation-free (`MAX_SLOTS = 28`, `MAX_POINTS = 8`) additive long-exposure motion ribbon for moving `HOUND`s (`speedSq > SPEED_THRESH_SQ`, skipped when stationary) drawn in 1 batched `GL_TRIANGLES` VBO draw call in `STAGE_TRANSPARENT`.
 
 ### `HeroSkinnedBoneMath.kt`, `HeroSkinnedCache.kt`, `HeroRenderer.kt`
 - `data class HeroSkinnedKey` (`wearTierOf`, `fromEquipment`) — equipment/origin/quantized durability wear tier (5% steps)/`holdingTorch`/`holdingFlask` cache key.

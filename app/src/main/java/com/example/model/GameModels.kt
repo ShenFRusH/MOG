@@ -527,7 +527,7 @@ enum class EnemyKind(
     SPEARMAN("Копейщик", 76, 14, 8, 2.25f, 2.25f, 0.70f, 1.40f, 0.40f, 1.05f, 34),
     EXECUTIONER("Кат в латах", 220, 19, 12, 1.85f, 2.05f, 1.00f, 1.90f, 0.48f, 1.30f, 80, isElite = true),
     GRAVEDIGGER("Смотритель", 58, 11, 3, 2.35f, 1.65f, 0.62f, 1.35f, 0.38f, 1.00f, 30),
-    ARMORED_GUARD("Охранник в доспехах", 150, 17, 10, 2.05f, 1.95f, 0.85f, 1.65f, 0.44f, 1.16f, 65, isElite = true),
+    ARMORED_GUARD("Охранник в доспехах", 150, 26, 10, 2.05f, 1.95f, 0.85f, 1.65f, 0.44f, 1.16f, 65, isElite = true),
     // Boss base HP preserved (505 / 820) because decision 5.4 was not confirmed
     BOSS_WARDEN("Варден Корвус", 505, 21, 14, 2.15f, 2.35f, 0.90f, 1.60f, 0.62f, 1.58f, 260, isBoss = true),
     BOSS_INQUISITOR("Грегор Кровавый", 820, 27, 18, 2.35f, 2.75f, 0.85f, 1.50f, 0.68f, 1.72f, 400, isBoss = true, inflictsBleed = true),

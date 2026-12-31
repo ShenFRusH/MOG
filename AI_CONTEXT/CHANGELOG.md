@@ -1,5 +1,23 @@
 # Technical Changelog
 
+## 2026-12-31 — Location 1 «Cemetery» Overhaul: Variable Packs, Hound Trails, Smarter AI & Level Variation (`v1.3.8`)
+### Summary
+Implemented the 5-part Location 1 difficulty/variety update while preserving XP, baseline enemy stats (other than `ARMORED_GUARD.baseDamage` `17 -> 26`), `EXECUTIONER` behavior, and 3–5 minute pacing; bumped `app.versionPatch` `7 -> 8`.
+
+### Code Changes
+- `gradle.properties`: Bumped `app.versionPatch=7` -> `8`.
+- `app/src/main/java/com/example/model/GameModels.kt`: Raised `EnemyKind.ARMORED_GUARD.baseDamage` from `17` to `26`.
+- `app/src/main/java/com/example/game/Level1Config.kt` & `CatacombConfig.kt`: Replaced `wolvesPerTreeBlock` with `packSizeMin = 3` / `packSizeMax = 5`; added `houndTrailEnabled = true`, `houndTrailPoints = 7`, `houndTrailDurationSec = 0.32f`, `houndTrailAlpha = 0.72f` to `Level1RuntimeDebugState` and `toConfigKotlinSnippet()` / `buildChangesSnippet()`.
+- `app/src/main/java/com/example/game/Level1CemeteryGenerator.kt`: Independent random pack size (`3..5`) per tree block; seed-varied Crypt row (`sy in 0..1`) & column keeping `>= 44 m` from spawn, south facing, and `>= 3` clear front cells; `1–2` reachable fenced decoy dead-end alcoves inside `EMPTY` sectors (torch + boulder + optional non-critical yard chest); BFS-routed `ARMORED_GUARD` patrol waypoints between Storehouse and Crypt.
+- `app/src/main/java/com/example/game/GroupSpawn.kt`, `SimEntities.kt`, `DungeonGenerator.kt`, `DungeonSimulation.kt`: Added persistent patrol waypoints & feint/combo state; active `GRAVEDIGGER` `IDLE` patrol (`10..14 m`, `0.70 * moveSpeed`, 3–6 s wait), hero movement vector search bias (`+4.5 m`), windup jitter (`0.80..1.30x`), and `20%` feint cancels; `ARMORED_GUARD` waypoint patrol, shape-scaled timings (`CIRCLE` `1.32/1.35`, `LINE` `1.00/1.00`, `CONE` `0.74/0.82`), `15%` feints, and `25%` non-`CIRCLE` combo chains; preserved `EXECUTIONER`.
+- `app/src/main/java/com/example/gl/Shaders.kt`, `EnemyRenderer.kt`, `SkinnedBoneMath.kt`, `HoundTrailRenderer.kt` *(new)*, `IsometricGLRenderer.kt`: Shader-only emissive red `HOUND` eyes (`uHoundEyeMode`, zero extra vertices), `IDLE` patrol walking gait, and allocation-free 1-DC additive long-exposure trail ribbons (`HoundTrailRenderer`) skipped on stationary hounds and omitted from shadows.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`: Added Hound Trail toggle/points/duration/alpha sliders & reset wiring in `secAi`.
+- `app/src/main/java/com/example/viewmodel/GameViewModel.kt` & `app/src/test/java/com/example/DungeonAndRpgTest.kt`: Updated Location 1 invariants for variable pack size, `cryptSy in 0..1`, decoy alcoves, guard patrols, `GRAVEDIGGER` patrol/jitter, and `ARMORED_GUARD` shape timings/chains/feints.
+
+### Verification
+- `compile_applet`, `lint_applet`, & `node scripts/check-kotlin.mjs`: Executed after final edits.
+- Gradle APK build (`assembleDebug`) & Android device runtime test: Unavailable in container (requires GitHub Actions CI + Android device).
+
 ## 2026-12-28 — Mobile Optimization Pass, Removal of Loot Outlines & Attack Indicators
 ### Summary
 Performed a broad CPU/GPU optimization pass targeting the Level 2 Catacombs profiling baseline (`50 FPS`, `119 DC`, `35,100 Tri`, `sim 1.61 ms`, `Trn 41 DC`, `Chunks 41 DC`, `Torch 10 DC`, `Hero 29,238 Tri`), removed loot sheen/outlines and visual enemy attack indicator sectors/cones (preserving `EnemySim.telegraph*` combat logic), and fixed the CPU-only FPS readout in `PerfProfiler`.

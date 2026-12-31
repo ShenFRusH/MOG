@@ -231,7 +231,10 @@ object DungeonGenerator {
         groupId: Int = -1,
         memberSlotIndex: Int = -1,
         homeX: Float = x,
-        homeZ: Float = z
+        homeZ: Float = z,
+        patrolWaypointsX: FloatArray = FloatArray(0),
+        patrolWaypointsZ: FloatArray = FloatArray(0),
+        patrolWaypointIdx: Int = 0
     ): EnemySim {
         val floorDelta = (floor - 1).coerceAtLeast(0)
         val hpScale = if (kind.isBoss) 1f + floorDelta * 0.18f else 1f + floorDelta * 0.24f
@@ -257,7 +260,12 @@ object DungeonGenerator {
             groupId = groupId,
             memberSlotIndex = memberSlotIndex,
             homeX = homeX,
-            homeZ = homeZ
-        )
+            homeZ = homeZ,
+            patrolWaypointsX = patrolWaypointsX,
+            patrolWaypointsZ = patrolWaypointsZ,
+            patrolWaypointIdx = patrolWaypointIdx
+        ).apply {
+            patrolWaitTimer = if (kind == EnemyKind.GRAVEDIGGER) 0.5f + rng.nextFloat() * 3.0f else 0.4f + rng.nextFloat() * 1.2f
+        }
     }
 }

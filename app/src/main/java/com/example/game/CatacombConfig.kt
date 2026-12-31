@@ -258,6 +258,10 @@ data class CatacombDebugConfig(
         diffB(l1Body, "perfEnemySkinned", level1State.perfEnemySkinned, defL1.perfEnemySkinned)
         diffB(l1Body, "perfHeroSkinned", level1State.perfHeroSkinned, defL1.perfHeroSkinned)
         diffB(l1Body, "showPackDebug", level1State.showPackDebug, defL1.showPackDebug)
+        diffB(l1Body, "houndTrailEnabled", level1State.houndTrailEnabled, defL1.houndTrailEnabled)
+        diffI(l1Body, "houndTrailPoints", level1State.houndTrailPoints, defL1.houndTrailPoints)
+        diffF(l1Body, "houndTrailDurationSec", level1State.houndTrailDurationSec, defL1.houndTrailDurationSec)
+        diffF(l1Body, "houndTrailAlpha", level1State.houndTrailAlpha, defL1.houndTrailAlpha)
         diffB(l1Body, "debugShowWallCategories", level1State.debugShowWallCategories, defL1.debugShowWallCategories)
 
         lines.add("// MOG Catacombs Debug Diff (seed = ${seed}L)")

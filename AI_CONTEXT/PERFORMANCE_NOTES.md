@@ -81,6 +81,10 @@
   - `updateCatacombFog` checks settled early-exit before `ensureCatacombDoorCache`.
   - Replaced `.iterator()` loops in `updateProjectiles`, `updateLootDrops`, `updateParticles`, `updateSlashEffects`, `updateDelayedVfx`, `updateGroundDecals`, and `updateWorldTexts` with allocation-free reverse `downTo 0` loops.
 
+### 8. Location 1 Enemy Visuals & Motion Trails (`Shaders.kt`, `HoundTrailRenderer.kt`)
+- **Zero-Geometry Emissive Hound Eyes**: Uses shader uniform `uHoundEyeMode` + local vertex coordinates inside `LitProgram.FRAGMENT_SRC` for both legacy and skinned `HOUND` draws (disabled on shadow pass), adding 0 extra triangles and 0 draw calls.
+- **Zero-Alloc Batched Hound Trail (`HoundTrailRenderer`)**: Pre-allocates `MAX_SLOTS = 28`, `MAX_POINTS = 8` primitive rings and one dynamic VBO/VAO (`MAX_VERTS = 1176`). `recordMovingHound` skips stationary hounds (`speedSq <= 0.55^2`) with no buffer writes; all active hounds emit 1 batched `GL_TRIANGLES` draw call in the existing additive pass (no shadow rendering).
+
 ## Remaining Future Device-Level Items
 - Convert PNG textures in `app/src/main/assets/` to compressed ETC2/ASTC (KTX2).
 - Verify hardware GLES 3.0 execution, R8 (`assembleRelease`), peak RAM, and 60 FPS frame times on target Android devices via `PerfProfiler` Logcat (`GamePerf` / `IronVowGL3`).

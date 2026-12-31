@@ -76,6 +76,7 @@ class LitProgram {
     val uWallMaskEnabled: Int
     val uOccParams: Int
     val uFillScale: Int
+    val uHoundEyeMode: Int
 
     private var lastCutMode = -1
     private var lastCutBlend = Float.NaN
@@ -175,6 +176,7 @@ class LitProgram {
         uWallMaskEnabled = GLES30.glGetUniformLocation(programId, "uWallMaskEnabled")
         uOccParams = GLES30.glGetUniformLocation(programId, "uOccParams")
         uFillScale = GLES30.glGetUniformLocation(programId, "uFillScale")
+        uHoundEyeMode = GLES30.glGetUniformLocation(programId, "uHoundEyeMode")
 
         defaultFlatNormalId = GlTextureHelper.upload2D(
             GlTextureHelper.createSolidBitmap(1, Color.rgb(128, 128, 255)),
@@ -231,6 +233,11 @@ class LitProgram {
         GLES30.glUniform1f(uWallMaskEnabled, 0f)
         GLES30.glUniform4f(uOccParams, 0.025f, 0.02f, 0.12f, 10f)
         GLES30.glUniform1f(uFillScale, -1f)
+        GLES30.glUniform1f(uHoundEyeMode, 0f)
+    }
+
+    fun setHoundEyeMode(mode: Float) {
+        GLES30.glUniform1f(uHoundEyeMode, mode)
     }
 
     fun invalidateMaterialCache() {
@@ -444,6 +451,8 @@ class LitProgram {
             out vec3 vColor;
             out vec4 vLightSpacePos;
             out float vCutBlend;
+            out vec3 vLocalPos;
+            out float vHoundHeadBone;
             void main() {
                 vec4 wp = uModel * vec4(aPos, 1.0);
                 vec3 wn = (uModel * vec4(aNormal, 0.0)).xyz;
@@ -468,6 +477,8 @@ class LitProgram {
                 vColor = aColor;
                 vLightSpacePos = uLightSpace * wp;
                 vCutBlend = cutB;
+                vLocalPos = aPos;
+                vHoundHeadBone = 0.0;
                 gl_Position = uMvp * vec4(aPos, 1.0);
             }
         """
@@ -525,6 +536,7 @@ uniform float uWallMaskMaxDist;
 uniform float uWallMaskEnabled;
 uniform vec4 uOccParams; // x=minAtt, y=smoothLo, z=smoothHi, w=maxSteps
 uniform float uFillScale; // <0 means auto from uMoonIntensity
+uniform float uHoundEyeMode; // 0 = off, 1 = hound head (static), 2 = skinned hound (head bone=1)
 
 in vec3 vWorldPos;
 in vec3 vNormal;
@@ -532,6 +544,8 @@ in vec2 vUv;
 in vec3 vColor;
 in vec4 vLightSpacePos;
 in float vCutBlend;
+in vec3 vLocalPos;
+in float vHoundHeadBone;
 out vec4 fragColor;
 
 float sampleLightWallOcclusion(vec2 fragXZ, vec2 normalXZ, vec2 lightXZ) {
@@ -861,6 +875,19 @@ void main() {
     // Restrained warm impact flash
     color = mix(color, vec3(0.86, 0.78, 0.70), clamp(uHitFlash * 0.50, 0.0, 0.50));
 
+    // Emissive glowing red hound eyes (pure shader mask, zero extra geometry)
+    if (uHoundEyeMode > 0.5) {
+        float activeHead = (uHoundEyeMode < 1.5) ? 1.0 : vHoundHeadBone;
+        if (activeHead > 0.5 && vLocalPos.z > 0.056 && vLocalPos.z < 0.125) {
+            vec2 eyeDelta = vec2(abs(vLocalPos.x) - 0.050, vLocalPos.y - 0.036);
+            float eyeDist = length(eyeDelta * vec2(1.0, 1.35));
+            float eyeCore = 1.0 - smoothstep(0.011, 0.022, eyeDist);
+            float eyeHalo = (1.0 - smoothstep(0.015, 0.032, eyeDist)) * 0.35;
+            color = mix(color, vec3(0.98, 0.09, 0.04), clamp(eyeCore * 0.96, 0.0, 0.96));
+            color += vec3(0.62, 0.03, 0.01) * eyeHalo;
+        }
+    }
+
     // Radial fog-of-war centered around hero (blended in sRGB to match glClearColor)
     float heroDist = length(vWorldPos.xz - uHeroPos.xz);
     float fogFactor = clamp((heroDist - uFogStart) / max(uFogEnd - uFogStart, 0.1), 0.0, 1.0);
@@ -947,6 +974,7 @@ class SkinnedLitProgram {
     val uWallMaskEnabled: Int
     val uOccParams: Int
     val uFillScale: Int
+    val uHoundEyeMode: Int
 
     private var lastCutMode = -1
     private var lastCutBlend = Float.NaN
@@ -1049,6 +1077,7 @@ class SkinnedLitProgram {
         uWallMaskEnabled = GLES30.glGetUniformLocation(programId, "uWallMaskEnabled")
         uOccParams = GLES30.glGetUniformLocation(programId, "uOccParams")
         uFillScale = GLES30.glGetUniformLocation(programId, "uFillScale")
+        uHoundEyeMode = GLES30.glGetUniformLocation(programId, "uHoundEyeMode")
 
         defaultFlatNormalId = GlTextureHelper.upload2D(
             GlTextureHelper.createSolidBitmap(1, Color.rgb(128, 128, 255)),
@@ -1099,6 +1128,11 @@ class SkinnedLitProgram {
         GLES30.glUniform1f(uWallMaskEnabled, 0f)
         GLES30.glUniform4f(uOccParams, 0.025f, 0.02f, 0.12f, 10f)
         GLES30.glUniform1f(uFillScale, -1f)
+        GLES30.glUniform1f(uHoundEyeMode, 0f)
+    }
+
+    fun setHoundEyeMode(mode: Float) {
+        GLES30.glUniform1f(uHoundEyeMode, mode)
     }
 
     fun invalidateMaterialCache() {
@@ -1281,6 +1315,8 @@ class SkinnedLitProgram {
             out vec3 vColor;
             out vec4 vLightSpacePos;
             out float vCutBlend;
+            out vec3 vLocalPos;
+            out float vHoundHeadBone;
             void main() {
                 int b1 = clamp(int(aBoneIndex + 0.5), 0, 15);
                 int b2 = clamp(int(aBoneIndex2 + 0.5), 0, 15);
@@ -1312,6 +1348,8 @@ class SkinnedLitProgram {
                 vColor = aColor;
                 vLightSpacePos = uLightSpace * wp;
                 vCutBlend = cutB;
+                vLocalPos = aPos;
+                vHoundHeadBone = step(0.5, aBoneIndex) * step(aBoneIndex, 1.5);
                 gl_Position = uMvp * localPos;
             }
         """

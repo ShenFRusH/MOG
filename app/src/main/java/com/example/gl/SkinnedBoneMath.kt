@@ -242,7 +242,7 @@ object SkinnedBoneMath {
         id: Int
     ) {
         val speedSq = vx * vx + vz * vz
-        val moveAmp = if (!isDummy && !stationary && state == EnemyAiState.CHASE) {
+        val moveAmp = if (!isDummy && !stationary && (state == EnemyAiState.CHASE || state == EnemyAiState.IDLE)) {
             ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f)
         } else {
             0f
@@ -453,7 +453,7 @@ object SkinnedBoneMath {
         id: Int
     ) {
         val speedSq = vx * vx + vz * vz
-        val moveAmp = if (state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
+        val moveAmp = if (state == EnemyAiState.CHASE || state == EnemyAiState.IDLE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
         val gallop = if (moveAmp > 0.01f) sin(walkCycle * 1.4f) * moveAmp else 0f
         val wp = if (state == EnemyAiState.WINDUP) telegraphProgress.coerceIn(0f, 1f) else 0f
         val lunge = swingAnim.coerceIn(0f, 1f)

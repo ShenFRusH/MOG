@@ -1556,14 +1556,20 @@ class DungeonAndRpgTest {
                 assertEquals(14, tb.heightCells)
             }
 
-            // 6. Crypt & Storehouse in far row r=5 (sy=0), South-facing (dot > 0), >= 3 free cells in front inside sector
-            assertEquals(com.example.game.SectorKind.CRYPT, kindAt((l1.crypt.cellX - 2) / 16, 0))
+            // 6. Crypt in sy in 0..1 (rows r=4..5, >=44m from spawn) & Storehouse in sy=0, South-facing (dot > 0), >= 3 free cells in front inside sector
+            val cryptSx = (l1.crypt.cellX - 2) / 16
+            val cryptSy = (l1.crypt.cellY - 2) / 16
+            assertTrue("Seed $seed cryptSy=$cryptSy must be in 0..1", cryptSy in 0..1)
+            assertEquals(com.example.game.SectorKind.CRYPT, kindAt(cryptSx, cryptSy))
+            val cryptDistFromSpawn = hypot(l1.crypt.doorX - l1.spawnX, l1.crypt.doorY - l1.spawnY)
+            assertTrue("Seed $seed crypt distance $cryptDistFromSpawn must be >= 44m from spawn", cryptDistFromSpawn >= 44f)
             assertEquals(com.example.game.SectorKind.STOREHOUSE, kindAt((l1.storehouse.cellX - 2) / 16, 0))
             assertEquals(1, l1.crypt.doorFacingDirY)
             assertEquals(1, l1.storehouse.doorFacingDirY)
             assertTrue("Seed $seed crypt must face spawn", l1.crypt.doorFacingDirY * (l1.spawnY - l1.crypt.doorY) > 0f)
             assertTrue("Seed $seed storehouse must face spawn", l1.storehouse.doorFacingDirY * (l1.spawnY - l1.storehouse.doorY) > 0f)
-            assertTrue("Seed $seed crypt needs >= 3 free front cells", (2 + 14) - (l1.crypt.cellY + l1.crypt.depthCells) >= 3)
+            val cryptSecEndY = 2 + cryptSy * 16 + 14
+            assertTrue("Seed $seed crypt needs >= 3 free front cells", cryptSecEndY - (l1.crypt.cellY + l1.crypt.depthCells) >= 3)
             assertTrue("Seed $seed storehouse needs >= 3 free front cells", (2 + 14) - (l1.storehouse.cellY + l1.storehouse.depthCells) >= 3)
 
             // 7. Reachability BFS from spawn (crypt gate, storehouse door, >= 1 lit torch)
@@ -1645,8 +1651,9 @@ class DungeonAndRpgTest {
             assertEquals("Seed $seed must have ${cfg.armoredGuardCount} armored guards", cfg.armoredGuardCount, guardMembers.size)
             assertEquals("Seed $seed exactly one guard must carry crypt key", 1, guardMembers.count { it.carriesCryptKey })
             for (guard in guardMembers) {
-                assertTrue("Seed $seed guard must be in row gap 4..5 (y in 16..18), got ${guard.z}", guard.z >= 16f && guard.z < 18f)
-                assertTrue("Seed $seed guard must be >= 4 cells from fence, got ${guard.x}", guard.x >= 4f && guard.x <= 94f)
+                assertTrue("Seed $seed guard must have patrol waypoints between storehouse and crypt", guard.patrolWaypointsX.size >= 2 && guard.patrolWaypointsX.size == guard.patrolWaypointsZ.size)
+                assertTrue("Seed $seed guard X out of bounds: ${guard.x}", guard.x >= 4f && guard.x <= 94f)
+                assertTrue("Seed $seed guard Z out of bounds: ${guard.z}", guard.z >= 4f && guard.z < damperStartY * cs)
                 val gx = (guard.x / cs).toInt().coerceIn(0, l1.gridWidth - 1)
                 val gy = (guard.z / cs).toInt().coerceIn(0, l1.gridHeight - 1)
                 assertTrue("Seed $seed guard must be reachable", visited[gy * l1.gridWidth + gx])
@@ -1668,15 +1675,17 @@ class DungeonAndRpgTest {
             }
             val houndGroups = floor.groupSpawns.filter { it.kind == EnemyKind.HOUND }
             val houndMembers = houndGroups.flatMap { it.members }
-            assertEquals(
-                "Seed $seed must have ${cfg.wolvesPerTreeBlock} wolves per tree block",
-                l1.treeBlocks.size * cfg.wolvesPerTreeBlock,
-                houndMembers.size
+            assertTrue(
+                "Seed $seed wolf count ${houndMembers.size} must be in ${l1.treeBlocks.size * cfg.packSizeMin}..${l1.treeBlocks.size * cfg.packSizeMax}",
+                houndMembers.size in (l1.treeBlocks.size * cfg.packSizeMin)..(l1.treeBlocks.size * cfg.packSizeMax)
             )
             assertEquals("Seed $seed hound pack count must match treeBlocks", l1.treeBlocks.size, houndGroups.size)
             for (hg in houndGroups) {
                 assertTrue("Seed $seed hound packId must be positive, got ${hg.packId}", hg.packId > 0)
-                assertEquals("Seed $seed pack ${hg.packId} must have ${cfg.wolvesPerTreeBlock} wolves", cfg.wolvesPerTreeBlock, hg.members.size)
+                assertTrue(
+                    "Seed $seed pack ${hg.packId} size ${hg.members.size} must be in ${cfg.packSizeMin}..${cfg.packSizeMax}",
+                    hg.members.size in cfg.packSizeMin..cfg.packSizeMax
+                )
                 val tb = l1.treeBlocks[hg.packId - 1]
                 for (w in hg.members) {
                     val wx = (w.x / cs).toInt()
@@ -4538,4 +4547,117 @@ class DungeonAndRpgTest {
             }
         }
     }
+
+    @Test
+    fun level1VariableWolfPacksAndCryptVariationAcrossSeeds() {
+        val cfg = com.example.game.LEVEL1_CONFIG
+        assertEquals(3, cfg.packSizeMin)
+        assertEquals(5, cfg.packSizeMax)
+        val seenPackSizes = HashSet<Int>()
+        val seenCryptSy = HashSet<Int>()
+        val seenCryptSx = HashSet<Int>()
+        for (i in 0 until 80) {
+            val seed = 91_000L + i * 7919L
+            val floor = com.example.game.Level1CemeteryGenerator.generate(seed, DevTuningConfig.DEFAULT, cfg)
+            val l1 = floor.level1!!
+            val cryptSx = (l1.crypt.cellX - 2) / 16
+            val cryptSy = (l1.crypt.cellY - 2) / 16
+            seenCryptSx.add(cryptSx)
+            seenCryptSy.add(cryptSy)
+            val houndGroups = floor.groupSpawns.filter { it.kind == EnemyKind.HOUND }
+            for (hg in houndGroups) {
+                assertTrue(hg.members.size in cfg.packSizeMin..cfg.packSizeMax)
+                seenPackSizes.add(hg.members.size)
+            }
+            val guards = floor.groupSpawns.filter { it.kind == EnemyKind.ARMORED_GUARD }.flatMap { it.members }
+            assertEquals(cfg.armoredGuardCount, guards.size)
+            for (g in guards) {
+                assertTrue("Guard must have >= 2 patrol waypoints", g.patrolWaypointsX.size >= 2)
+                for (wi in g.patrolWaypointsX.indices) {
+                    val wx = (g.patrolWaypointsX[wi] / l1.cellSize).toInt().coerceIn(0, l1.gridWidth - 1)
+                    val wy = (g.patrolWaypointsZ[wi] / l1.cellSize).toInt().coerceIn(0, l1.gridHeight - 1)
+                    assertTrue("Waypoint ($wx,$wy) must be walkable", l1.walkableMask[wy * l1.gridWidth + wx])
+                }
+            }
+        }
+        assertTrue("Expected pack size variation across seeds, got $seenPackSizes", seenPackSizes.size >= 3)
+        assertTrue("Expected both sy=0 and sy=1 crypt rows across seeds, got $seenCryptSy", seenCryptSy.containsAll(listOf(0, 1)))
+        assertTrue("Expected multiple crypt columns across seeds, got $seenCryptSx", seenCryptSx.size >= 3)
+    }
+
+    @Test
+    fun gravediggerPatrolsInIdleWhenNearHeroAndVariesWindup() {
+        val input = com.example.game.InputState(clockMs = { 2_000L })
+        val sim = com.example.game.DungeonSimulation(input)
+        sim.startSandbox()
+        sim.floor.enemies.clear()
+        val digger = sim.spawnEnemy(EnemyKind.GRAVEDIGGER, 18f, 18f, aggroRadius = 11f)
+        sim.floor.enemies.add(digger)
+        digger.patrolWaitTimer = 0.05f
+        sim.hero.x = 18f
+        sim.hero.z = 32f
+        val startX = digger.x
+        val startZ = digger.z
+        var observedSpeed = 0f
+        repeat(90) {
+            sim.step(0.02f)
+            val spd = hypot(digger.vx, digger.vz)
+            if (spd > observedSpeed) observedSpeed = spd
+        }
+        val movedDist = hypot(digger.x - startX, digger.z - startZ)
+        assertTrue("Gravedigger should patrol actively in IDLE within full AI radius, moved=$movedDist", movedDist > 0.35f)
+        assertTrue(
+            "Gravedigger patrol speed $observedSpeed should be near 0.7 * moveSpeed (${EnemyKind.GRAVEDIGGER.moveSpeed * 0.70f})",
+            observedSpeed <= EnemyKind.GRAVEDIGGER.moveSpeed * 0.78f
+        )
+
+        // Attack windup jitter check across 30 starts
+        val durations = HashSet<Int>()
+        for (k in 0 until 30) {
+            digger.state = com.example.game.EnemyAiState.WINDUP
+            digger.stateTimer = 0f
+            digger.attackCooldown = 0f
+            digger.x = 18f
+            digger.z = 18f
+            sim.hero.x = 18f
+            sim.hero.z = 19.1f
+            sim.forceTriggerWindupForTest(digger, allowSpecial = false)
+            durations.add(kotlin.math.round(digger.activeWindupSec * 100f).toInt())
+        }
+        assertTrue("Expected Gravedigger windup jitter across attacks, got $durations", durations.size >= 4)
+    }
+
+    @Test
+    fun armoredGuardShapeTimingChainsFeintsAndExecutionerPreserved() {
+        assertEquals(26, EnemyKind.ARMORED_GUARD.baseDamage)
+        assertEquals(19, EnemyKind.EXECUTIONER.baseDamage)
+        assertEquals(0.20f, com.example.game.DungeonSimulation.FEINT_CHANCE_GRAVEDIGGER, 0.001f)
+        assertEquals(0.15f, com.example.game.DungeonSimulation.FEINT_CHANCE_GUARD, 0.001f)
+        assertEquals(0.25f, com.example.game.DungeonSimulation.ATTACK_CHAIN_CHANCE_GUARD, 0.001f)
+
+        val input = com.example.game.InputState(clockMs = { 3_000L })
+        val sim = com.example.game.DungeonSimulation(input)
+        sim.startSandbox()
+        val guard = sim.spawnEnemy(EnemyKind.ARMORED_GUARD, 20f, 20f, aggroRadius = 11f)
+        var circleWindup = -1f
+        var lineWindup = -1f
+        var coneWindup = -1f
+        for (i in 0 until 80) {
+            sim.forceTriggerWindupForTest(guard, allowSpecial = false)
+            when (guard.attackShape) {
+                com.example.game.EnemyAttackShape.CIRCLE -> circleWindup = guard.activeWindupSec
+                com.example.game.EnemyAttackShape.LINE -> lineWindup = guard.activeWindupSec
+                com.example.game.EnemyAttackShape.CONE -> coneWindup = guard.activeWindupSec
+            }
+        }
+        assertTrue("Guard should trigger all 3 shapes ($circleWindup, $lineWindup, $coneWindup)", circleWindup > 0f && lineWindup > 0f && coneWindup > 0f)
+        assertTrue("Guard CIRCLE ($circleWindup) > LINE ($lineWindup) > CONE ($coneWindup)", circleWindup > lineWindup && lineWindup > coneWindup)
+
+        // Chained attack exclusion test: CIRCLE excludeShape never yields CIRCLE
+        repeat(30) {
+            sim.forceTriggerWindupForTest(guard, excludeShape = com.example.game.EnemyAttackShape.CONE, allowSpecial = false)
+            assertTrue("Excluded shape CONE must not repeat immediately", guard.attackShape != com.example.game.EnemyAttackShape.CONE)
+        }
+    }
 }
+

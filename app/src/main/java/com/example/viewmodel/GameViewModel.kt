@@ -792,10 +792,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
                     // Entrance direction toward spawn & >= 3 free cells in front inside sector
                     val cryptDot = l1.crypt.doorFacingDirY * (l1.spawnY - l1.crypt.doorY)
                     val storeDot = l1.storehouse.doorFacingDirY * (l1.spawnY - l1.storehouse.doorY)
-                    val farSecEndY = l1.sectorOriginYCells + l1.sectorSize
-                    val cryptFrontFree = farSecEndY - (l1.crypt.cellY + l1.crypt.depthCells)
-                    val storeFrontFree = farSecEndY - (l1.storehouse.cellY + l1.storehouse.depthCells)
-                    if (cryptDot <= 0f || storeDot <= 0f || cryptFrontFree < 3 || storeFrontFree < 3) {
+                    val sectorStride = l1.sectorSize + 2
+                    val cryptSy = ((l1.crypt.cellY - l1.sectorOriginYCells) / sectorStride).coerceIn(0, l1.sectorRows - 1)
+                    val cryptSecEndY = l1.sectorOriginYCells + cryptSy * sectorStride + l1.sectorSize
+                    val storeSecEndY = l1.sectorOriginYCells + l1.sectorSize
+                    val cryptFrontFree = cryptSecEndY - (l1.crypt.cellY + l1.crypt.depthCells)
+                    val storeFrontFree = storeSecEndY - (l1.storehouse.cellY + l1.storehouse.depthCells)
+                    if (cryptSy !in 0..1 || cryptDot <= 0f || storeDot <= 0f || cryptFrontFree < 3 || storeFrontFree < 3) {
                         violEntranceDir++
                     }
 
@@ -849,9 +852,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application), D
                     if (!cryptOk || !storeOk || !torchReachable) {
                         violReach++
                     }
+                    val guardGroups = floor.groupSpawns.filter { it.kind == com.example.model.EnemyKind.ARMORED_GUARD }
+                    val guardTotal = guardGroups.sumOf { it.totalCount }
+                    val guardKeys = guardGroups.sumOf { g -> g.members.count { it.carriesCryptKey } }
                     if (slope > cfg.maxSlopeDeg + 0.5f ||
                         floor.chests.count { it.guaranteedNextLevel } != cfg.storehouseChestCount ||
-                        floor.enemies.count { it.kind == com.example.model.EnemyKind.ARMORED_GUARD } != 1
+                        guardTotal != cfg.armoredGuardCount ||
+                        guardKeys != 1
                     ) {
                         otherErr++
                     }

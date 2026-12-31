@@ -72,6 +72,14 @@ class DungeonSimulation(
         private const val WAR_CRY_COOLDOWN = 15.0f
         private const val WAR_CRY_DURATION = 4.0f
 
+        const val FEINT_CHANCE_GRAVEDIGGER = 0.20f
+        const val FEINT_CHANCE_GUARD = 0.15f
+        const val ATTACK_CHAIN_CHANCE_GUARD = 0.25f
+        const val GRAVEDIGGER_PATROL_MIN_M = 10.0f
+        const val GRAVEDIGGER_PATROL_MAX_M = 14.0f
+        const val GRAVEDIGGER_PATROL_SPEED_MULT = 0.70f
+        const val GRAVEDIGGER_SEARCH_EXTRA_M = 4.5f
+
         internal fun computeSwingAudioDelay(
             dur: Float,
             delayFrac: Float,
@@ -216,6 +224,9 @@ class DungeonSimulation(
     private var grpAnyReturningScratch: BooleanArray = BooleanArray(32)
     private var pathReqGoalX: FloatArray = FloatArray(64)
     private var pathReqGoalZ: FloatArray = FloatArray(64)
+    private var lastHeroMoveDirX: Float = 0f
+    private var lastHeroMoveDirZ: Float = 1f
+    private var lastHeroMoveTimer: Float = 0f
 
     // Spatial collision grid (2.0m cells) for O(1) obstacle/prop/chest/brazier checks in canStand/canStepTo/hasLineClear
     private var colGridGenId: Long = Long.MIN_VALUE
@@ -1072,6 +1083,9 @@ class DungeonSimulation(
         shakeIntensity = 0f
         damageFlashAlpha = 0f
         lastHitEnemyId = null
+        lastHeroMoveDirX = 0f
+        lastHeroMoveDirZ = 1f
+        lastHeroMoveTimer = 0f
         anvilRestUsed = false
         anvilSharpenPurchases = 0
         packBrains.clear()
@@ -3069,6 +3083,13 @@ class DungeonSimulation(
             val actualDx = hero.x - prevX
             val actualDz = hero.z - prevZ
             val actualDist = hypot(actualDx, actualDz)
+            if (actualDist > 0.01f) {
+                lastHeroMoveDirX = actualDx / actualDist
+                lastHeroMoveDirZ = actualDz / actualDist
+                lastHeroMoveTimer = 5.0f
+            } else if (lastHeroMoveTimer > 0f) {
+                lastHeroMoveTimer = (lastHeroMoveTimer - dt).coerceAtLeast(0f)
+            }
             hero.currentSpeed = if (dt > 0.0001f) actualDist / dt else 0f
             if (hasPrevTickSpeed && abs(hero.currentSpeed - prevTickSpeedMps) > LocomotionProfile.SPEED_JUMP_LOG_THRESHOLD_MPS) {
                 logWarningQueueBuffer.add(
@@ -4041,7 +4062,18 @@ class DungeonSimulation(
             val distSq = dx * dx + dz * dz
 
             if (!g.active) {
-                if (g.aliveCount() > 0 && distSq <= actRSq) {
+                var minMemberDistSq = distSq
+                if (g.kind == EnemyKind.ARMORED_GUARD && distSq > actRSq) {
+                    for (mi in g.members.indices) {
+                        val m = g.members[mi]
+                        if (!m.alive || m.hp <= 0f) continue
+                        val mdx = hero.x - m.x
+                        val mdz = hero.z - m.z
+                        val mdSq = mdx * mdx + mdz * mdz
+                        if (mdSq < minMemberDistSq) minMemberDistSq = mdSq
+                    }
+                }
+                if (g.aliveCount() > 0 && minMemberDistSq <= actRSq) {
                     val pack = if (g.kind == EnemyKind.HOUND && g.packId > 0) {
                         packBrains.getOrPut(g.packId) { PackBrain(g.packId, g.groupId, g.homeX, g.homeZ) }.also {
                             it.reset()
@@ -4064,7 +4096,10 @@ class DungeonSimulation(
                             groupId = g.groupId,
                             memberSlotIndex = m.slotIndex,
                             homeX = m.homeX,
-                            homeZ = m.homeZ
+                            homeZ = m.homeZ,
+                            patrolWaypointsX = m.patrolWaypointsX,
+                            patrolWaypointsZ = m.patrolWaypointsZ,
+                            patrolWaypointIdx = m.patrolWaypointIdx
                         )
                         spawned.carriesCryptKey = m.carriesCryptKey
                         spawned.y = floor.terrainHeightAtSim(spawned.x, spawned.z)
@@ -4151,6 +4186,7 @@ class DungeonSimulation(
                                 m.hp = e.hp
                                 m.maxHp = e.maxHp
                                 m.carriesCryptKey = e.carriesCryptKey
+                                m.patrolWaypointIdx = e.patrolWaypointIdx
                             } else {
                                 m.alive = false
                                 m.hp = 0f
@@ -4307,6 +4343,7 @@ class DungeonSimulation(
 
             // Far idle band (18m..activation radius without aggro): idle checks at 4 Hz, no pathfinding
             if (!inFullRadius && e.state == EnemyAiState.IDLE) {
+                e.patrolMoving = false
                 if (e.vx != 0f || e.vz != 0f) {
                     e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
                     e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
@@ -4334,17 +4371,116 @@ class DungeonSimulation(
             when (e.state) {
                 EnemyAiState.STUNNED -> {
                     e.telegraphActive = false
+                    e.isFeint = false
+                    e.chainRemaining = 0
                     e.stateTimer -= dt
                     e.vx *= (1f - 9f * dt).coerceAtLeast(0f)
                     e.vz *= (1f - 9f * dt).coerceAtLeast(0f)
                     if (e.stateTimer <= 0f) e.state = EnemyAiState.CHASE
                 }
                 EnemyAiState.IDLE -> {
-                    if (e.vx != 0f || e.vz != 0f) {
+                    if (!e.patrolMoving && (e.vx != 0f || e.vz != 0f)) {
                         e.vx *= (1f - 8f * dt).coerceAtLeast(0f)
                         e.vz *= (1f - 8f * dt).coerceAtLeast(0f)
                         if (abs(e.vx) < 0.002f) e.vx = 0f
                         if (abs(e.vz) < 0.002f) e.vz = 0f
+                    }
+                    if (!e.aggroed && !e.isDummy && !e.stationary) {
+                        if (e.kind == EnemyKind.ARMORED_GUARD && e.patrolWaypointsX.size >= 2) {
+                            if (e.patrolMoving) {
+                                e.patrolMoveTimer -= dt
+                                val wpCount = e.patrolWaypointsX.size
+                                val idx = e.patrolWaypointIdx.coerceIn(0, wpCount - 1)
+                                e.patrolTargetX = e.patrolWaypointsX[idx]
+                                e.patrolTargetZ = e.patrolWaypointsZ[idx]
+                                val wpDx = e.patrolTargetX - e.x
+                                val wpDz = e.patrolTargetZ - e.z
+                                if (wpDx * wpDx + wpDz * wpDz <= 0.90f || e.patrolMoveTimer <= 0f) {
+                                    if (e.patrolForward) {
+                                        if (idx + 1 < wpCount) {
+                                            e.patrolWaypointIdx = idx + 1
+                                            e.patrolTargetX = e.patrolWaypointsX[e.patrolWaypointIdx]
+                                            e.patrolTargetZ = e.patrolWaypointsZ[e.patrolWaypointIdx]
+                                            e.patrolMoveTimer = 10.0f
+                                        } else {
+                                            e.patrolForward = false
+                                            e.patrolWaypointIdx = (idx - 1).coerceAtLeast(0)
+                                            e.patrolMoving = false
+                                            e.patrolWaitTimer = 1.4f + rng.nextFloat() * 1.4f
+                                        }
+                                    } else {
+                                        if (idx - 1 >= 0) {
+                                            e.patrolWaypointIdx = idx - 1
+                                            e.patrolTargetX = e.patrolWaypointsX[e.patrolWaypointIdx]
+                                            e.patrolTargetZ = e.patrolWaypointsZ[e.patrolWaypointIdx]
+                                            e.patrolMoveTimer = 10.0f
+                                        } else {
+                                            e.patrolForward = true
+                                            e.patrolWaypointIdx = minOf(1, wpCount - 1)
+                                            e.patrolMoving = false
+                                            e.patrolWaitTimer = 1.4f + rng.nextFloat() * 1.4f
+                                        }
+                                    }
+                                }
+                            } else {
+                                e.patrolWaitTimer -= dt
+                                if (e.patrolWaitTimer <= 0f) {
+                                    val wpCount = e.patrolWaypointsX.size
+                                    val idx = e.patrolWaypointIdx.coerceIn(0, wpCount - 1)
+                                    e.patrolWaypointIdx = idx
+                                    e.patrolTargetX = e.patrolWaypointsX[idx]
+                                    e.patrolTargetZ = e.patrolWaypointsZ[idx]
+                                    e.patrolMoving = true
+                                    e.patrolMoveTimer = 10.0f
+                                }
+                            }
+                        } else if (e.kind == EnemyKind.GRAVEDIGGER) {
+                            if (e.patrolMoving) {
+                                e.patrolMoveTimer -= dt
+                                val pdx = e.patrolTargetX - e.x
+                                val pdz = e.patrolTargetZ - e.z
+                                if (pdx * pdx + pdz * pdz <= 0.72f || e.patrolMoveTimer <= 0f) {
+                                    e.patrolMoving = false
+                                    e.patrolWaitTimer = 3.0f + rng.nextFloat() * 3.0f
+                                }
+                            } else {
+                                e.patrolWaitTimer -= dt
+                                if (e.patrolWaitTimer <= 0f && runAiThisStep) {
+                                    val searchR = aggroRange + GRAVEDIGGER_SEARCH_EXTRA_M
+                                    val nearSearch = lastHeroMoveTimer > 0f && distSq <= searchR * searchR
+                                    val twoPi = (PI * 2.0).toFloat()
+                                    val biasAng = if (nearSearch) {
+                                        atan2(hero.x + lastHeroMoveDirX * 2.5f - e.homeX, hero.z + lastHeroMoveDirZ * 2.5f - e.homeZ)
+                                    } else {
+                                        0f
+                                    }
+                                    var picked = false
+                                    for (attempt in 0 until 12) {
+                                        val rMin = if (attempt < 8) GRAVEDIGGER_PATROL_MIN_M else 5.0f
+                                        val rSpan = if (attempt < 8) (GRAVEDIGGER_PATROL_MAX_M - GRAVEDIGGER_PATROL_MIN_M) else 4.5f
+                                        val rad = rMin + rng.nextFloat() * rSpan
+                                        val ang = if (nearSearch && attempt < 6) {
+                                            biasAng + (rng.nextFloat() - 0.5f) * 1.25f
+                                        } else {
+                                            rng.nextFloat() * twoPi
+                                        }
+                                        val tx = e.homeX + sin(ang) * rad
+                                        val tz = e.homeZ + cos(ang) * rad
+                                        if (canStand(tx, tz, e.kind.radius) && hasLineClear(e.x, e.z, tx, tz, e.kind.radius * 0.90f)) {
+                                            e.patrolTargetX = tx
+                                            e.patrolTargetZ = tz
+                                            e.patrolMoving = true
+                                            e.patrolMoveTimer = 6.5f
+                                            picked = true
+                                            break
+                                        }
+                                    }
+                                    if (!picked) {
+                                        e.patrolWaitTimer = 3.0f + rng.nextFloat() * 3.0f
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (runAiThisStep) {
                         lastStepAiUpdates++
@@ -4353,6 +4489,7 @@ class DungeonSimulation(
                             val newlyAggroed = !e.aggroed
                             e.aggroed = true
                             e.wolfReturningHome = false
+                            e.patrolMoving = false
                             e.state = EnemyAiState.CHASE
                             if (newlyAggroed && e.kind == EnemyKind.HOUND) {
                                 if (e.packId > 0) {
@@ -4478,29 +4615,81 @@ class DungeonSimulation(
                     if (e.kind == EnemyKind.HOUND) {
                         e.yaw = lerpAngle(e.yaw, atan2(e.aimDirX, e.aimDirZ), 1f - exp(-18f * dt))
                     }
-                    val total = (e.kind.windupSec * tuning.enemyWindupFactor).coerceAtLeast(0.08f)
+                    val total = e.activeWindupSec.coerceAtLeast(0.08f)
                     e.stateTimer -= dt
                     e.telegraphProgress = (1f - e.stateTimer / total).coerceIn(0f, 1f)
-                    if (e.stateTimer <= 0f) {
+                    if (e.isFeint && e.telegraphProgress >= e.feintTriggerFrac) {
+                        e.telegraphActive = false
+                        e.isFeint = false
+                        e.chainRemaining = 0
+                        val side = if (rng.nextBoolean()) 1f else -1f
+                        val fx = -e.aimDirZ * side - e.aimDirX * 0.45f
+                        val fz = e.aimDirX * side - e.aimDirZ * 0.45f
+                        val fLen = hypot(fx, fz).coerceAtLeast(0.001f)
+                        e.feintDirX = fx / fLen
+                        e.feintDirZ = fz / fLen
+                        e.feintStepTimer = 0.24f
+                        e.vx = e.feintDirX * 3.1f
+                        e.vz = e.feintDirZ * 3.1f
+                        e.state = EnemyAiState.RECOVER
+                        e.stateTimer = 0.24f
+                        e.attackCooldown = 0.16f
+                    } else if (e.stateTimer <= 0f) {
                         e.telegraphActive = false
                         e.swingAnim = 1f
                         val hit = executeEnemyAttack(e, audioQueue)
                         if (hit) lastKiller = e.displayName
-                        if (e.state == EnemyAiState.WINDUP) {
-                            e.state = EnemyAiState.RECOVER
-                            e.stateTimer = if (e.kind == EnemyKind.HOUND) 0.14f else 0.32f
-                        }
-                        e.attackCooldown = e.kind.cooldownSec * tuning.enemyCooldownFactor * (0.85f + rng.nextFloat() * 0.3f)
-                        if (e.kind == EnemyKind.HOUND && e.packId > 0 && e.hasAttackToken) {
-                            packBrains[e.packId]?.releaseToken(e, packAttackPauseMinSec, packAttackPauseMaxSec, rng)
+
+                        val canChainGuard = e.kind == EnemyKind.ARMORED_GUARD &&
+                            e.state == EnemyAiState.WINDUP &&
+                            e.attackShape != EnemyAttackShape.CIRCLE &&
+                            e.chainRemaining == 0 &&
+                            hero.hp > 0f &&
+                            !runEnded &&
+                            abs(hero.y - e.y) <= 1.65f &&
+                            hypot(hero.x - e.x, hero.z - e.z) <= e.kind.attackRange + 1.35f &&
+                            rng.nextFloat() < ATTACK_CHAIN_CHANCE_GUARD
+
+                        if (canChainGuard) {
+                            val prevShape = e.attackShape
+                            e.chainRemaining = 1
+                            val cdx = hero.x - e.x
+                            val cdz = hero.z - e.z
+                            val cDist = hypot(cdx, cdz).coerceAtLeast(0.001f)
+                            beginEnemyWindup(e, cdx / cDist, cdz / cDist, excludeShape = prevShape, allowSpecial = false)
+                        } else {
+                            e.chainRemaining = 0
+                            if (e.state == EnemyAiState.WINDUP) {
+                                e.state = EnemyAiState.RECOVER
+                                e.stateTimer = if (e.kind == EnemyKind.HOUND) 0.14f else 0.32f
+                            }
+                            val cdShapeMult = if (e.kind == EnemyKind.ARMORED_GUARD) {
+                                when (e.attackShape) {
+                                    EnemyAttackShape.CIRCLE -> 1.35f
+                                    EnemyAttackShape.LINE -> 1.00f
+                                    EnemyAttackShape.CONE -> 0.82f
+                                }
+                            } else {
+                                1.0f
+                            }
+                            e.attackCooldown = e.kind.cooldownSec * cdShapeMult * tuning.enemyCooldownFactor * (0.85f + rng.nextFloat() * 0.3f)
+                            if (e.kind == EnemyKind.HOUND && e.packId > 0 && e.hasAttackToken) {
+                                packBrains[e.packId]?.releaseToken(e, packAttackPauseMinSec, packAttackPauseMaxSec, rng)
+                            }
                         }
                     }
                 }
                 EnemyAiState.RECOVER -> {
                     e.telegraphActive = false
-                    val damp = exp(-(if (e.kind == EnemyKind.HOUND) 4.2f else 8.0f) * dt)
-                    e.vx *= damp
-                    e.vz *= damp
+                    if (e.feintStepTimer > 0f) {
+                        e.feintStepTimer = (e.feintStepTimer - dt).coerceAtLeast(0f)
+                        e.vx = e.feintDirX * 2.8f
+                        e.vz = e.feintDirZ * 2.8f
+                    } else {
+                        val damp = exp(-(if (e.kind == EnemyKind.HOUND) 4.2f else 8.0f) * dt)
+                        e.vx *= damp
+                        e.vz *= damp
+                    }
                     e.stateTimer -= dt
                     if (e.stateTimer <= 0f) e.state = EnemyAiState.CHASE
                 }
@@ -4552,8 +4741,40 @@ class DungeonSimulation(
             val dz = hero.z - e.z
             val distSq = dx * dx + dz * dz
 
-            if (e.state == EnemyAiState.IDLE && !e.aggroed && !e.wolfReturningHome && e.vx == 0f && e.vz == 0f) {
+            if (e.state == EnemyAiState.IDLE && !e.aggroed && !e.wolfReturningHome && !e.patrolMoving && e.vx == 0f && e.vz == 0f) {
                 continue
+            }
+
+            if (e.state == EnemyAiState.IDLE && e.patrolMoving && !e.stationary && !e.isDummy) {
+                val pdx = e.patrolTargetX - e.x
+                val pdz = e.patrolTargetZ - e.z
+                val pDist = hypot(pdx, pdz).coerceAtLeast(0.001f)
+                val directX = pdx / pDist
+                val directZ = pdz / pDist
+                var moveX = directX
+                var moveZ = directZ
+                val r = e.kind.radius
+                val probe = (r + 0.38f).coerceAtLeast(0.65f)
+                if (!canStand(e.x + moveX * probe, e.z + moveZ * probe, r * 0.90f)) {
+                    val baseAng = atan2(moveX, moveZ)
+                    val offsets = whiskerOffsets
+                    for (oi in offsets.indices) {
+                        val ang = baseAng + offsets[oi]
+                        val ax = sin(ang)
+                        val az = cos(ang)
+                        if (canStand(e.x + ax * probe, e.z + az * probe, r * 0.90f)) {
+                            moveX = ax
+                            moveZ = az
+                            break
+                        }
+                    }
+                }
+                val spd = e.kind.moveSpeed * GRAVEDIGGER_PATROL_SPEED_MULT * tuning.enemySpeedFactor
+                val tx = moveX * spd
+                val tz = moveZ * spd
+                e.vx += (tx - e.vx) * (8f * dt).coerceAtMost(1f)
+                e.vz += (tz - e.vz) * (8f * dt).coerceAtMost(1f)
+                e.yaw = lerpAngle(e.yaw, atan2(moveX, moveZ), (7.5f * dt).coerceAtMost(1f))
             }
 
             if (e.state == EnemyAiState.CHASE) {
@@ -4794,10 +5015,17 @@ class DungeonSimulation(
         e.yaw = lerpAngle(e.yaw, atan2(faceX, faceZ), yawAlpha)
     }
 
-    private fun beginEnemyWindup(e: EnemySim, dirX: Float, dirZ: Float) {
+    private fun beginEnemyWindup(
+        e: EnemySim,
+        dirX: Float,
+        dirZ: Float,
+        excludeShape: EnemyAttackShape? = null,
+        allowSpecial: Boolean = true
+    ) {
         e.state = EnemyAiState.WINDUP
         val baseWindup = (e.kind.windupSec * tuning.enemyWindupFactor).coerceAtLeast(0.08f)
         e.stateTimer = baseWindup
+        e.isFeint = false
         e.aimDirX = dirX
         e.aimDirZ = dirZ
         if (e.kind == EnemyKind.HOUND) {
@@ -4873,12 +5101,58 @@ class DungeonSimulation(
                     e.telegraphRadius = e.kind.attackRange + 0.30f
                     e.telegraphArcDeg = 110f
                 }
+                val windupJitter = 0.80f + rng.nextFloat() * 0.50f
+                e.stateTimer = (baseWindup * windupJitter).coerceAtLeast(0.10f)
+                if (allowSpecial && rng.nextFloat() < FEINT_CHANCE_GRAVEDIGGER) {
+                    e.isFeint = true
+                    e.feintTriggerFrac = 0.45f + rng.nextFloat() * 0.20f
+                }
+            }
+            e.kind == EnemyKind.ARMORED_GUARD -> {
+                val chosen = when (excludeShape) {
+                    EnemyAttackShape.CIRCLE -> if (rng.nextFloat() < 0.50f) EnemyAttackShape.LINE else EnemyAttackShape.CONE
+                    EnemyAttackShape.LINE -> if (rng.nextFloat() < 0.38f) EnemyAttackShape.CIRCLE else EnemyAttackShape.CONE
+                    EnemyAttackShape.CONE -> if (rng.nextFloat() < 0.38f) EnemyAttackShape.CIRCLE else EnemyAttackShape.LINE
+                    null -> {
+                        val roll = rng.nextFloat()
+                        when {
+                            roll < 0.25f -> EnemyAttackShape.CIRCLE
+                            roll < 0.65f -> EnemyAttackShape.LINE
+                            else -> EnemyAttackShape.CONE
+                        }
+                    }
+                }
+                e.attackShape = chosen
+                when (chosen) {
+                    EnemyAttackShape.CIRCLE -> {
+                        e.telegraphIsCircle = true
+                        e.telegraphRadius = e.kind.attackRange + 0.55f
+                        e.stateTimer = baseWindup * 1.32f
+                    }
+                    EnemyAttackShape.LINE -> {
+                        e.telegraphIsLine = true
+                        e.telegraphIsOverhead = true
+                        e.telegraphLength = e.kind.attackRange + 0.60f
+                        e.telegraphRadius = 0.62f
+                        e.stateTimer = baseWindup * 1.00f
+                    }
+                    EnemyAttackShape.CONE -> {
+                        e.telegraphIsCone = true
+                        e.telegraphRadius = e.kind.attackRange + 0.45f
+                        e.telegraphArcDeg = 140f
+                        e.stateTimer = baseWindup * 0.74f
+                    }
+                }
+                if (allowSpecial && rng.nextFloat() < FEINT_CHANCE_GUARD) {
+                    e.isFeint = true
+                    e.feintTriggerFrac = 0.45f + rng.nextFloat() * 0.20f
+                }
             }
             e.kind.isElite -> {
                 val roll = rng.nextFloat()
                 when {
                     roll < 0.25f -> {
-                        // Unique heavy circular slam for elites (Executioner & Armored Guard)
+                        // Unique heavy circular slam for Executioner
                         e.attackShape = EnemyAttackShape.CIRCLE
                         e.telegraphIsCircle = true
                         e.telegraphRadius = e.kind.attackRange + 0.55f
@@ -4918,6 +5192,8 @@ class DungeonSimulation(
                 }
             }
         }
+        e.lastAttackShape = e.attackShape
+        e.activeWindupSec = e.stateTimer.coerceAtLeast(0.08f)
     }
 
     private fun executeEnemyAttack(e: EnemySim, audioQueue: MutableList<AudioEvent>): Boolean {

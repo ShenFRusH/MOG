@@ -22,7 +22,10 @@ class GroupMemberSpawn(
     var carriesCryptKey: Boolean = false,
     val aggroRadius: Float = 8.5f,
     val packId: Int = -1,
-    val rngSeed: Long = 0L
+    val rngSeed: Long = 0L,
+    val patrolWaypointsX: FloatArray = FloatArray(0),
+    val patrolWaypointsZ: FloatArray = FloatArray(0),
+    var patrolWaypointIdx: Int = 0
 )
 
 /**

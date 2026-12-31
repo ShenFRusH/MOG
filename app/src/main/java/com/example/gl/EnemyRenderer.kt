@@ -88,6 +88,8 @@ class EnemyRenderer(
                 time = time,
                 renderWalkCycle = renderWalkCycle
             )
+            val isHoundEye = e.kind == EnemyKind.HOUND && skinnedLit.activeShadowProgram == null
+            if (isHoundEye) skinnedLit.setHoundEyeMode(2f)
             skinnedLit.draw(
                 mesh = skinnedCache.meshFor(e.kind),
                 modelMatrix = skinnedModel,
@@ -96,6 +98,7 @@ class EnemyRenderer(
                 texId = skinnedCache.atlasAlbedoTex,
                 flash = e.hitFlash
             )
+            if (isHoundEye) skinnedLit.setHoundEyeMode(0f)
             return
         }
 
@@ -114,7 +117,7 @@ class EnemyRenderer(
 
         val flash = e.hitFlash
         val speedSq = e.vx * e.vx + e.vz * e.vz
-        val moveAmp = if (!e.isDummy && !e.stationary && e.state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
+        val moveAmp = if (!e.isDummy && !e.stationary && (e.state == EnemyAiState.CHASE || e.state == EnemyAiState.IDLE)) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
         val isMoving = moveAmp > 0.01f
         val walkS = if (isMoving) sin(renderWalkCycle) * moveAmp else 0f
         val walkC = if (isMoving) cos(renderWalkCycle) * moveAmp else 0f
@@ -494,7 +497,7 @@ class EnemyRenderer(
         val sc = 0.98f
         val flash = e.hitFlash
         val speedSq = e.vx * e.vx + e.vz * e.vz
-        val moveAmp = if (e.state == EnemyAiState.CHASE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
+        val moveAmp = if (e.state == EnemyAiState.CHASE || e.state == EnemyAiState.IDLE) ((speedSq - 0.02f) / 0.16f).coerceIn(0f, 1f) else 0f
         val gallop = if (moveAmp > 0.01f) sin(renderWalkCycle * 1.4f) * moveAmp else 0f
         val wp = if (e.state == EnemyAiState.WINDUP) e.telegraphProgress.coerceIn(0f, 1f) else 0f
         val lunge = e.swingAnim.coerceIn(0f, 1f)
@@ -515,11 +518,13 @@ class EnemyRenderer(
             pop()
         }
 
-        // Unified head + snout + pointed ears
+        // Unified head + snout + pointed ears (shader-emissive red eyes)
         push()
         translate(0f, 0.08f, 0.42f)
         rotX(-bodyPitch * 0.6f + (if (e.state == EnemyAiState.STUNNED) 18f else 0f))
+        if (!isShadowPass) lit.setHoundEyeMode(1f)
         emit(lit, vpMatrix, enemyMeshes.houndHead, textures.houndTex, 0.82f, 0.78f, 0.74f, 0.11f, flash)
+        if (!isShadowPass) lit.setHoundEyeMode(0f)
         pop()
 
         // Tail (skipped in shadow pass as sub-texel)

@@ -88,12 +88,11 @@ class Level1Config {
     val yardChestMin: Int = 2
     val yardChestMax: Int = 4
 
-    // Enemies (Level 1: 5 wolves per tree block, 2 gravediggers per cemetery, 2 knights between last 2 sector rows)
+    // Enemies (Level 1: 3..5 wolves per tree block, 2 gravediggers per cemetery, 2 knights patrolling landmarks)
     val houndPackMin: Int = 3
     val houndPackMax: Int = 5
-    val houndPackSizeMin: Int = 5
-    val houndPackSizeMax: Int = 5
-    val wolvesPerTreeBlock: Int = 5
+    val packSizeMin: Int = 3
+    val packSizeMax: Int = 5
     val gravediggersPerGraveBlock: Int = 2
     val gravediggerMin: Int = 2
     val gravediggerMax: Int = 2
@@ -135,6 +134,10 @@ class Level1Config {
     val packPathCooldownSec: Float = 0.45f
     val packRingCenterSmoothRate: Float = 7.5f
     val showPackDebug: Boolean = false
+    val houndTrailEnabled: Boolean = true
+    val houndTrailPoints: Int = 7
+    val houndTrailDurationSec: Float = 0.32f
+    val houndTrailAlpha: Float = 0.72f
 
     // Offhand Torch mechanic (light from any map torch)
     val torchPickupRadiusCells: Float = 1.5f
@@ -563,7 +566,11 @@ data class Level1RuntimeDebugState(
     val packWolfMinSepM: Float = LEVEL1_CONFIG.packWolfMinSepM,
     val packPathCooldownSec: Float = LEVEL1_CONFIG.packPathCooldownSec,
     val packRingCenterSmoothRate: Float = LEVEL1_CONFIG.packRingCenterSmoothRate,
-    val showPackDebug: Boolean = LEVEL1_CONFIG.showPackDebug
+    val showPackDebug: Boolean = LEVEL1_CONFIG.showPackDebug,
+    val houndTrailEnabled: Boolean = LEVEL1_CONFIG.houndTrailEnabled,
+    val houndTrailPoints: Int = LEVEL1_CONFIG.houndTrailPoints,
+    val houndTrailDurationSec: Float = LEVEL1_CONFIG.houndTrailDurationSec,
+    val houndTrailAlpha: Float = LEVEL1_CONFIG.houndTrailAlpha
 ) {
     val computedDashPrepDistM: Float get() = LocomotionProfile.dashPrepDistM(stepLengthM)
     val computedDashPrepSec: Float get() = LocomotionProfile.dashPrepSec(stepLengthM, dashBurstDistM, dashBurstSec)
@@ -646,6 +653,10 @@ data class Level1RuntimeDebugState(
         appendLine("packPathCooldownSec = ${"%.2f".format(packPathCooldownSec)}f,")
         appendLine("packRingCenterSmoothRate = ${"%.1f".format(packRingCenterSmoothRate)}f,")
         appendLine("showPackDebug = $showPackDebug,")
+        appendLine("houndTrailEnabled = $houndTrailEnabled,")
+        appendLine("houndTrailPoints = $houndTrailPoints,")
+        appendLine("houndTrailDurationSec = ${"%.2f".format(houndTrailDurationSec)}f,")
+        appendLine("houndTrailAlpha = ${"%.2f".format(houndTrailAlpha)}f,")
         appendLine("perfEnemySkinned = $perfEnemySkinned,")
         appendLine("perfHeroSkinned = $perfHeroSkinned,")
         appendLine("debugShowWallCategories = $debugShowWallCategories,")

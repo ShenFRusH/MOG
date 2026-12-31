@@ -143,6 +143,7 @@ class IsometricGLRenderer(
     private lateinit var heroSkinnedCache: HeroSkinnedCache
     private lateinit var envRenderer: EnvironmentPropRenderer
     private lateinit var weaponTrailRenderer: WeaponTrailRenderer
+    private lateinit var houndTrailRenderer: HoundTrailRenderer
     private val heroAnimator = HeroAnimator()
     private val torchTipClampOut = FloatArray(3)
 
@@ -472,6 +473,8 @@ class IsometricGLRenderer(
         enemySkinnedCache = EnemySkinnedCache(context, heroTextures, skinnedLit)
         heroSkinnedCache = HeroSkinnedCache(heroTextures, skinnedLit)
         weaponTrailRenderer = WeaponTrailRenderer()
+        if (::houndTrailRenderer.isInitialized) houndTrailRenderer.dispose()
+        houndTrailRenderer = HoundTrailRenderer()
 
         builtGenerationId = -1L
         lastCatacombStateVersion = -1
@@ -1210,6 +1213,41 @@ class IsometricGLRenderer(
                     visibleEnemyWalk[idx] = e.prevWalkCycle + (e.walkCycle - e.prevWalkCycle) * eAlpha
                 }
             }
+            val houndTrailStepDt = if (simulation.paused || simulation.runEnded) 0f else dt
+            val houndTrailActive = dbg.houndTrailEnabled && ((!isLevel1 && !isCatacombs) || dbg.perfEnemiesEnabled)
+            houndTrailRenderer.beginFrame(
+                dtRaw = houndTrailStepDt,
+                generationId = floor.generationId,
+                enabled = houndTrailActive,
+                maxPointsCfg = dbg.houndTrailPoints,
+                durationCfg = dbg.houndTrailDurationSec
+            )
+            if (houndTrailActive && houndTrailStepDt > 0f) {
+                for (vi in 0 until visibleEnemyCount) {
+                    val e = enemiesForVis[visibleEnemyIndices[vi]]
+                    if (e.kind == EnemyKind.HOUND && e.hp > 0f) {
+                        val ex = visibleEnemyX[vi]
+                        val ez = visibleEnemyZ[vi]
+                        val wy = (if (isLevel1) floor.terrainHeightAtSim(ex, ez) else e.y) + 0.36f
+                        houndTrailRenderer.recordMovingHound(
+                            enemyId = e.id,
+                            wx = ex,
+                            wy = wy,
+                            wz = ez,
+                            vx = e.vx,
+                            vz = e.vz,
+                            maxPointsCfg = dbg.houndTrailPoints,
+                            durationCfg = dbg.houndTrailDurationSec
+                        )
+                    }
+                }
+            }
+            houndTrailRenderer.endFrame(
+                enabled = houndTrailActive,
+                maxPointsCfg = dbg.houndTrailPoints,
+                durationCfg = dbg.houndTrailDurationSec,
+                alphaCfg = dbg.houndTrailAlpha
+            )
 
             // Real-time directional shadow pass: follows nearest lit brazier or moonlight at low resolution (512x512)
             perfProfiler.beginStage(PerfProfiler.STAGE_SHADOW)
@@ -2593,6 +2631,8 @@ class IsometricGLRenderer(
                 transparentBatcher.addVerticalQuad(pt.x, py, pt.z, s, s * 1.15f, camBillboardYaw, pt.r, pt.g, pt.b, alpha)
             }
             transparentBatcher.flush(batchedFlameProgram, vpMatrix, textures.radialGlow, perfProfiler)
+            houndTrailRenderer.draw(batchedFlameProgram, vpMatrix, textures.radialGlow)
+            perfProfiler.recordCurrentStageDraw(houndTrailRenderer.lastDrawCalls, houndTrailRenderer.lastTriangles)
 
             // Restore unlit state only if additive overlays/sparks/glints/slashes need drawing
             val hasLightning = simulation.lightningActive || simulation.lightningFlashTimer > 0f

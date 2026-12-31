@@ -808,6 +808,38 @@ fun CatacombUnifiedDebugContent(
             ) { enabled ->
                 onUpdateLevel1DebugState(level1DebugState.copy(showPackDebug = enabled))
             }
+            DebugSwitchRow(
+                label = "След собак (длинная выдержка)",
+                checked = level1DebugState.houndTrailEnabled,
+                tag = "debug_ai_hound_trail_enabled"
+            ) { enabled ->
+                onUpdateLevel1DebugState(level1DebugState.copy(houndTrailEnabled = enabled))
+            }
+            DebugIntSlider(
+                label = "Точек следа собак: ${level1DebugState.houndTrailPoints}",
+                value = level1DebugState.houndTrailPoints,
+                range = 6..8,
+                step = 1,
+                tag = "debug_ai_hound_trail_points"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(houndTrailPoints = v))
+            }
+            DebugSliderRow(
+                label = "Длительность следа собак: ${"%.2f".format(level1DebugState.houndTrailDurationSec)} с",
+                value = level1DebugState.houndTrailDurationSec,
+                valueRange = 0.25f..0.40f,
+                tag = "debug_ai_hound_trail_duration"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(houndTrailDurationSec = v))
+            }
+            DebugSliderRow(
+                label = "Прозрачность следа собак: ${"%.2f".format(level1DebugState.houndTrailAlpha)}",
+                value = level1DebugState.houndTrailAlpha,
+                valueRange = 0.10f..1.00f,
+                tag = "debug_ai_hound_trail_alpha"
+            ) { v ->
+                onUpdateLevel1DebugState(level1DebugState.copy(houndTrailAlpha = v))
+            }
             SmallActionChip(
                 text = "Сброс параметров ИИ",
                 icon = Icons.Filled.RestartAlt,
@@ -830,7 +862,11 @@ fun CatacombUnifiedDebugContent(
                         packAttackPauseMaxSec = defaults.packAttackPauseMaxSec,
                         packRingRadiusM = defaults.packRingRadiusM,
                         perfStaggeredAi = defaults.perfStaggeredAi,
-                        showPackDebug = defaults.showPackDebug
+                        showPackDebug = defaults.showPackDebug,
+                        houndTrailEnabled = defaults.houndTrailEnabled,
+                        houndTrailPoints = defaults.houndTrailPoints,
+                        houndTrailDurationSec = defaults.houndTrailDurationSec,
+                        houndTrailAlpha = defaults.houndTrailAlpha
                     )
                 )
             }

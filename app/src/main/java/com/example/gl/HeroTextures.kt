@@ -1,9 +1,11 @@
 package com.example.gl
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -41,23 +43,28 @@ internal class HeroAtlasSources(
     val bladeSteel: Bitmap,
     val shieldWood: Bitmap,
     val brigandine: Bitmap,
+    val scoutLeather: Bitmap,
     val rustedSteel: Bitmap,
     val salletSteel: Bitmap,
     val rustedChainmail: Bitmap
 )
 
 /**
- * Crisp 1024x1024 mipmapped procedural textures for the hero warrior, each paired with
- * a 512x512 tangent-space normal map and packed ORM (AO/Roughness/Metallic) map.
+ * Crisp 1024x1024 mipmapped procedural textures (and disk-baked character PBR sheets when [context]
+ * is provided) for the hero warrior, each paired with a tangent-space normal map and packed ORM map.
  */
-class HeroTextures(private val lit: LitProgram) {
-    private val allTextureIds = ArrayList<Int>(48)
+class HeroTextures(
+    private val lit: LitProgram,
+    private val context: Context? = null
+) {
+    private val allTextureIds = ArrayList<Int>(52)
 
     val plateSteel: Int
     val chainmail: Int
     val scaleMail: Int
     val gambeson: Int
     val leather: Int
+    val scoutLeather: Int
     val linen: Int
     val woolCloak: Int
     val trousers: Int
@@ -77,6 +84,12 @@ class HeroTextures(private val lit: LitProgram) {
         scaleMail = uploadPbr(createScaleMail(sz), PbrSurfaceProfile.SCALE_MAIL)
         gambeson = uploadPbr(createGambeson(sz), PbrSurfaceProfile.GAMBESON)
         leather = uploadPbr(createLeather(sz), PbrSurfaceProfile.LEATHER)
+        scoutLeather = uploadCharAssetOrFallback(
+            albedoPath = "textures/characters/crossbowman_leather_albedo.png",
+            normalPath = "textures/characters/crossbowman_leather_normal.png",
+            profile = PbrSurfaceProfile.LEATHER,
+            fallback = { createScoutLeatherFallback(sz) }
+        )
         linen = uploadPbr(createLinen(sz), PbrSurfaceProfile.FABRIC)
         woolCloak = uploadPbr(createWoolCloak(sz), PbrSurfaceProfile.FABRIC)
         trousers = uploadPbr(createTrousers(sz), PbrSurfaceProfile.FABRIC)
@@ -84,7 +97,12 @@ class HeroTextures(private val lit: LitProgram) {
         hair = uploadPbr(createHair(sz), PbrSurfaceProfile.HAIR)
         bladeSteel = uploadPbr(createBladeSteel(sz), PbrSurfaceProfile.BLADE_STEEL)
         shieldWood = uploadPbr(createShieldWood(sz), PbrSurfaceProfile.DARK_WOOD)
-        brigandine = uploadPbr(GarrisonArmorTextures.createBrigandine(sz), PbrSurfaceProfile.BRIGANDINE)
+        brigandine = uploadCharAssetOrFallback(
+            albedoPath = "textures/characters/hero_brigandine_albedo.png",
+            normalPath = "textures/characters/hero_brigandine_normal.png",
+            profile = PbrSurfaceProfile.BRIGANDINE,
+            fallback = { GarrisonArmorTextures.createBrigandine(sz) }
+        )
         rustedSteel = uploadPbr(GarrisonArmorTextures.createRustedSteel(sz), PbrSurfaceProfile.RUSTED_STEEL)
         salletSteel = uploadPbr(GarrisonArmorTextures.createSalletSteel(sz), PbrSurfaceProfile.RUSTED_STEEL)
         rustedChainmail = uploadPbr(GarrisonArmorTextures.createRustedChainmail(sz), PbrSurfaceProfile.RUSTED_CHAINMAIL)
@@ -139,11 +157,60 @@ class HeroTextures(private val lit: LitProgram) {
             hair = makeSlot(createHair(sz)),
             bladeSteel = makeSlot(createBladeSteel(sz)),
             shieldWood = makeSlot(createShieldWood(sz)),
-            brigandine = makeSlot(GarrisonArmorTextures.createBrigandine(sz)),
+            brigandine = makeSlot(loadAssetBitmap("textures/characters/hero_brigandine_albedo.png") ?: GarrisonArmorTextures.createBrigandine(sz)),
+            scoutLeather = makeSlot(loadAssetBitmap("textures/characters/crossbowman_leather_albedo.png") ?: createScoutLeatherFallback(sz)),
             rustedSteel = makeSlot(GarrisonArmorTextures.createRustedSteel(sz)),
             salletSteel = makeSlot(GarrisonArmorTextures.createSalletSteel(sz)),
             rustedChainmail = makeSlot(GarrisonArmorTextures.createRustedChainmail(sz))
         )
+    }
+
+    internal fun loadCharacterNormalBitmap(assetPath: String, targetSize: Int): Bitmap? {
+        val raw = loadAssetBitmap(assetPath) ?: return null
+        if (raw.width == targetSize && raw.height == targetSize) return raw
+        return Bitmap.createScaledBitmap(raw, targetSize, targetSize, true).also {
+            if (it !== raw) raw.recycle()
+        }
+    }
+
+    private fun loadAssetBitmap(assetPath: String): Bitmap? =
+        context?.let { AssetLoader.loadBitmap(it, assetPath, opaqueRgb565 = false, sampleSize = 1) }
+
+    private fun uploadCharAssetOrFallback(
+        albedoPath: String,
+        normalPath: String,
+        profile: PbrSurfaceProfile,
+        fallback: () -> Bitmap
+    ): Int {
+        val albedoBmp = loadAssetBitmap(albedoPath)
+        val normalBmp = loadAssetBitmap(normalPath)
+        if (albedoBmp != null && normalBmp != null) {
+            val (genNorm, ormBmp) = PbrMapGenerator.generateBitmaps(albedoBmp, 512, profile, wrap = true)
+            genNorm.recycle()
+            val albedoId = GlTextureHelper.upload2D(albedoBmp, repeat = true, mipmap = true)
+            val normalId = GlTextureHelper.upload2D(normalBmp, repeat = true, mipmap = true)
+            val ormId = GlTextureHelper.upload2D(ormBmp, repeat = true, mipmap = true)
+            allTextureIds.add(albedoId)
+            allTextureIds.add(normalId)
+            allTextureIds.add(ormId)
+            lit.registerMaterial(albedoId, normalId, ormId, normalScale = 1.0f)
+            return albedoId
+        }
+        albedoBmp?.recycle()
+        normalBmp?.recycle()
+        return uploadPbr(fallback(), profile)
+    }
+
+    private fun createScoutLeatherFallback(size: Int): Bitmap {
+        val base = createLeather(size)
+        val tinted = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(tinted)
+        val p = Paint().apply {
+            colorFilter = LightingColorFilter(Color.rgb(86, 118, 74), 0)
+        }
+        c.drawBitmap(base, 0f, 0f, p)
+        base.recycle()
+        return tinted
     }
 
     private fun uploadPbr(

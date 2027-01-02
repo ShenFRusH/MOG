@@ -463,7 +463,7 @@ class IsometricGLRenderer(
         slashArc = MeshBuilder.buildSlashArc(16, 0.42f, 1.0f, 130f)
         fullRing = MeshBuilder.buildSlashArc(28, 0.72f, 1.0f, 360f)
         heroMeshes = HeroMeshSet.build()
-        heroTextures = HeroTextures(lit)
+        heroTextures = HeroTextures(lit, context)
         heroRenderer = HeroRenderer(heroMeshes, heroTextures)
         envRenderer = EnvironmentPropRenderer(cube, cylinder, groundQuad, verticalQuad, textures, heroTextures)
         enemyMeshes = EnemyMeshSet.build()

@@ -14,8 +14,8 @@ import com.example.model.WeaponKind
 /**
  * Owns the hero's GPU vertex-skinning resources, reusing [SkinnedLitProgram],
  * [SkinnedShadowProgram], [SkinnedGlMesh], and [EnemySkinnedCache.SkinnedAcc]:
- * 1. A single 4x4 PBR texture atlas (`1024x1024`, 256x256 per slot: albedo + normal + ORM)
- *    containing all 16 procedural [HeroTextures] materials.
+ * 1. A single 4x5 PBR texture atlas (`1024x1280`, 256x256 per slot: albedo + normal + ORM)
+ *    containing all 17 [HeroTextures] materials (including disk-baked character PBR sheets).
  * 2. One unified [SkinnedGlMesh] containing every hero body part, armor piece, helm, weapon,
  *    shield, flask, held torch, and cloak transformed into bone-local rest space with dual-bone
  *    blend weights at neck, shoulders, elbows, and knees.
@@ -91,22 +91,38 @@ class HeroSkinnedCache(
     ): IntArray {
         val sources = heroTex.buildHeroAtlasSources(SLOT_SIZE)
 
-        val atlasAlbedo = Bitmap.createBitmap(ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
-        val atlasNormal = Bitmap.createBitmap(ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
-        val atlasOrm = Bitmap.createBitmap(ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
+        val atlasAlbedo = Bitmap.createBitmap(ATLAS_WIDTH, ATLAS_HEIGHT, Bitmap.Config.ARGB_8888)
+        val atlasNormal = Bitmap.createBitmap(ATLAS_WIDTH, ATLAS_HEIGHT, Bitmap.Config.ARGB_8888)
+        val atlasOrm = Bitmap.createBitmap(ATLAS_WIDTH, ATLAS_HEIGHT, Bitmap.Config.ARGB_8888)
 
         val cAlbedo = Canvas(atlasAlbedo)
         val cNormal = Canvas(atlasNormal)
         val cOrm = Canvas(atlasOrm)
         val srcRect = Rect(0, 0, SLOT_SIZE, SLOT_SIZE)
 
-        fun stampSlot(slot: Int, albedoBmp: Bitmap, profile: PbrSurfaceProfile) {
+        fun stampSlot(
+            slot: Int,
+            albedoBmp: Bitmap,
+            profile: PbrSurfaceProfile,
+            assetNormalPath: String? = null
+        ) {
             val scaled = if (albedoBmp.width == SLOT_SIZE && albedoBmp.height == SLOT_SIZE) {
                 albedoBmp
             } else {
                 Bitmap.createScaledBitmap(albedoBmp, SLOT_SIZE, SLOT_SIZE, true)
             }
-            val (normalBmp, ormBmp) = PbrMapGenerator.generateBitmaps(scaled, SLOT_SIZE, profile, wrap = true)
+            val (genNorm, ormBmp) = PbrMapGenerator.generateBitmaps(scaled, SLOT_SIZE, profile, wrap = true)
+            val normalBmp = if (assetNormalPath != null) {
+                val loadedNorm = heroTex.loadCharacterNormalBitmap(assetNormalPath, SLOT_SIZE)
+                if (loadedNorm != null) {
+                    genNorm.recycle()
+                    loadedNorm
+                } else {
+                    genNorm
+                }
+            } else {
+                genNorm
+            }
             val col = slot % ATLAS_COLS
             val row = slot / ATLAS_COLS
             val dstRect = Rect(col * SLOT_SIZE, row * SLOT_SIZE, (col + 1) * SLOT_SIZE, (row + 1) * SLOT_SIZE)
@@ -131,10 +147,11 @@ class HeroSkinnedCache(
         stampSlot(SLOT_HAIR, sources.hair, PbrSurfaceProfile.HAIR)
         stampSlot(SLOT_BLADE_STEEL, sources.bladeSteel, PbrSurfaceProfile.BLADE_STEEL)
         stampSlot(SLOT_SHIELD_WOOD, sources.shieldWood, PbrSurfaceProfile.DARK_WOOD)
-        stampSlot(SLOT_BRIGANDINE, sources.brigandine, PbrSurfaceProfile.BRIGANDINE)
+        stampSlot(SLOT_BRIGANDINE, sources.brigandine, PbrSurfaceProfile.BRIGANDINE, "textures/characters/hero_brigandine_normal.png")
         stampSlot(SLOT_RUSTED_STEEL, sources.rustedSteel, PbrSurfaceProfile.RUSTED_STEEL)
         stampSlot(SLOT_SALLET_STEEL, sources.salletSteel, PbrSurfaceProfile.RUSTED_STEEL)
         stampSlot(SLOT_RUSTED_CHAINMAIL, sources.rustedChainmail, PbrSurfaceProfile.RUSTED_CHAINMAIL)
+        stampSlot(SLOT_SCOUT_LEATHER, sources.scoutLeather, PbrSurfaceProfile.LEATHER, "textures/characters/crossbowman_leather_normal.png")
 
         val albedoId = GlTextureHelper.upload2D(atlasAlbedo, repeat = false, mipmap = true)
         val normalId = GlTextureHelper.upload2D(atlasNormal, repeat = false, mipmap = true)
@@ -212,7 +229,13 @@ class HeroSkinnedCache(
         holdingTorch: Boolean,
         holdingFlask: Boolean
     ): FloatArray {
-        val acc = EnemySkinnedCache.SkinnedAcc(131072)
+        val acc = EnemySkinnedCache.SkinnedAcc(
+            initialFloats = 131072,
+            atlasCols = ATLAS_COLS,
+            atlasWidth = ATLAS_WIDTH,
+            atlasHeight = ATLAS_HEIGHT,
+            slotSize = SLOT_SIZE
+        )
         val ident = matTRS()
         val b = raw.base
         val gMap = raw.garrison
@@ -239,12 +262,13 @@ class HeroSkinnedCache(
 
         val gambR: Float; val gambG: Float; val gambB: Float
         when (armorSet) {
-            ArmorSetId.SCOUT_LEATHER -> { gambR = 0.34f * armorWear; gambG = 0.26f * armorWear; gambB = 0.18f * armorWear }
+            ArmorSetId.SCOUT_LEATHER -> { gambR = 0.94f * armorWear; gambG = 0.96f * armorWear; gambB = 0.92f * armorWear }
             ArmorSetId.REAVER_GAMBESON -> { gambR = 0.44f * armorWear; gambG = 0.30f * armorWear; gambB = 0.20f * armorWear }
             ArmorSetId.GARRISON_MAIL -> { gambR = 0.42f * armorWear; gambG = 0.28f * armorWear; gambB = 0.21f * armorWear }
             ArmorSetId.MERCENARY_SCALE -> { gambR = 0.38f * armorWear; gambG = 0.32f * armorWear; gambB = 0.24f * armorWear }
             else -> { gambR = 0.32f * armorWear; gambG = 0.25f * armorWear; gambB = 0.20f * armorWear }
         }
+        val lightSlot = if (armorSet == ArmorSetId.SCOUT_LEATHER) SLOT_SCOUT_LEATHER else SLOT_GAMBESON
         val medSlot = if (armorSet == ArmorSetId.MERCENARY_SCALE) SLOT_SCALE_MAIL else SLOT_CHAINMAIL
 
         val garSteelR: Float; val garSteelG: Float; val garSteelB: Float
@@ -297,7 +321,7 @@ class HeroSkinnedCache(
             else -> {
                 acc.appendPart(b.pelvis, ident, bone1 = bp, slot = SLOT_TROUSERS, r = trouserR, g = trouserG, b = trouserB)
                 val skirtSlot = when (armorClass) {
-                    ArmorClass.LIGHT -> if (armorSet == ArmorSetId.SCOUT_LEATHER) SLOT_LEATHER else SLOT_GAMBESON
+                    ArmorClass.LIGHT -> lightSlot
                     ArmorClass.MEDIUM -> medSlot
                     ArmorClass.HEAVY -> SLOT_PLATE_STEEL
                 }
@@ -316,9 +340,15 @@ class HeroSkinnedCache(
         when (armorClass) {
             null -> acc.appendPart(b.torso, ident, bone1 = bs, slot = SLOT_SKIN, r = skinR, g = skinG, b = skinB)
             ArmorClass.LIGHT -> {
-                val tSlot = if (armorSet == ArmorSetId.SCOUT_LEATHER) SLOT_LEATHER else SLOT_GAMBESON
-                acc.appendPart(b.torso, ident, bone1 = bs, slot = tSlot, r = gambR, g = gambG, b = gambB)
-                acc.appendPart(b.cube, matTRS(ty = 0.28f, tz = 0.168f, sx = 0.068f, sy = 0.34f, sz = 0.022f), sx = 0.068f, sy = 0.34f, sz = 0.022f, bone1 = bs, slot = SLOT_LEATHER, r = leatherR * 0.85f, g = leatherG * 0.85f, b = leatherB * 0.85f)
+                acc.appendPart(b.torso, ident, bone1 = bs, slot = lightSlot, r = gambR, g = gambG, b = gambB)
+                if (armorSet == ArmorSetId.SCOUT_LEATHER) {
+                    for (sign in floatArrayOf(-1f, 1f)) {
+                        val bm = matTRS(ty = 0.295f, tz = 0.172f, rz = sign * 38f, sx = 0.040f, sy = 0.42f, sz = 0.022f)
+                        acc.appendPart(b.cube, bm, sx = 0.040f, sy = 0.42f, sz = 0.022f, bone1 = bs, slot = SLOT_LEATHER, r = leatherR * 0.86f, g = leatherG * 0.86f, b = leatherB * 0.86f)
+                    }
+                } else {
+                    acc.appendPart(b.cube, matTRS(ty = 0.28f, tz = 0.168f, sx = 0.068f, sy = 0.34f, sz = 0.022f), sx = 0.068f, sy = 0.34f, sz = 0.022f, bone1 = bs, slot = SLOT_LEATHER, r = leatherR * 0.85f, g = leatherG * 0.85f, b = leatherB * 0.85f)
+                }
             }
             ArmorClass.MEDIUM -> {
                 if (isGarrison) {
@@ -356,6 +386,8 @@ class HeroSkinnedCache(
             acc.appendPart(b.capeLower, matTRS(ty = -0.42f, tz = -0.050f), bone1 = bc, slot = SLOT_WOOL_CLOAK, r = clothR * 0.90f, g = clothG * 0.90f, b = clothB * 0.90f)
         } else if (armorClass == ArmorClass.MEDIUM && !isGarrison) {
             acc.appendPart(b.capeTop, matTRS(sx = 0.84f, sy = 0.80f, sz = 0.84f), sx = 0.84f, sy = 0.80f, sz = 0.84f, bone1 = bc, slot = SLOT_WOOL_CLOAK, r = clothR, g = clothG, b = clothB)
+        } else if (armorClass == ArmorClass.LIGHT && armorSet == ArmorSetId.SCOUT_LEATHER) {
+            acc.appendPart(b.capeTop, matTRS(sx = 0.86f, sy = 0.88f, sz = 0.86f), sx = 0.86f, sy = 0.88f, sz = 0.86f, bone1 = bc, slot = SLOT_WOOL_CLOAK, r = clothR, g = clothG, b = clothB)
         }
 
         // === NECK & HEAD / HELM (Bone 2, dual-bone blended neck base) ===
@@ -377,7 +409,7 @@ class HeroSkinnedCache(
             headPart(b.head, slot = SLOT_SKIN, r = skinR, g = skinG, bCol = skinB)
             headPart(b.hairCap, slot = SLOT_HAIR, r = hairR, g = hairG, bCol = hairB)
             headPart(b.browRidge, ty = 0.160f, tz = 0.092f, sx = 0.90f, sy = 0.88f, sz = 0.88f, slot = SLOT_SKIN, r = skinR * 0.86f, g = skinG * 0.82f, bCol = skinB * 0.78f)
-            headPart(raw.nose, ty = 0.114f, tz = 0.100f, sx = 0.95f, sy = 1f, sz = 1f, slot = SLOT_SKIN, r = skinR * 0.95f, g = skinG * 0.90f, bCol = skinB * 0.86f)
+            headPart(b.nose, ty = 0.114f, tz = 0.100f, sx = 0.95f, sy = 1f, sz = 1f, slot = SLOT_SKIN, r = skinR * 0.95f, g = skinG * 0.90f, bCol = skinB * 0.86f)
             headPart(raw.ear, tx = -0.086f, ty = 0.120f, tz = -0.006f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
             headPart(raw.ear, tx = 0.086f, ty = 0.120f, tz = -0.006f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
             headPart(raw.jointCap, tx = -0.034f, ty = 0.144f, tz = 0.096f, sx = 0.024f, sy = 0.014f, sz = 0.014f, slot = SLOT_HAIR, r = 0.16f, g = 0.12f, bCol = 0.10f)
@@ -393,12 +425,20 @@ class HeroSkinnedCache(
             }
             when (helmItem.armorClass ?: ArmorClass.MEDIUM) {
                 ArmorClass.LIGHT -> {
-                    val cr = if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) 0.25f * helmWear else clothR * 0.85f
-                    val cg = if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) 0.34f * helmWear else clothG * 0.85f
-                    val cb = if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) 0.22f * helmWear else clothB * 0.85f
-                    headPart(b.hairCap, ty = -0.008f, tz = -0.008f, sx = 1.12f, sy = 1.14f, sz = 1.14f, slot = SLOT_LEATHER, r = cr, g = cg, bCol = cb)
-                    headPart(b.browRidge, ty = 0.168f, tz = 0.098f, sx = 1.05f, sy = 1f, sz = 1.05f, slot = SLOT_LEATHER, r = cr * 0.82f, g = cg * 0.82f, bCol = cb * 0.82f)
-                    headPart(raw.nose, ty = 0.114f, tz = 0.100f, sx = 0.95f, sy = 1f, sz = 1f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
+                    if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) {
+                        val cr = 0.94f * helmWear
+                        val cg = 0.96f * helmWear
+                        val cb = 0.92f * helmWear
+                        headPart(b.hoodCowl, slot = SLOT_SCOUT_LEATHER, r = cr, g = cg, bCol = cb)
+                        headPart(b.browRidge, ty = 0.158f, tz = 0.092f, sx = 0.90f, sy = 0.86f, sz = 0.88f, slot = SLOT_SKIN, r = skinR * 0.86f, g = skinG * 0.82f, bCol = skinB * 0.78f)
+                    } else {
+                        val cr = clothR * 0.85f
+                        val cg = clothG * 0.85f
+                        val cb = clothB * 0.85f
+                        headPart(b.hairCap, ty = -0.008f, tz = -0.008f, sx = 1.12f, sy = 1.14f, sz = 1.14f, slot = SLOT_LEATHER, r = cr, g = cg, bCol = cb)
+                        headPart(b.browRidge, ty = 0.168f, tz = 0.098f, sx = 1.05f, sy = 1f, sz = 1.05f, slot = SLOT_LEATHER, r = cr * 0.82f, g = cg * 0.82f, bCol = cb * 0.82f)
+                    }
+                    headPart(b.nose, ty = 0.114f, tz = 0.100f, sx = 0.95f, sy = 1f, sz = 1f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
                     headPart(raw.jointCap, tx = -0.034f, ty = 0.142f, tz = 0.096f, sx = 0.022f, sy = 0.013f, sz = 0.013f, slot = SLOT_HAIR, r = 0.14f, g = 0.11f, bCol = 0.10f)
                     headPart(raw.jointCap, tx = 0.034f, ty = 0.142f, tz = 0.096f, sx = 0.022f, sy = 0.013f, sz = 0.013f, slot = SLOT_HAIR, r = 0.14f, g = 0.11f, bCol = 0.10f)
                 }
@@ -417,7 +457,7 @@ class HeroSkinnedCache(
                     } else {
                         headPart(b.helmKettle, slot = SLOT_PLATE_STEEL, r = hPal[0], g = hPal[1], bCol = hPal[2])
                         headPart(b.browRidge, ty = 0.136f, tz = 0.094f, sx = 0.85f, sy = 0.75f, sz = 0.85f, slot = SLOT_SKIN, r = skinR * 0.85f, g = skinG * 0.80f, bCol = skinB * 0.75f)
-                        headPart(raw.nose, ty = 0.108f, tz = 0.100f, sx = 0.95f, sy = 0.95f, sz = 0.95f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
+                        headPart(b.nose, ty = 0.108f, tz = 0.100f, sx = 0.95f, sy = 0.95f, sz = 0.95f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
                     }
                 }
                 ArmorClass.HEAVY -> {
@@ -449,7 +489,7 @@ class HeroSkinnedCache(
             // Deltoid cap & pauldron (dual-bone blended with torso for smooth shoulder articulation)
             when (armorClass) {
                 null -> acc.appendPart(b.deltoidCap, matTRS(tx = -sideSign * 0.012f, ty = -0.002f), bone1 = bUpper, bone2 = bs, weight = 0.55f, slot = SLOT_SKIN, r = skinR, g = skinG, b = skinB)
-                ArmorClass.LIGHT -> acc.appendPart(b.deltoidCap, matTRS(tx = -sideSign * 0.012f, ty = -0.002f, sx = 1.04f, sy = 1.02f, sz = 1.04f), sx = 1.04f, sy = 1.02f, sz = 1.04f, bone1 = bUpper, bone2 = bs, weight = 0.55f, slot = SLOT_GAMBESON, r = gR * 1.06f, g = gG * 1.06f, b = gB * 1.06f)
+                ArmorClass.LIGHT -> acc.appendPart(b.deltoidCap, matTRS(tx = -sideSign * 0.012f, ty = -0.002f, sx = 1.04f, sy = 1.02f, sz = 1.04f), sx = 1.04f, sy = 1.02f, sz = 1.04f, bone1 = bUpper, bone2 = bs, weight = 0.55f, slot = lightSlot, r = if (armorSet == ArmorSetId.SCOUT_LEATHER) gR else gR * 1.06f, g = if (armorSet == ArmorSetId.SCOUT_LEATHER) gG else gG * 1.06f, b = if (armorSet == ArmorSetId.SCOUT_LEATHER) gB else gB * 1.06f)
                 ArmorClass.MEDIUM -> {
                     if (isGarrison) {
                         acc.appendPart(b.deltoidCap, matTRS(tx = -sideSign * 0.012f, ty = -0.002f, sx = 1.06f, sy = 1.04f, sz = 1.06f), sx = 1.06f, sy = 1.04f, sz = 1.06f, bone1 = bUpper, bone2 = bs, weight = 0.55f, slot = SLOT_GAMBESON, r = gR, g = gG, b = gB)
@@ -469,7 +509,7 @@ class HeroSkinnedCache(
             // Upper arm
             when (armorClass) {
                 null -> acc.appendPart(b.upperArm, ident, bone1 = bUpper, slot = SLOT_SKIN, r = skinR, g = skinG, b = skinB)
-                ArmorClass.LIGHT -> acc.appendPart(b.upperArm, ident, bone1 = bUpper, slot = SLOT_GAMBESON, r = gR * 1.08f, g = gG * 1.08f, b = gB * 1.08f)
+                ArmorClass.LIGHT -> acc.appendPart(b.upperArm, ident, bone1 = bUpper, slot = lightSlot, r = if (armorSet == ArmorSetId.SCOUT_LEATHER) gR else gR * 1.08f, g = if (armorSet == ArmorSetId.SCOUT_LEATHER) gG else gG * 1.08f, b = if (armorSet == ArmorSetId.SCOUT_LEATHER) gB else gB * 1.08f)
                 ArmorClass.MEDIUM -> {
                     if (isGarrison) {
                         acc.appendPart(b.upperArm, ident, bone1 = bUpper, slot = SLOT_RUSTED_CHAINMAIL, r = garMailR, g = garMailG, b = garMailB)
@@ -717,7 +757,8 @@ class HeroSkinnedCache(
 
     companion object {
         private const val ATLAS_COLS = 4
-        private const val ATLAS_SIZE = 1024
+        private const val ATLAS_WIDTH = 1024
+        private const val ATLAS_HEIGHT = 1280
         private const val SLOT_SIZE = 256
 
         const val SLOT_PLATE_STEEL = 0
@@ -736,5 +777,6 @@ class HeroSkinnedCache(
         const val SLOT_RUSTED_STEEL = 13
         const val SLOT_SALLET_STEEL = 14
         const val SLOT_RUSTED_CHAINMAIL = 15
+        const val SLOT_SCOUT_LEATHER = 16
     }
 }

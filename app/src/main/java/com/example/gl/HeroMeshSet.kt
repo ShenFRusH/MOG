@@ -31,6 +31,7 @@ internal class EnemyHeroRawParts(
     val head: FloatArray,
     val hairCap: FloatArray,
     val browRidge: FloatArray,
+    val nose: FloatArray,
     val deltoidCap: FloatArray,
     val upperArm: FloatArray,
     val forearm: FloatArray,
@@ -42,6 +43,7 @@ internal class EnemyHeroRawParts(
     val capeTop: FloatArray,
     val capeLower: FloatArray,
     val helmKettle: FloatArray,
+    val hoodCowl: FloatArray,
     val halberdHead: FloatArray,
     val bucklerBody: FloatArray,
     val bucklerTrim: FloatArray,
@@ -53,7 +55,6 @@ internal class HeroRawParts(
     val base: EnemyHeroRawParts,
     val underwear: FloatArray,
     val underwearLeg: FloatArray,
-    val nose: FloatArray,
     val ear: FloatArray,
     val hand: FloatArray,
     val bareFoot: FloatArray,
@@ -118,6 +119,7 @@ class HeroMeshSet(
     val helmBarbute: GlMesh,
     val helmExecutioner: GlMesh,
     val helmKettle: GlMesh,
+    val hoodCowl: GlMesh,
     val shieldBuckler: ShieldMesh,
     val shieldTarge: ShieldMesh,
     val shieldKite: ShieldMesh,
@@ -141,7 +143,7 @@ class HeroMeshSet(
         deltoidCap.dispose(); upperArm.dispose(); forearm.dispose(); hand.dispose(); gauntlet.dispose()
         thigh.dispose(); calf.dispose(); bareFoot.dispose(); boot.dispose()
         pauldron.dispose(); jointCap.dispose(); capeTop.dispose(); capeLower.dispose()
-        helmBarbute.dispose(); helmExecutioner.dispose(); helmKettle.dispose()
+        helmBarbute.dispose(); helmExecutioner.dispose(); helmKettle.dispose(); hoodCowl.dispose()
         shieldBuckler.dispose(); shieldTarge.dispose(); shieldKite.dispose()
         shieldRound.dispose(); shieldPavise.dispose(); shieldEcu.dispose()
         flask.dispose()
@@ -207,6 +209,7 @@ class HeroMeshSet(
                 helmBarbute = buildHelmBarbute(),
                 helmExecutioner = buildHelmExecutioner(),
                 helmKettle = buildHelmKettle(),
+                hoodCowl = buildHoodCowl(),
                 shieldBuckler = buildShieldBuckler(),
                 shieldTarge = buildShieldTarge(),
                 shieldKite = buildShieldKite(),
@@ -241,6 +244,7 @@ class HeroMeshSet(
                 head = buildHeadData(),
                 hairCap = buildHairCapData(),
                 browRidge = buildBrowRidgeData(),
+                nose = buildNoseData(),
                 deltoidCap = buildDeltoidCapData(),
                 upperArm = buildUpperArmData(),
                 forearm = buildForearmData(),
@@ -252,6 +256,7 @@ class HeroMeshSet(
                 capeTop = buildCapeSegmentData(topW = 0.38f, botW = 0.49f, length = 0.43f, curveBack = 0.055f, pleatAmp = 0.015f),
                 capeLower = buildCapeSegmentData(topW = 0.49f, botW = 0.62f, length = 0.45f, curveBack = 0.050f, pleatAmp = 0.020f),
                 helmKettle = buildHelmKettleData(),
+                hoodCowl = buildHoodCowlData(),
                 halberdHead = buildHalberdHeadData(),
                 bucklerBody = bucklerBody,
                 bucklerTrim = bucklerTrim,
@@ -271,7 +276,6 @@ class HeroMeshSet(
                 base = base,
                 underwear = buildUnderwearData(),
                 underwearLeg = buildUnderwearLegData(),
-                nose = buildNoseData(),
                 ear = buildEarData(),
                 hand = buildHandData(),
                 bareFoot = buildBareFootData(),
@@ -879,10 +883,13 @@ class HeroMeshSet(
 
         private fun buildHelmExecutionerData(): FloatArray = buildLoftData(
             rawRings = listOf(
-                Ring(-0.024f, rx = 0.118f, rzFront = 0.132f, rzBack = 0.132f, squareness = 0.48f),
-                Ring(0.098f, rx = 0.114f, rzFront = 0.128f, rzBack = 0.128f, squareness = 0.50f, keelBulge = 0.008f),
-                Ring(0.228f, rx = 0.108f, rzFront = 0.120f, rzBack = 0.120f, squareness = 0.46f),
-                Ring(0.276f, rx = 0.092f, rzFront = 0.102f, rzBack = 0.102f, squareness = 0.42f)
+                Ring(-0.052f, rx = 0.142f, rzFront = 0.132f, rzBack = 0.144f, squareness = 0.28f),
+                Ring(0.025f, rx = 0.114f, rzFront = 0.122f, rzBack = 0.126f, squareness = 0.46f),
+                Ring(0.115f, rx = 0.114f, rzFront = 0.124f, rzBack = 0.128f, squareness = 0.50f, keelBulge = 0.014f),
+                Ring(0.185f, rx = 0.112f, rzFront = 0.126f, rzBack = 0.128f, squareness = 0.44f, keelBulge = 0.018f),
+                Ring(0.255f, rx = 0.088f, rzFront = 0.092f, rzBack = 0.106f, offsetZ = -0.016f, squareness = 0.28f),
+                Ring(0.320f, rx = 0.044f, rzFront = 0.048f, rzBack = 0.062f, offsetZ = -0.036f),
+                Ring(0.352f, rx = 0.014f, rzFront = 0.016f, rzBack = 0.022f, offsetZ = -0.052f)
             ),
             segments = 24
         )
@@ -901,6 +908,21 @@ class HeroMeshSet(
         )
 
         private fun buildHelmKettle(): GlMesh = GlMesh(buildHelmKettleData())
+
+        /** Draped pointed Ranger / Crossbowman hood cowl framing the upper face while leaving the lower face clear. */
+        private fun buildHoodCowlData(): FloatArray = buildLoftData(
+            rawRings = listOf(
+                Ring(-0.052f, rx = 0.144f, rzFront = 0.130f, rzBack = 0.150f, squareness = 0.20f),
+                Ring(0.032f, rx = 0.112f, rzFront = 0.078f, rzBack = 0.126f, offsetZ = -0.018f, squareness = 0.26f),
+                Ring(0.138f, rx = 0.114f, rzFront = 0.096f, rzBack = 0.130f, offsetZ = -0.014f, squareness = 0.28f),
+                Ring(0.212f, rx = 0.104f, rzFront = 0.124f, rzBack = 0.132f, offsetZ = -0.008f, squareness = 0.22f, keelBulge = 0.022f),
+                Ring(0.282f, rx = 0.054f, rzFront = 0.060f, rzBack = 0.084f, offsetZ = -0.036f),
+                Ring(0.312f, rx = 0.016f, rzFront = 0.020f, rzBack = 0.030f, offsetZ = -0.064f)
+            ),
+            segments = 22
+        )
+
+        private fun buildHoodCowl(): GlMesh = GlMesh(buildHoodCowlData())
 
         // =====================================================================
         // 6 Distinct Thin Curved Medieval Shields

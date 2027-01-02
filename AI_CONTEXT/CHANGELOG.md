@@ -1,5 +1,21 @@
 # Technical Changelog
 
+## 2027-01-01 — Nano Banana Character Reference Sheets, 512x512 PBR Textures & Sculpted Character Models
+### Summary
+Generated 6 dark-medieval Nano Banana character turnaround reference sheets, authored 11 seamless `512x512` PBR texture pairs (`*_albedo.png` + tangent-space `*_normal.png`) plus a sculpted split-UV `gravedigger_shovel.obj`, expanded `EnemyMeshSet` (23 parts) and `HeroMeshSet` (`hoodCowl`, pointed `helmExecutioner`, shared `EnemyHeroRawParts.nose`), and wired all textures and silhouettes 1:1 across both legacy `LitProgram` and 1-DC GPU-skinned `4x5 (1024x1280)` `SkinnedLitProgram` atlases.
+
+### Assets & Code Changes
+- **Reference Sheets (`src/assets/images/`)**: `hero_origins_reference_1798874816449.jpg`, `cemetery_enemies_reference_1798874816721.jpg`, `brigands_cultists_reference_1798874817578.jpg`, `guards_elites_reference_1798874818784.jpg`, `warden_corvus_reference_1798874819558.jpg`, `inquisitor_gregor_reference_1798874821030.jpg`.
+- **Textures & OBJ**: Updated `app/src/main/assets/objects/enemies/{hound,gravedigger,armored_guard,shovel}_{albedo,normal}.png` and `gravedigger_shovel.obj`; added `app/src/main/assets/textures/characters/{looter_gambeson,crossbowman_leather,zealot_robe,executioner_apron,warden_plate,inquisitor_plate,hero_brigandine}_{albedo,normal}.png`.
+- `app/src/main/java/com/example/gl/EnemyMeshSet.kt` & `HeroMeshSet.kt`: Added 7 enemy parts (`gravediggerHat`, `tatteredMantle`, `looterCap`, `helmArmetVisor`, `miterGreathelm`, `miterCrest`, `inquisitorStole`), upgraded hound/hood/robe/apron/helm/weapon silhouettes (preserving emissive hound eye coords), added `HeroMeshSet.hoodCowl`, moved `nose` to `EnemyHeroRawParts`, and upgraded `helmExecutioner`.
+- `app/src/main/java/com/example/gl/ProceduralTextures.kt`, `HeroTextures.kt`, `IsometricGLRenderer.kt`: Loaded all 7 `textures/characters/*` PBR pairs into `TextureAtlas`, added disk-backed `brigandine` & `scoutLeather` loading (`HeroTextures(lit, context)` with JVM fallbacks), and corrected `shovelTex` VRAM accounting to `512x512`.
+- `app/src/main/java/com/example/gl/EnemySkinnedCache.kt`, `EnemyRenderer.kt`, `HeroSkinnedCache.kt`, `HeroRenderer.kt`: Parameterized `SkinnedAcc` for rectangular `4x5 (1024x1280)` atlases; stamped all new character PBR textures & disk-baked normal maps; calibrated vertex tints for pre-colored textures; wired `SCOUT_LEATHER` (`scoutLeather`, `hoodCowl`, crossed baldric straps, Ranger cloak) and all 23 enemy parts 1:1 across skinned, legacy, and dropped-gear render paths.
+- `app/src/test/java/com/example/AssetLoaderObjTest.kt`: Added JVM tests for `gravedigger_shovel.obj` split UV bands and finite stride-8 buffers across all `EnemyMeshSet.buildRawParts()` and new `HeroMeshSet` parts.
+
+### Verification
+- `compile_applet` & `lint_applet` (`tsc --noEmit && node scripts/check-kotlin.mjs && node --test scripts/check-kotlin.test.mjs`): Executed after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`) & `:app:testDebugUnitTest`: Unavailable in container (missing Android SDK/JDK/Gradle).
+
 ## 2027-01-01 — Location-Bound Debug Menu, Torch Brightness 1.5, Removed Step/Trajectory Indicators & Detailed Textured Models
 ### Summary
 Bound debug menu settings cleanly to the active location (`floorNumber`), raised default hero torch brightness to `1.5f`, removed step (`activeFootLock`) and trajectory indicators, and upgraded low-poly/untextured actors, gear, loot, weapons, projectiles, particles, and environment props to sculpted/cylindrical textured geometry while preserving GPU skinning and static/prop batching.

@@ -344,13 +344,15 @@ class HeroRenderer(
 
         val gambR: Float; val gambG: Float; val gambB: Float
         when (armorSet) {
-            ArmorSetId.SCOUT_LEATHER -> { gambR = 0.34f * armorWear; gambG = 0.26f * armorWear; gambB = 0.18f * armorWear }
+            ArmorSetId.SCOUT_LEATHER -> { gambR = 0.94f * armorWear; gambG = 0.96f * armorWear; gambB = 0.92f * armorWear }
             ArmorSetId.REAVER_GAMBESON -> { gambR = 0.44f * armorWear; gambG = 0.30f * armorWear; gambB = 0.20f * armorWear }
             ArmorSetId.GARRISON_MAIL -> { gambR = 0.42f * armorWear; gambG = 0.28f * armorWear; gambB = 0.21f * armorWear }
             ArmorSetId.MERCENARY_SCALE -> { gambR = 0.38f * armorWear; gambG = 0.32f * armorWear; gambB = 0.24f * armorWear }
             else -> { gambR = 0.32f * armorWear; gambG = 0.25f * armorWear; gambB = 0.20f * armorWear }
         }
         val isGarrisonArmor = usesGarrisonBrigandine(armorItem)
+        val lightTex = if (armorSet == ArmorSetId.SCOUT_LEATHER) heroTex.scoutLeather else heroTex.gambeson
+        val isScoutLeather = armorSet == ArmorSetId.SCOUT_LEATHER
         val medTex = if (armorSet == ArmorSetId.MERCENARY_SCALE) heroTex.scaleMail else heroTex.chainmail
         val garSteelR: Float; val garSteelG: Float; val garSteelB: Float; val garSteelSpec: Float
         val garBrigR: Float; val garBrigG: Float; val garBrigB: Float
@@ -417,7 +419,7 @@ class HeroRenderer(
         } else {
             emit(lit, vpMatrix, meshes.pelvis, heroTex.trousers, trouserR, trouserG, trouserB, 0.08f, flash)
             val skirtTex = when (armorClass) {
-                ArmorClass.LIGHT -> if (armorSet == ArmorSetId.SCOUT_LEATHER) heroTex.leather else heroTex.gambeson
+                ArmorClass.LIGHT -> lightTex
                 ArmorClass.MEDIUM -> medTex
                 ArmorClass.HEAVY -> heroTex.plateSteel
             }
@@ -498,9 +500,18 @@ class HeroRenderer(
                 emit(lit, vpMatrix, meshes.torso, heroTex.skin, skinR, skinG, skinB, 0.10f, flash)
             }
             ArmorClass.LIGHT -> {
-                val tex = if (armorSet == ArmorSetId.SCOUT_LEATHER) heroTex.leather else heroTex.gambeson
-                emit(lit, vpMatrix, meshes.torso, tex, gambR, gambG, gambB, 0.16f, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0.28f, 0.168f, 0.068f, 0.34f, 0.022f, leatherR * 0.85f, leatherG * 0.85f, leatherB * 0.85f, 0.22f, flash)
+                emit(lit, vpMatrix, meshes.torso, lightTex, gambR, gambG, gambB, 0.16f, flash)
+                if (isScoutLeather) {
+                    for (sign in floatArrayOf(-1f, 1f)) {
+                        push()
+                        translate(0f, 0.295f, 0.172f)
+                        rotZ(sign * 38f)
+                        emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0f, 0f, 0.040f, 0.42f, 0.022f, leatherR * 0.86f, leatherG * 0.86f, leatherB * 0.86f, 0.22f, flash)
+                        pop()
+                    }
+                } else {
+                    emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0.28f, 0.168f, 0.068f, 0.34f, 0.022f, leatherR * 0.85f, leatherG * 0.85f, leatherB * 0.85f, 0.22f, flash)
+                }
             }
             ArmorClass.MEDIUM -> {
                 if (isGarrisonArmor) {
@@ -541,6 +552,13 @@ class HeroRenderer(
             rotZ(pose.cloakRoll)
             emitScaled(lit, vpMatrix, meshes.capeTop, heroTex.woolCloak, 0f, 0f, 0f, 0.84f, 0.80f, 0.84f, clothR, clothG, clothB, 0.05f, flash)
             pop()
+        } else if (armorClass == ArmorClass.LIGHT && isScoutLeather) {
+            push()
+            translate(0f, 0.485f, -0.156f)
+            rotX(pose.cloakUpperPitch)
+            rotZ(pose.cloakRoll)
+            emitScaled(lit, vpMatrix, meshes.capeTop, heroTex.woolCloak, 0f, 0f, 0f, 0.86f, 0.88f, 0.86f, clothR, clothG, clothB, 0.05f, flash)
+            pop()
         }
 
         // === NECK & HEAD / MODULAR HELMET ===
@@ -571,6 +589,8 @@ class HeroRenderer(
             elbowPitch = pose.leftElbowPitch,
             armorClass = armorClass,
             isGarrison = isGarrisonArmor,
+            lightTex = lightTex,
+            isScoutLeather = isScoutLeather,
             medTex = medTex,
             skinR = skinR, skinG = skinG, skinB = skinB,
             gambR = if (isGarrisonArmor) garGambR else gambR,
@@ -597,6 +617,8 @@ class HeroRenderer(
             elbowPitch = pose.rightElbowPitch,
             armorClass = armorClass,
             isGarrison = isGarrisonArmor,
+            lightTex = lightTex,
+            isScoutLeather = isScoutLeather,
             medTex = medTex,
             skinR = skinR, skinG = skinG, skinB = skinB,
             gambR = if (isGarrisonArmor) garGambR else gambR,
@@ -655,11 +677,19 @@ class HeroRenderer(
         }
         when (helmItem.armorClass ?: ArmorClass.MEDIUM) {
             ArmorClass.LIGHT -> {
-                val cowlR = if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) 0.25f * helmWear else clothR * 0.85f
-                val cowlG = if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) 0.34f * helmWear else clothG * 0.85f
-                val cowlB = if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) 0.22f * helmWear else clothB * 0.85f
-                emitScaled(lit, vpMatrix, meshes.hairCap, heroTex.leather, 0f, -0.008f, -0.008f, 1.12f, 1.14f, 1.14f, cowlR, cowlG, cowlB, 0.14f, flash)
-                emitScaled(lit, vpMatrix, meshes.browRidge, heroTex.leather, 0f, 0.168f, 0.098f, 1.05f, 1.0f, 1.05f, cowlR * 0.82f, cowlG * 0.82f, cowlB * 0.82f, 0.18f, flash)
+                if (helmItem.armorSet == ArmorSetId.SCOUT_LEATHER) {
+                    val cowlR = 0.94f * helmWear
+                    val cowlG = 0.96f * helmWear
+                    val cowlB = 0.92f * helmWear
+                    emit(lit, vpMatrix, meshes.hoodCowl, heroTex.scoutLeather, cowlR, cowlG, cowlB, 0.16f, flash)
+                    emitScaled(lit, vpMatrix, meshes.browRidge, heroTex.skin, 0f, 0.158f, 0.092f, 0.90f, 0.86f, 0.88f, skinR * 0.86f, skinG * 0.82f, skinB * 0.78f, 0.08f, flash)
+                } else {
+                    val cowlR = clothR * 0.85f
+                    val cowlG = clothG * 0.85f
+                    val cowlB = clothB * 0.85f
+                    emitScaled(lit, vpMatrix, meshes.hairCap, heroTex.leather, 0f, -0.008f, -0.008f, 1.12f, 1.14f, 1.14f, cowlR, cowlG, cowlB, 0.14f, flash)
+                    emitScaled(lit, vpMatrix, meshes.browRidge, heroTex.leather, 0f, 0.168f, 0.098f, 1.05f, 1.0f, 1.05f, cowlR * 0.82f, cowlG * 0.82f, cowlB * 0.82f, 0.18f, flash)
+                }
                 emitScaled(lit, vpMatrix, meshes.nose, heroTex.skin, 0f, 0.114f, 0.100f, 0.95f, 1.0f, 1.0f, skinR * 0.92f, skinG * 0.88f, skinB * 0.84f, 0.08f, flash)
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.hair, -0.034f, 0.142f, 0.096f, 0.022f, 0.013f, 0.013f, 0.14f, 0.11f, 0.10f, 0.12f, flash)
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.hair, 0.034f, 0.142f, 0.096f, 0.022f, 0.013f, 0.013f, 0.14f, 0.11f, 0.10f, 0.12f, flash)
@@ -696,6 +726,8 @@ class HeroRenderer(
         elbowPitch: Float,
         armorClass: ArmorClass?,
         isGarrison: Boolean,
+        lightTex: Int,
+        isScoutLeather: Boolean,
         medTex: Int,
         skinR: Float, skinG: Float, skinB: Float,
         gambR: Float, gambG: Float, gambB: Float,
@@ -715,7 +747,7 @@ class HeroRenderer(
         // Seamless anatomical deltoid bridge overlapping torso (eliminates armpit gaps)
         when (armorClass) {
             null -> emitScaled(lit, vpMatrix, meshes.deltoidCap, heroTex.skin, -sideSign * 0.012f, -0.002f, 0f, 1.0f, 1.0f, 1.0f, skinR, skinG, skinB, 0.10f, flash)
-            ArmorClass.LIGHT -> emitScaled(lit, vpMatrix, meshes.deltoidCap, heroTex.gambeson, -sideSign * 0.012f, -0.002f, 0f, 1.04f, 1.02f, 1.04f, gambR * 1.06f, gambG * 1.06f, gambB * 1.06f, 0.12f, flash)
+            ArmorClass.LIGHT -> emitScaled(lit, vpMatrix, meshes.deltoidCap, lightTex, -sideSign * 0.012f, -0.002f, 0f, 1.04f, 1.02f, 1.04f, if (isScoutLeather) gambR else gambR * 1.06f, if (isScoutLeather) gambG else gambG * 1.06f, if (isScoutLeather) gambB else gambB * 1.06f, 0.12f, flash)
             ArmorClass.MEDIUM -> {
                 if (isGarrison) {
                     // Dirty-oatmeal quilted gambeson shoulder/armpit padding peeking under pauldron
@@ -744,7 +776,7 @@ class HeroRenderer(
 
         when (armorClass) {
             null -> emit(lit, vpMatrix, meshes.upperArm, heroTex.skin, skinR, skinG, skinB, 0.10f, flash)
-            ArmorClass.LIGHT -> emit(lit, vpMatrix, meshes.upperArm, heroTex.gambeson, gambR * 1.08f, gambG * 1.08f, gambB * 1.08f, 0.12f, flash)
+            ArmorClass.LIGHT -> emit(lit, vpMatrix, meshes.upperArm, lightTex, if (isScoutLeather) gambR else gambR * 1.08f, if (isScoutLeather) gambG else gambG * 1.08f, if (isScoutLeather) gambB else gambB * 1.08f, 0.12f, flash)
             ArmorClass.MEDIUM -> {
                 if (isGarrison) {
                     emit(lit, vpMatrix, meshes.upperArm, heroTex.rustedChainmail, mailR, mailG, mailB, 0.36f, flash)
@@ -905,7 +937,7 @@ class HeroRenderer(
                 val leatherR = 0.36f * wear; val leatherG = 0.25f * wear; val leatherB = 0.17f * wear
                 val gambR: Float; val gambG: Float; val gambB: Float
                 when (armorSet) {
-                    ArmorSetId.SCOUT_LEATHER -> { gambR = 0.34f * wear; gambG = 0.26f * wear; gambB = 0.18f * wear }
+                    ArmorSetId.SCOUT_LEATHER -> { gambR = 0.94f * wear; gambG = 0.96f * wear; gambB = 0.92f * wear }
                     ArmorSetId.REAVER_GAMBESON -> { gambR = 0.44f * wear; gambG = 0.30f * wear; gambB = 0.20f * wear }
                     ArmorSetId.GARRISON_MAIL -> { gambR = 0.42f * wear; gambG = 0.28f * wear; gambB = 0.21f * wear }
                     ArmorSetId.MERCENARY_SCALE -> { gambR = 0.38f * wear; gambG = 0.32f * wear; gambB = 0.24f * wear }
@@ -919,9 +951,20 @@ class HeroRenderer(
                 translate(0f, -0.22f, 0f)
                 when (armorClass) {
                     ArmorClass.LIGHT -> {
-                        val tex = if (armorSet == ArmorSetId.SCOUT_LEATHER) heroTex.leather else heroTex.gambeson
+                        val isScout = armorSet == ArmorSetId.SCOUT_LEATHER
+                        val tex = if (isScout) heroTex.scoutLeather else heroTex.gambeson
                         emit(lit, vpMatrix, meshes.torso, tex, gambR, gambG, gambB, 0.18f, 0f)
-                        emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0.28f, 0.168f, 0.068f, 0.34f, 0.022f, leatherR * 0.85f, leatherG * 0.85f, leatherB * 0.85f, 0.24f, 0f)
+                        if (isScout) {
+                            for (sign in floatArrayOf(-1f, 1f)) {
+                                push()
+                                translate(0f, 0.295f, 0.172f)
+                                rotZ(sign * 38f)
+                                emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0f, 0f, 0.040f, 0.42f, 0.022f, leatherR * 0.86f, leatherG * 0.86f, leatherB * 0.86f, 0.24f, 0f)
+                                pop()
+                            }
+                        } else {
+                            emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0.28f, 0.168f, 0.068f, 0.34f, 0.022f, leatherR * 0.85f, leatherG * 0.85f, leatherB * 0.85f, 0.24f, 0f)
+                        }
                         emitScaled(lit, vpMatrix, meshes.skirt, tex, 0f, -0.04f, 0f, 0.98f, 0.56f, 0.98f, gambR * 0.92f, gambG * 0.92f, gambB * 0.92f, 0.14f, 0f)
                         emitScaled(lit, vpMatrix, meshes.belt, heroTex.leather, 0f, 0.02f, 0f, 1.0f, 0.95f, 1.0f, leatherR, leatherG, leatherB, 0.24f, 0f)
                         emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, 0f, 0.02f, 0.156f, 0.09f, 0.08f, 0.042f, trimR, trimG, trimB, 0.78f, 0f)
@@ -992,12 +1035,15 @@ class HeroRenderer(
                 emitScaled(lit, vpMatrix, meshes.head, heroTex.leather, 0f, 0.01f, 0f, 0.86f, 0.82f, 0.86f, 0.09f, 0.08f, 0.08f, 0.04f, 0f)
                 when (item.armorClass ?: ArmorClass.MEDIUM) {
                     ArmorClass.LIGHT -> {
-                        val cowlR = if (item.armorSet == ArmorSetId.SCOUT_LEATHER) 0.26f * wear else clothR * 0.90f
-                        val cowlG = if (item.armorSet == ArmorSetId.SCOUT_LEATHER) 0.36f * wear else clothG * 0.90f
-                        val cowlB = if (item.armorSet == ArmorSetId.SCOUT_LEATHER) 0.23f * wear else clothB * 0.90f
-                        val tex = if (item.armorSet == ArmorSetId.SCOUT_LEATHER) heroTex.leather else heroTex.gambeson
-                        emitScaled(lit, vpMatrix, meshes.hairCap, tex, 0f, -0.008f, -0.008f, 1.14f, 1.16f, 1.16f, cowlR, cowlG, cowlB, 0.16f, 0f)
-                        emitScaled(lit, vpMatrix, meshes.browRidge, heroTex.leather, 0f, 0.168f, 0.098f, 1.06f, 1.0f, 1.06f, trimR * 0.85f, trimG * 0.85f, trimB * 0.85f, 0.28f, 0f)
+                        if (item.armorSet == ArmorSetId.SCOUT_LEATHER) {
+                            emit(lit, vpMatrix, meshes.hoodCowl, heroTex.scoutLeather, 0.94f * wear, 0.96f * wear, 0.92f * wear, 0.16f, 0f)
+                        } else {
+                            val cowlR = clothR * 0.90f
+                            val cowlG = clothG * 0.90f
+                            val cowlB = clothB * 0.90f
+                            emitScaled(lit, vpMatrix, meshes.hairCap, heroTex.gambeson, 0f, -0.008f, -0.008f, 1.14f, 1.16f, 1.16f, cowlR, cowlG, cowlB, 0.16f, 0f)
+                            emitScaled(lit, vpMatrix, meshes.browRidge, heroTex.leather, 0f, 0.168f, 0.098f, 1.06f, 1.0f, 1.06f, trimR * 0.85f, trimG * 0.85f, trimB * 0.85f, 0.28f, 0f)
+                        }
                     }
                     ArmorClass.MEDIUM -> {
                         if (usesGarrisonBrigandine(item)) {

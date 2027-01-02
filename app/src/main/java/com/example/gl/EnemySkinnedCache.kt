@@ -10,11 +10,11 @@ import kotlin.math.floor
 
 /**
  * Builds and owns the shared GPU vertex-skinning resources for all 11 [EnemyKind] archetypes:
- * 1. A single 4x4 PBR texture atlas (`1024x1024`, 256x256 per material slot: albedo + normal + ORM)
+ * 1. A single 4x5 PBR texture atlas (`1024x1280`, 256x256 per material slot: albedo + normal + ORM)
  *    registered on [SkinnedLitProgram], eliminating mid-draw texture binds across enemy kinds.
  * 2. One shared [SkinnedGlMesh] VBO per [EnemyKind] containing every body part, armor piece,
- *    headgear, shield, and weapon transformed to bone-local rest space with dual-bone weights
- *    (`deltoidCap`, `neck`, and `skirt`/`robeSkirt`/`apron` waist seams) and baked part tints.
+ *    headgear, mantle, stole, shield, and weapon transformed to bone-local rest space with dual-bone
+ *    weights (`deltoidCap`, `neck`, and `skirt`/`robeSkirt`/`apron` waist seams) and baked part tints.
  */
 class EnemySkinnedCache(
     context: Context,
@@ -68,9 +68,9 @@ class EnemySkinnedCache(
     ): IntArray {
         val sources = heroTex.buildEnemyAtlasSources(SLOT_SIZE)
 
-        val atlasAlbedo = Bitmap.createBitmap(ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
-        val atlasNormal = Bitmap.createBitmap(ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
-        val atlasOrm = Bitmap.createBitmap(ATLAS_SIZE, ATLAS_SIZE, Bitmap.Config.ARGB_8888)
+        val atlasAlbedo = Bitmap.createBitmap(ATLAS_WIDTH, ATLAS_HEIGHT, Bitmap.Config.ARGB_8888)
+        val atlasNormal = Bitmap.createBitmap(ATLAS_WIDTH, ATLAS_HEIGHT, Bitmap.Config.ARGB_8888)
+        val atlasOrm = Bitmap.createBitmap(ATLAS_WIDTH, ATLAS_HEIGHT, Bitmap.Config.ARGB_8888)
 
         val cAlbedo = Canvas(atlasAlbedo)
         val cNormal = Canvas(atlasNormal)
@@ -109,8 +109,8 @@ class EnemySkinnedCache(
             ormBmp.recycle()
         }
 
-        fun loadAssetAlbedo(path: String, fallbackColor: Int): Bitmap {
-            val raw = AssetLoader.loadBitmap(context, path, opaqueRgb565 = false, sampleSize = 2)
+        fun loadAssetAlbedo(path: String, fallbackColor: Int, sampleSize: Int = 2): Bitmap {
+            val raw = AssetLoader.loadBitmap(context, path, opaqueRgb565 = false, sampleSize = sampleSize)
                 ?: GlTextureHelper.createSolidBitmap(SLOT_SIZE, fallbackColor)
             val scaled = ensureSlotSize(raw)
             if (scaled !== raw) raw.recycle()
@@ -135,27 +135,63 @@ class EnemySkinnedCache(
         )
         stampSlot(
             SLOT_HOUND,
-            loadAssetAlbedo("objects/enemies/hound_albedo.png", Color.rgb(58, 44, 36)),
+            loadAssetAlbedo("objects/enemies/hound_albedo.png", Color.rgb(58, 44, 36), sampleSize = 1),
             PbrSurfaceProfile.FABRIC,
             "objects/enemies/hound_normal.png"
         )
         stampSlot(
             SLOT_GRAVEDIGGER,
-            loadAssetAlbedo("objects/enemies/gravedigger_albedo.png", Color.rgb(74, 60, 48)),
+            loadAssetAlbedo("objects/enemies/gravedigger_albedo.png", Color.rgb(74, 60, 48), sampleSize = 1),
             PbrSurfaceProfile.FABRIC,
             "objects/enemies/gravedigger_normal.png"
         )
         stampSlot(
             SLOT_ARMORED_GUARD,
-            loadAssetAlbedo("objects/enemies/armored_guard_albedo.png", Color.rgb(94, 96, 102)),
+            loadAssetAlbedo("objects/enemies/armored_guard_albedo.png", Color.rgb(94, 96, 102), sampleSize = 1),
             PbrSurfaceProfile.PLATE_STEEL,
             "objects/enemies/armored_guard_normal.png"
         )
         stampSlot(
             SLOT_SHOVEL,
-            loadAssetAlbedo("objects/enemies/shovel_albedo.png", Color.rgb(120, 114, 108)),
+            loadAssetAlbedo("objects/enemies/shovel_albedo.png", Color.rgb(120, 114, 108), sampleSize = 1),
             PbrSurfaceProfile.BLADE_STEEL,
             "objects/enemies/shovel_normal.png"
+        )
+        stampSlot(
+            SLOT_WARDEN_PLATE,
+            loadAssetAlbedo("textures/characters/warden_plate_albedo.png", Color.rgb(110, 92, 66), sampleSize = 1),
+            PbrSurfaceProfile.PLATE_STEEL,
+            "textures/characters/warden_plate_normal.png"
+        )
+        stampSlot(
+            SLOT_INQUISITOR_PLATE,
+            loadAssetAlbedo("textures/characters/inquisitor_plate_albedo.png", Color.rgb(104, 34, 34), sampleSize = 1),
+            PbrSurfaceProfile.PLATE_STEEL,
+            "textures/characters/inquisitor_plate_normal.png"
+        )
+        stampSlot(
+            SLOT_LOOTER_GAMBESON,
+            loadAssetAlbedo("textures/characters/looter_gambeson_albedo.png", Color.rgb(92, 68, 52), sampleSize = 1),
+            PbrSurfaceProfile.GAMBESON,
+            "textures/characters/looter_gambeson_normal.png"
+        )
+        stampSlot(
+            SLOT_CROSSBOWMAN_LEATHER,
+            loadAssetAlbedo("textures/characters/crossbowman_leather_albedo.png", Color.rgb(54, 72, 48), sampleSize = 1),
+            PbrSurfaceProfile.LEATHER,
+            "textures/characters/crossbowman_leather_normal.png"
+        )
+        stampSlot(
+            SLOT_ZEALOT_ROBE,
+            loadAssetAlbedo("textures/characters/zealot_robe_albedo.png", Color.rgb(96, 28, 28), sampleSize = 1),
+            PbrSurfaceProfile.FABRIC,
+            "textures/characters/zealot_robe_normal.png"
+        )
+        stampSlot(
+            SLOT_EXECUTIONER_APRON,
+            loadAssetAlbedo("textures/characters/executioner_apron_albedo.png", Color.rgb(66, 36, 32), sampleSize = 1),
+            PbrSurfaceProfile.LEATHER,
+            "textures/characters/executioner_apron_normal.png"
         )
 
         val albedoId = GlTextureHelper.upload2D(atlasAlbedo, repeat = false, mipmap = true)
@@ -170,10 +206,21 @@ class EnemySkinnedCache(
         return Bitmap.createScaledBitmap(bmp, SLOT_SIZE, SLOT_SIZE, true)
     }
 
-    internal class SkinnedAcc(initialFloats: Int = 65536) {
+    internal class SkinnedAcc(
+        initialFloats: Int = 65536,
+        private val atlasCols: Int = ATLAS_COLS,
+        atlasWidth: Int = ATLAS_WIDTH,
+        atlasHeight: Int = ATLAS_HEIGHT,
+        slotSize: Int = SLOT_SIZE
+    ) {
         private var buf = FloatArray(initialFloats)
         var size: Int = 0
             private set
+
+        private val slotUvSpanU = slotSize.toFloat() / atlasWidth.toFloat()
+        private val slotUvSpanV = slotSize.toFloat() / atlasHeight.toFloat()
+        private val insetU = 2f / atlasWidth.toFloat()
+        private val insetV = 2f / atlasHeight.toFloat()
 
         private val tmpPos = FloatArray(3)
         private val tmpNorm = FloatArray(3)
@@ -204,11 +251,12 @@ class EnemySkinnedCache(
             if (vertCount == 0) return
             ensure(vertCount * SkinnedGlMesh.FLOATS_PER_VERTEX)
 
-            val col = slot % ATLAS_COLS
-            val row = slot / ATLAS_COLS
-            val uBase = col * SLOT_UV_SPAN + UV_INSET
-            val vBase = row * SLOT_UV_SPAN + UV_INSET
-            val uvSpan = SLOT_UV_SPAN - UV_INSET * 2f
+            val col = slot % atlasCols
+            val row = slot / atlasCols
+            val uBase = col * slotUvSpanU + insetU
+            val vBase = row * slotUvSpanV + insetV
+            val uvSpanU = slotUvSpanU - insetU * 2f
+            val uvSpanV = slotUvSpanV - insetV * 2f
             val b1f = bone1.toFloat()
             val b2f = bone2.toFloat()
 
@@ -234,8 +282,8 @@ class EnemySkinnedCache(
                 buf[size++] = tmpNorm[0]
                 buf[size++] = tmpNorm[1]
                 buf[size++] = tmpNorm[2]
-                buf[size++] = uBase + u * uvSpan
-                buf[size++] = vBase + tv * uvSpan
+                buf[size++] = uBase + u * uvSpanU
+                buf[size++] = vBase + tv * uvSpanV
                 buf[size++] = r
                 buf[size++] = g
                 buf[size++] = b
@@ -306,24 +354,29 @@ class EnemySkinnedCache(
         val tg: Float
         val tb: Float
         when (kind) {
-            EnemyKind.LOOTER -> { torsoSlot = SLOT_GAMBESON; tr = 0.36f; tg = 0.27f; tb = 0.20f }
-            EnemyKind.CROSSBOWMAN -> { torsoSlot = SLOT_LEATHER; tr = 0.26f; tg = 0.34f; tb = 0.24f }
-            EnemyKind.ZEALOT -> { torsoSlot = SLOT_WOOL_CLOAK; tr = 0.48f; tg = 0.14f; tb = 0.14f }
+            EnemyKind.LOOTER -> { torsoSlot = SLOT_LOOTER_GAMBESON; tr = 0.92f; tg = 0.88f; tb = 0.84f }
+            EnemyKind.CROSSBOWMAN -> { torsoSlot = SLOT_CROSSBOWMAN_LEATHER; tr = 0.94f; tg = 0.96f; tb = 0.92f }
+            EnemyKind.ZEALOT -> { torsoSlot = SLOT_ZEALOT_ROBE; tr = 0.92f; tg = 0.88f; tb = 0.88f }
             EnemyKind.SPEARMAN -> { torsoSlot = SLOT_CHAINMAIL; tr = 0.62f; tg = 0.64f; tb = 0.68f }
             EnemyKind.EXECUTIONER -> { torsoSlot = SLOT_PLATE_STEEL; tr = 0.30f; tg = 0.26f; tb = 0.28f }
-            EnemyKind.BOSS_WARDEN -> { torsoSlot = SLOT_PLATE_STEEL; tr = 0.56f; tg = 0.52f; tb = 0.48f }
-            EnemyKind.BOSS_INQUISITOR -> { torsoSlot = SLOT_PLATE_STEEL; tr = 0.46f; tg = 0.14f; tb = 0.14f }
+            EnemyKind.BOSS_WARDEN -> { torsoSlot = SLOT_WARDEN_PLATE; tr = 0.96f; tg = 0.94f; tb = 0.90f }
+            EnemyKind.BOSS_INQUISITOR -> { torsoSlot = SLOT_INQUISITOR_PLATE; tr = 0.96f; tg = 0.92f; tb = 0.92f }
             EnemyKind.HOUND -> { torsoSlot = SLOT_LEATHER; tr = 0.30f; tg = 0.22f; tb = 0.18f }
-            EnemyKind.GRAVEDIGGER -> { torsoSlot = SLOT_GRAVEDIGGER; tr = 0.84f; tg = 0.78f; tb = 0.72f }
-            EnemyKind.ARMORED_GUARD -> { torsoSlot = SLOT_ARMORED_GUARD; tr = 0.78f; tg = 0.80f; tb = 0.84f }
+            EnemyKind.GRAVEDIGGER -> { torsoSlot = SLOT_GRAVEDIGGER; tr = 0.92f; tg = 0.88f; tb = 0.84f }
+            EnemyKind.ARMORED_GUARD -> { torsoSlot = SLOT_ARMORED_GUARD; tr = 0.90f; tg = 0.92f; tb = 0.95f }
             EnemyKind.TRAINING_DUMMY -> { torsoSlot = SLOT_LEATHER; tr = 0.62f; tg = 0.46f; tb = 0.26f }
         }
 
         val armored = kind.isBoss || kind.isElite
-        val legSlot = if (armored) SLOT_PLATE_STEEL else SLOT_TROUSERS
-        val lr = if (kind.isBoss) 0.48f else 0.26f
-        val lg = if (kind.isBoss) 0.50f else 0.22f
-        val lb = if (kind.isBoss) 0.52f else 0.20f
+        val legSlot = when (kind) {
+            EnemyKind.BOSS_WARDEN -> SLOT_WARDEN_PLATE
+            EnemyKind.BOSS_INQUISITOR -> SLOT_INQUISITOR_PLATE
+            EnemyKind.ARMORED_GUARD -> SLOT_ARMORED_GUARD
+            else -> if (armored) SLOT_PLATE_STEEL else SLOT_TROUSERS
+        }
+        val lr = if (kind == EnemyKind.BOSS_WARDEN || kind == EnemyKind.BOSS_INQUISITOR) 0.90f else if (kind == EnemyKind.ARMORED_GUARD) 0.86f else if (kind.isBoss) 0.48f else 0.26f
+        val lg = if (kind == EnemyKind.BOSS_WARDEN || kind == EnemyKind.BOSS_INQUISITOR) 0.88f else if (kind == EnemyKind.ARMORED_GUARD) 0.88f else if (kind.isBoss) 0.50f else 0.22f
+        val lb = if (kind == EnemyKind.BOSS_WARDEN || kind == EnemyKind.BOSS_INQUISITOR) 0.86f else if (kind == EnemyKind.ARMORED_GUARD) 0.92f else if (kind.isBoss) 0.52f else 0.20f
 
         // Pelvis (Bone 0)
         acc.appendPart(heroRaw.pelvis, ident, bone1 = 0, slot = SLOT_TROUSERS, r = 0.24f, g = 0.21f, b = 0.19f)
@@ -331,13 +384,13 @@ class EnemySkinnedCache(
         // Waist garment (Bone 0 with dual-bone 0/1 blending at top waist seam)
         val waistWeightFn: (Float, Float, Float) -> Float = { _, py, _ -> if (py >= 0.02f) 0.65f else 1.0f }
         if (kind == EnemyKind.ZEALOT || kind == EnemyKind.BOSS_INQUISITOR) {
-            acc.appendPart(enemyRaw.robeSkirt, ident, bone1 = 0, bone2 = 1, slot = SLOT_WOOL_CLOAK, r = tr * 0.90f, g = tg * 0.85f, b = tb * 0.85f, weightFn = waistWeightFn)
+            acc.appendPart(enemyRaw.robeSkirt, ident, bone1 = 0, bone2 = 1, slot = SLOT_ZEALOT_ROBE, r = 0.90f, g = 0.85f, b = 0.85f, weightFn = waistWeightFn)
         } else if (kind == EnemyKind.EXECUTIONER) {
-            acc.appendPart(enemyRaw.apron, ident, bone1 = 0, bone2 = 1, slot = SLOT_LEATHER, r = 0.26f, g = 0.14f, b = 0.12f, weightFn = waistWeightFn)
+            acc.appendPart(enemyRaw.apron, ident, bone1 = 0, bone2 = 1, slot = SLOT_EXECUTIONER_APRON, r = 0.92f, g = 0.88f, b = 0.86f, weightFn = waistWeightFn)
         } else if (kind == EnemyKind.SPEARMAN || kind == EnemyKind.BOSS_WARDEN || kind == EnemyKind.ARMORED_GUARD) {
             acc.appendPart(heroRaw.skirt, ident, bone1 = 0, bone2 = 1, slot = SLOT_CHAINMAIL, r = 0.56f, g = 0.58f, b = 0.62f, weightFn = waistWeightFn)
         } else if (kind == EnemyKind.GRAVEDIGGER) {
-            acc.appendPart(enemyRaw.robeSkirt, ident, bone1 = 0, bone2 = 1, slot = SLOT_GRAVEDIGGER, r = 0.68f, g = 0.60f, b = 0.52f, weightFn = waistWeightFn)
+            acc.appendPart(enemyRaw.robeSkirt, ident, bone1 = 0, bone2 = 1, slot = SLOT_GRAVEDIGGER, r = 0.86f, g = 0.82f, b = 0.78f, weightFn = waistWeightFn)
         }
         acc.appendPart(heroRaw.belt, matTRS(ty = 0.10f), bone1 = 0, slot = SLOT_LEATHER, r = 0.28f, g = 0.19f, b = 0.13f)
 
@@ -347,7 +400,7 @@ class EnemySkinnedCache(
             acc.appendPart(heroRaw.cube, matTRS(ty = -0.89f, sx = 0.64f, sy = 0.08f, sz = 0.16f), sx = 0.64f, sy = 0.08f, sz = 0.16f, bone1 = 0, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.27f, b = 0.16f)
             acc.appendPart(heroRaw.cube, matTRS(ty = -0.89f, sx = 0.16f, sy = 0.08f, sz = 0.64f), sx = 0.16f, sy = 0.08f, sz = 0.64f, bone1 = 0, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.27f, b = 0.16f)
         } else {
-            val calfSlot = if (armored) SLOT_PLATE_STEEL else SLOT_LEATHER
+            val calfSlot = if (armored) legSlot else SLOT_LEATHER
             val cr = if (armored) lr else 0.28f
             val cg = if (armored) lg else 0.20f
             val cb = if (armored) lb else 0.14f
@@ -361,10 +414,26 @@ class EnemySkinnedCache(
             acc.appendPart(heroRaw.boot, matTRS(ty = -0.425f), bone1 = 7, slot = SLOT_LEATHER, r = 0.24f, g = 0.18f, b = 0.14f)
         }
 
-        // Torso (Bone 1) + Cuirass + Cape (Bones 15, 3)
+        // Torso (Bone 1) + Cuirass + Mantle / Stole + Cape (Bones 15, 3)
         acc.appendPart(heroRaw.torso, ident, bone1 = 1, slot = torsoSlot, r = tr, g = tg, b = tb)
+        if (kind == EnemyKind.GRAVEDIGGER) {
+            acc.appendPart(enemyRaw.tatteredMantle, ident, bone1 = 1, slot = SLOT_GRAVEDIGGER, r = 0.88f, g = 0.84f, b = 0.80f)
+        } else if (kind == EnemyKind.ZEALOT) {
+            acc.appendPart(enemyRaw.tatteredMantle, ident, bone1 = 1, slot = SLOT_ZEALOT_ROBE, r = 0.94f, g = 0.90f, b = 0.90f)
+        } else if (kind == EnemyKind.BOSS_INQUISITOR) {
+            acc.appendPart(enemyRaw.inquisitorStole, ident, bone1 = 1, slot = SLOT_ZEALOT_ROBE, r = 0.96f, g = 0.90f, b = 0.86f)
+        }
         if (armored) {
-            acc.appendPart(heroRaw.cuirassPlate, ident, bone1 = 1, slot = SLOT_PLATE_STEEL, r = tr * 1.05f, g = tg * 1.02f, b = tb * 1.02f)
+            val cuirassSlot = when (kind) {
+                EnemyKind.BOSS_WARDEN -> SLOT_WARDEN_PLATE
+                EnemyKind.BOSS_INQUISITOR -> SLOT_INQUISITOR_PLATE
+                EnemyKind.ARMORED_GUARD -> SLOT_ARMORED_GUARD
+                else -> SLOT_PLATE_STEEL
+            }
+            val crBoost = if (cuirassSlot == SLOT_PLATE_STEEL) tr * 1.05f else 0.96f
+            val cgBoost = if (cuirassSlot == SLOT_PLATE_STEEL) tg * 1.02f else 0.94f
+            val cbBoost = if (cuirassSlot == SLOT_PLATE_STEEL) tb * 1.02f else 0.94f
+            acc.appendPart(heroRaw.cuirassPlate, ident, bone1 = 1, slot = cuirassSlot, r = crBoost, g = cgBoost, b = cbBoost)
             val capeR = if (kind == EnemyKind.BOSS_WARDEN) 0.26f else 0.46f
             val capeG = if (kind == EnemyKind.BOSS_WARDEN) 0.24f else 0.09f
             val capeB = if (kind == EnemyKind.BOSS_WARDEN) 0.28f else 0.09f
@@ -381,32 +450,25 @@ class EnemySkinnedCache(
         acc.appendPart(heroRaw.head, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_SKIN, r = skinR, g = skinG, b = skinB)
         when (kind) {
             EnemyKind.LOOTER -> {
-                acc.appendPart(
-                    heroRaw.hairCap,
-                    matTRS(ty = headOffsetY - 0.005f, tz = headOffsetZ - 0.008f, sx = 1.08f, sy = 1.08f, sz = 1.10f),
-                    sx = 1.08f, sy = 1.08f, sz = 1.10f, bone1 = 2, slot = SLOT_LEATHER, r = 0.30f, g = 0.22f, b = 0.16f
-                )
+                acc.appendPart(enemyRaw.looterCap, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_LOOTER_GAMBESON, r = 0.92f, g = 0.88f, b = 0.84f)
+                acc.appendPart(heroRaw.browRidge, matTRS(ty = headOffsetY + 0.160f, tz = headOffsetZ + 0.092f, sx = 0.90f, sy = 0.88f, sz = 0.88f), sx = 0.90f, sy = 0.88f, sz = 0.88f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.86f, g = skinG * 0.82f, b = skinB * 0.78f)
+                acc.appendPart(heroRaw.nose, matTRS(ty = headOffsetY + 0.114f, tz = headOffsetZ + 0.100f, sx = 0.95f, sy = 1f, sz = 1f), sx = 0.95f, sy = 1f, sz = 1f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.95f, g = skinG * 0.90f, b = skinB * 0.86f)
             }
             EnemyKind.CROSSBOWMAN -> {
-                acc.appendPart(
-                    heroRaw.hairCap,
-                    matTRS(ty = headOffsetY - 0.008f, tz = headOffsetZ - 0.01f, sx = 1.12f, sy = 1.14f, sz = 1.16f),
-                    sx = 1.12f, sy = 1.14f, sz = 1.16f, bone1 = 2, slot = SLOT_WOOL_CLOAK, r = 0.22f, g = 0.30f, b = 0.20f
-                )
-                acc.appendPart(
-                    heroRaw.browRidge,
-                    matTRS(ty = headOffsetY + 0.165f, tz = headOffsetZ + 0.095f, sx = 1.04f, sy = 1.0f, sz = 1.04f),
-                    sx = 1.04f, sy = 1.0f, sz = 1.04f, bone1 = 2, slot = SLOT_LEATHER, r = 0.18f, g = 0.24f, b = 0.16f
-                )
+                acc.appendPart(heroRaw.hoodCowl, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_CROSSBOWMAN_LEATHER, r = 0.94f, g = 0.96f, b = 0.92f)
+                acc.appendPart(heroRaw.browRidge, matTRS(ty = headOffsetY + 0.158f, tz = headOffsetZ + 0.092f, sx = 0.90f, sy = 0.86f, sz = 0.88f), sx = 0.90f, sy = 0.86f, sz = 0.88f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.86f, g = skinG * 0.82f, b = skinB * 0.78f)
+                acc.appendPart(heroRaw.nose, matTRS(ty = headOffsetY + 0.114f, tz = headOffsetZ + 0.100f, sx = 0.95f, sy = 1f, sz = 1f), sx = 0.95f, sy = 1f, sz = 1f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.95f, g = skinG * 0.90f, b = skinB * 0.86f)
             }
             EnemyKind.ZEALOT -> {
-                acc.appendPart(enemyRaw.hoodPointed, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_WOOL_CLOAK, r = 0.44f, g = 0.10f, b = 0.10f)
+                acc.appendPart(enemyRaw.hoodPointed, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_ZEALOT_ROBE, r = 0.94f, g = 0.90f, b = 0.90f)
             }
             EnemyKind.SPEARMAN -> {
                 acc.appendPart(heroRaw.helmKettle, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_PLATE_STEEL, r = 0.62f, g = 0.64f, b = 0.68f)
+                acc.appendPart(heroRaw.browRidge, matTRS(ty = headOffsetY + 0.136f, tz = headOffsetZ + 0.094f, sx = 0.85f, sy = 0.75f, sz = 0.85f), sx = 0.85f, sy = 0.75f, sz = 0.85f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.85f, g = skinG * 0.80f, b = skinB * 0.75f)
+                acc.appendPart(heroRaw.nose, matTRS(ty = headOffsetY + 0.108f, tz = headOffsetZ + 0.100f, sx = 0.95f, sy = 0.95f, sz = 0.95f), sx = 0.95f, sy = 0.95f, sz = 0.95f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, b = skinB * 0.84f)
             }
             EnemyKind.EXECUTIONER -> {
-                acc.appendPart(enemyRaw.hoodPointed, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_LEATHER, r = 0.16f, g = 0.12f, b = 0.12f)
+                acc.appendPart(enemyRaw.hoodPointed, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_EXECUTIONER_APRON, r = 0.84f, g = 0.80f, b = 0.78f)
                 acc.appendPart(
                     heroRaw.cube,
                     matTRS(ty = headOffsetY + 0.132f, tz = headOffsetZ + 0.116f, sx = 0.14f, sy = 0.025f, sz = 0.018f),
@@ -414,19 +476,21 @@ class EnemySkinnedCache(
                 )
             }
             EnemyKind.BOSS_WARDEN -> {
-                acc.appendPart(enemyRaw.crownGreathelm, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_PLATE_STEEL, r = 0.72f, g = 0.60f, b = 0.36f)
+                acc.appendPart(enemyRaw.crownGreathelm, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_WARDEN_PLATE, r = 0.96f, g = 0.94f, b = 0.90f)
                 acc.appendPart(enemyRaw.helmCrest, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_WOOL_CLOAK, r = 0.62f, g = 0.14f, b = 0.14f)
             }
             EnemyKind.BOSS_INQUISITOR -> {
-                acc.appendPart(enemyRaw.crownGreathelm, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_PLATE_STEEL, r = 0.48f, g = 0.14f, b = 0.14f)
-                acc.appendPart(enemyRaw.helmCrest, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_PLATE_STEEL, r = 0.82f, g = 0.68f, b = 0.36f)
+                acc.appendPart(enemyRaw.miterGreathelm, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_INQUISITOR_PLATE, r = 0.96f, g = 0.92f, b = 0.92f)
+                acc.appendPart(enemyRaw.miterCrest, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_PLATE_STEEL, r = 0.88f, g = 0.72f, b = 0.34f)
             }
             EnemyKind.HOUND -> Unit
             EnemyKind.GRAVEDIGGER -> {
-                acc.appendPart(heroRaw.helmKettle, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_LEATHER, r = 0.26f, g = 0.20f, b = 0.16f)
+                acc.appendPart(enemyRaw.gravediggerHat, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_GRAVEDIGGER, r = 0.90f, g = 0.86f, b = 0.82f)
+                acc.appendPart(heroRaw.browRidge, matTRS(ty = headOffsetY + 0.156f, tz = headOffsetZ + 0.092f, sx = 0.88f, sy = 0.82f, sz = 0.86f), sx = 0.88f, sy = 0.82f, sz = 0.86f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.85f, g = skinG * 0.80f, b = skinB * 0.75f)
+                acc.appendPart(heroRaw.nose, matTRS(ty = headOffsetY + 0.112f, tz = headOffsetZ + 0.100f, sx = 0.95f, sy = 0.95f, sz = 0.95f), sx = 0.95f, sy = 0.95f, sz = 0.95f, bone1 = 2, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, b = skinB * 0.84f)
             }
             EnemyKind.ARMORED_GUARD -> {
-                acc.appendPart(enemyRaw.crownGreathelm, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_ARMORED_GUARD, r = 0.74f, g = 0.76f, b = 0.80f)
+                acc.appendPart(enemyRaw.helmArmetVisor, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_ARMORED_GUARD, r = 0.90f, g = 0.92f, b = 0.95f)
                 acc.appendPart(enemyRaw.helmCrest, matTRS(ty = headOffsetY, tz = headOffsetZ), bone1 = 2, slot = SLOT_WOOL_CLOAK, r = 0.50f, g = 0.14f, b = 0.14f)
             }
             EnemyKind.TRAINING_DUMMY -> {
@@ -439,7 +503,7 @@ class EnemySkinnedCache(
             }
         }
 
-        val bracerSlot = if (armored) SLOT_PLATE_STEEL else SLOT_LEATHER
+        val bracerSlot = if (armored) torsoSlot else SLOT_LEATHER
         val bracerR = if (armored) tr else 0.32f
         val bracerG = if (armored) tg else 0.22f
         val bracerB = if (armored) tb else 0.16f
@@ -452,13 +516,14 @@ class EnemySkinnedCache(
                 slot = torsoSlot, r = tr, g = tg, b = tb
             )
             if (armored) {
-                val pr = if (kind == EnemyKind.BOSS_WARDEN) 0.72f else 0.54f
-                val pg = if (kind == EnemyKind.BOSS_WARDEN) 0.58f else 0.46f
-                val pb = if (kind == EnemyKind.BOSS_WARDEN) 0.32f else 0.42f
+                val pSlot = torsoSlot
+                val pr = if (torsoSlot == SLOT_PLATE_STEEL) 0.54f else 0.96f
+                val pg = if (torsoSlot == SLOT_PLATE_STEEL) 0.46f else 0.94f
+                val pb = if (torsoSlot == SLOT_PLATE_STEEL) 0.42f else 0.92f
                 acc.appendPart(
                     heroRaw.pauldron,
                     matTRS(tx = sign * 0.02f, ty = 0.028f, sx = 1.18f, sy = 1.16f, sz = 1.18f),
-                    sx = 1.18f, sy = 1.16f, sz = 1.18f, bone1 = shoulderBone, slot = SLOT_PLATE_STEEL, r = pr, g = pg, b = pb
+                    sx = 1.18f, sy = 1.16f, sz = 1.18f, bone1 = shoulderBone, slot = pSlot, r = pr, g = pg, b = pb
                 )
             } else if (kind == EnemyKind.SPEARMAN) {
                 acc.appendPart(
@@ -553,10 +618,10 @@ class EnemySkinnedCache(
 
     companion object {
         private const val ATLAS_COLS = 4
-        private const val ATLAS_SIZE = 1024
+        private const val ATLAS_ROWS = 5
+        private const val ATLAS_WIDTH = 1024
+        private const val ATLAS_HEIGHT = 1280
         private const val SLOT_SIZE = 256
-        private const val SLOT_UV_SPAN = 0.25f
-        private const val UV_INSET = 2f / ATLAS_SIZE
 
         const val SLOT_TROUSERS = 0
         const val SLOT_WOOL_CLOAK = 1
@@ -572,5 +637,11 @@ class EnemySkinnedCache(
         const val SLOT_GRAVEDIGGER = 11
         const val SLOT_ARMORED_GUARD = 12
         const val SLOT_SHOVEL = 13
+        const val SLOT_WARDEN_PLATE = 14
+        const val SLOT_INQUISITOR_PLATE = 15
+        const val SLOT_LOOTER_GAMBESON = 16
+        const val SLOT_CROSSBOWMAN_LEATHER = 17
+        const val SLOT_ZEALOT_ROBE = 18
+        const val SLOT_EXECUTIONER_APRON = 19
     }
 }

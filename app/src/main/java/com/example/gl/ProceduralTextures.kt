@@ -65,6 +65,13 @@ class TextureAtlas(context: Context, private val lit: LitProgram) {
     val houndTex: Int
     val gravediggerTex: Int
     val armoredGuardTex: Int
+    val looterGambesonTex: Int
+    val crossbowmanLeatherTex: Int
+    val zealotRobeTex: Int
+    val executionerApronTex: Int
+    val wardenPlateTex: Int
+    val inquisitorPlateTex: Int
+    val heroBrigandineTex: Int
     val shovelTex: Int
     val shovelMesh: GlMesh
 
@@ -264,14 +271,40 @@ class TextureAtlas(context: Context, private val lit: LitProgram) {
         estimatedVramBytes += AssetLoader.estimateTextureVramBytes(512, 512, rgb565 = true, mipmaps = true)
         estimatedVramBytes += AssetLoader.estimateTextureVramBytes(512, 512, rgb565 = false, mipmaps = true)
 
+        fun loadCharTex(name: String, fallbackColor: Int, nScale: Float = 1.0f): Int {
+            val (albedoId, _) = AssetLoader.loadPbrPair(
+                context = context,
+                lit = lit,
+                track = ::track,
+                albedoAsset = "textures/characters/${name}_albedo.png",
+                normalAsset = "textures/characters/${name}_normal.png",
+                repeat = true,
+                alphaAlbedo = false,
+                normalScale = nScale,
+                macroNoise = false,
+                fallbackColor = fallbackColor
+            )
+            estimatedVramBytes += AssetLoader.estimateTextureVramBytes(512, 512, rgb565 = true, mipmaps = true)
+            estimatedVramBytes += AssetLoader.estimateTextureVramBytes(512, 512, rgb565 = false, mipmaps = true)
+            return albedoId
+        }
+
+        looterGambesonTex = loadCharTex("looter_gambeson", Color.rgb(92, 68, 52))
+        crossbowmanLeatherTex = loadCharTex("crossbowman_leather", Color.rgb(54, 72, 48))
+        zealotRobeTex = loadCharTex("zealot_robe", Color.rgb(96, 28, 28))
+        executionerApronTex = loadCharTex("executioner_apron", Color.rgb(66, 36, 32))
+        wardenPlateTex = loadCharTex("warden_plate", Color.rgb(110, 92, 66))
+        inquisitorPlateTex = loadCharTex("inquisitor_plate", Color.rgb(104, 34, 34))
+        heroBrigandineTex = loadCharTex("hero_brigandine", Color.rgb(86, 62, 44))
+
         shovelTex = AssetLoader.loadPbrPair(
             context, lit, ::track,
             "objects/enemies/shovel_albedo.png",
             "objects/enemies/shovel_normal.png",
             fallbackColor = Color.rgb(88, 72, 56)
         ).first
-        estimatedVramBytes += AssetLoader.estimateTextureVramBytes(256, 256, rgb565 = true, mipmaps = true)
-        estimatedVramBytes += AssetLoader.estimateTextureVramBytes(256, 256, rgb565 = false, mipmaps = true)
+        estimatedVramBytes += AssetLoader.estimateTextureVramBytes(512, 512, rgb565 = true, mipmaps = true)
+        estimatedVramBytes += AssetLoader.estimateTextureVramBytes(512, 512, rgb565 = false, mipmaps = true)
 
         shovelMesh = AssetLoader.loadObjMesh(context, "objects/enemies/gravedigger_shovel.obj", convertXyZupToGl = true)
         ownedMeshes.add(shovelMesh)

@@ -40,7 +40,8 @@
   - `ui/` — Jetpack Compose screens (`MainMenuScreen`, `CampScreen`, `ForgeScreen`, `ChronicleScreen`, `GameScreen`, `GameOverlays`, `InventoryOverlay`, `InventoryItemDetailDialog`, `SettingsScreen`) and components (`Level1DebugPanel`, `CatacombUnifiedDebugContent`, `CatacombMapDialog`, `DevMenuSheet`, `UpdateDialog`, `SpeedGraphCard`, `OrnateInventoryChrome`, `GothicComponents`, `GearItemIcon`), theme (`Color`, `Theme`, `Type`).
   - `update/` — `AppUpdateManager.kt` (GitHub Releases JSON + Atom/HTML fallback, CDN allow-list, `StatFs` check, SHA-256 cert verification).
   - `viewmodel/` — `GameViewModel.kt`.
-- `app/src/main/assets/` — PBR material/object PNG textures (`albedo` / `normal`).
+- `app/src/main/assets/` — PBR material/object PNG textures (`albedo` / `normal`), `textures/characters/` (7 `512x512` character PBR pairs derived from turnaround sheets), and `objects/enemies/` (hound, gravedigger, armored guard, split-UV shovel PBR pairs + sculpted `gravedigger_shovel.obj`).
+- `src/assets/images/` — 6 Nano Banana character turnaround reference sheets (`hero_origins`, `cemetery_enemies`, `brigands_cultists`, `guards_elites`, `warden_corvus`, `inquisitor_gregor`).
 - `app/src/main/res/` — `strings.xml`, mipmaps, `cormorant_garamond.ttf`, `inter.ttf`, `torch_fire_loop.ogg`, XML configs.
 - `app/src/test/java/com/example/` — unit tests (`DungeonAndRpgTest`, `PbrAndShadowTest`, `StaticFogMaskBuilderTest`, `AssetLoaderObjTest`, `GameModelsJsonTest`, `InventoryLogicTest`, `AppUpdateManagerTest`, `game/CatacombWallLayoutTest`, `gl/EnemySkinningTest`, `gl/HeroSkinningTest`).
 - `scripts/check-kotlin.mjs` — fast Node-based Kotlin & Android XML static preflight check (`npm run lint`).

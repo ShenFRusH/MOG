@@ -38,11 +38,37 @@ internal class EnvironmentPropRenderer(
     private var wallTorchIronMesh: BatchedGlMesh? = null
     private var wallTorchWoodMesh: BatchedGlMesh? = null
     private var wallTorchLinenMesh: BatchedGlMesh? = null
+    private var barrelWoodMesh: BatchedGlMesh? = null
+    private var barrelIronMesh: BatchedGlMesh? = null
+    private var crateWoodMesh: BatchedGlMesh? = null
+    private var crateIronMesh: BatchedGlMesh? = null
+    private var chestLidWoodMesh: BatchedGlMesh? = null
+    private var chestLidIronMesh: BatchedGlMesh? = null
+    private var boulderMossMesh: BatchedGlMesh? = null
+    private var boulderWallMesh: BatchedGlMesh? = null
+    private var rubbleStoneMesh: BatchedGlMesh? = null
+    private var rackWeaponsSteelMesh: BatchedGlMesh? = null
+    private var rackWeaponsWoodMesh: BatchedGlMesh? = null
+    private var boltWoodMesh: BatchedGlMesh? = null
+    private var boltSteelMesh: BatchedGlMesh? = null
 
     fun dispose() {
         wallTorchIronMesh?.dispose(); wallTorchIronMesh = null
         wallTorchWoodMesh?.dispose(); wallTorchWoodMesh = null
         wallTorchLinenMesh?.dispose(); wallTorchLinenMesh = null
+        barrelWoodMesh?.dispose(); barrelWoodMesh = null
+        barrelIronMesh?.dispose(); barrelIronMesh = null
+        crateWoodMesh?.dispose(); crateWoodMesh = null
+        crateIronMesh?.dispose(); crateIronMesh = null
+        chestLidWoodMesh?.dispose(); chestLidWoodMesh = null
+        chestLidIronMesh?.dispose(); chestLidIronMesh = null
+        boulderMossMesh?.dispose(); boulderMossMesh = null
+        boulderWallMesh?.dispose(); boulderWallMesh = null
+        rubbleStoneMesh?.dispose(); rubbleStoneMesh = null
+        rackWeaponsSteelMesh?.dispose(); rackWeaponsSteelMesh = null
+        rackWeaponsWoodMesh?.dispose(); rackWeaponsWoodMesh = null
+        boltWoodMesh?.dispose(); boltWoodMesh = null
+        boltSteelMesh?.dispose(); boltSteelMesh = null
     }
 
     private fun ensureWallTorchMeshes() {
@@ -85,6 +111,290 @@ internal class EnvironmentPropRenderer(
         wallTorchIronMesh = BatchedGlMesh(iron.toArray())
         wallTorchWoodMesh = BatchedGlMesh(wood.toArray())
         wallTorchLinenMesh = BatchedGlMesh(linen.toArray())
+    }
+
+    private fun ensureBarrelMeshes() {
+        if (barrelWoodMesh != null) return
+        val segs = 16
+        val wood = ColorVertexAcc(4096)
+        val iron = ColorVertexAcc(2048)
+        val ringsY = floatArrayOf(0f, 0.14f, 0.34f, 0.54f, 0.68f)
+        val ringsR = floatArrayOf(0.240f, 0.274f, 0.292f, 0.274f, 0.242f)
+        val ringsV = floatArrayOf(1f, 0.78f, 0.50f, 0.22f, 0f)
+        for (ri in 0 until ringsY.size - 1) {
+            val y0 = ringsY[ri]; val y1 = ringsY[ri + 1]
+            val r0 = ringsR[ri]; val r1 = ringsR[ri + 1]
+            val v0 = ringsV[ri]; val v1 = ringsV[ri + 1]
+            for (si in 0 until segs) {
+                val a0 = (si.toFloat() / segs) * (2f * PI.toFloat())
+                val a1 = ((si + 1).toFloat() / segs) * (2f * PI.toFloat())
+                val c0 = cos(a0); val s0 = sin(a0)
+                val c1 = cos(a1); val s1 = sin(a1)
+                val u0 = si.toFloat() / segs
+                val u1 = (si + 1).toFloat() / segs
+                // Stave alternating grain shade
+                val shade = if (si % 2 == 0) 0.90f else 0.80f
+                val cr = 0.96f * shade; val cg = 0.82f * shade; val cb = 0.65f * shade
+                wood.vert(c0 * r0, y0, s0 * r0, c0, 0f, s0, u0, v0, cr, cg, cb)
+                wood.vert(c1 * r1, y1, s1 * r1, c1, 0f, s1, u1, v1, cr, cg, cb)
+                wood.vert(c1 * r0, y0, s1 * r0, c1, 0f, s1, u1, v0, cr, cg, cb)
+                wood.vert(c0 * r0, y0, s0 * r0, c0, 0f, s0, u0, v0, cr, cg, cb)
+                wood.vert(c0 * r1, y1, s0 * r1, c0, 0f, s0, u0, v1, cr, cg, cb)
+                wood.vert(c1 * r1, y1, s1 * r1, c1, 0f, s1, u1, v1, cr, cg, cb)
+            }
+        }
+        // Top rim lip + sunken lid + bottom cap
+        val t = BatchTransform()
+        t.identity(); t.translate(0f, 0.635f, 0f); t.scale(0.47f, 0.04f, 0.47f)
+        wood.addCylinder(t, segs, 0.78f, 0.66f, 0.52f)
+        t.identity(); t.translate(0f, 0.02f, 0f); t.scale(0.48f, 0.04f, 0.48f)
+        wood.addCylinder(t, segs, 0.66f, 0.54f, 0.42f)
+
+        // Two beveled wrought-iron hoops + rivets
+        val hoopY = floatArrayOf(0.16f, 0.52f)
+        val hoopD = floatArrayOf(0.562f, 0.562f)
+        for (hi in hoopY.indices) {
+            t.identity(); t.translate(0f, hoopY[hi], 0f); t.scale(hoopD[hi], 0.056f, hoopD[hi])
+            iron.addCylinder(t, segs, 0.48f, 0.46f, 0.44f)
+            for (ri in 0 until 6) {
+                val ang = ri * 60f
+                val rad = ang * (PI.toFloat() / 180f)
+                t.identity()
+                t.translate(cos(rad) * 0.282f, hoopY[hi], sin(rad) * 0.282f)
+                t.rotateY(-ang)
+                t.scale(0.022f, 0.024f, 0.024f)
+                iron.addBox(t, 0.62f, 0.58f, 0.54f)
+            }
+        }
+        barrelWoodMesh = BatchedGlMesh(wood.toArray())
+        barrelIronMesh = BatchedGlMesh(iron.toArray())
+    }
+
+    private fun ensureCrateMeshes() {
+        if (crateWoodMesh != null) return
+        val t = BatchTransform()
+        val wood = ColorVertexAcc(4096)
+        val iron = ColorVertexAcc(2048)
+
+        fun wbox(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, r: Float, g: Float, b: Float, rotY: Float = 0f, rotX: Float = 0f, rotZ: Float = 0f) {
+            t.identity(); t.translate(lx, ly, lz)
+            if (rotY != 0f) t.rotateY(rotY)
+            if (rotX != 0f) t.rotateX(rotX)
+            if (rotZ != 0f) t.rotateZ(rotZ)
+            t.scale(sx, sy, sz)
+            wood.addBox(t, r, g, b)
+        }
+        // Inner plank core
+        wbox(0f, 0.32f, 0f, 0.54f, 0.60f, 0.54f, 0.84f, 0.75f, 0.64f)
+        // Corner vertical posts
+        val corners = floatArrayOf(-0.265f, 0.265f)
+        for (cx in corners) for (cz in corners) {
+            wbox(cx, 0.32f, cz, 0.075f, 0.64f, 0.075f, 0.74f, 0.64f, 0.52f)
+        }
+        // Top & bottom perimeter frame rails
+        for (ry in floatArrayOf(0.042f, 0.598f)) {
+            wbox(0f, ry, -0.268f, 0.60f, 0.084f, 0.068f, 0.88f, 0.78f, 0.66f)
+            wbox(0f, ry, 0.268f, 0.60f, 0.084f, 0.068f, 0.88f, 0.78f, 0.66f)
+            wbox(-0.268f, ry, 0f, 0.068f, 0.084f, 0.60f, 0.88f, 0.78f, 0.66f)
+            wbox(0.268f, ry, 0f, 0.068f, 0.084f, 0.60f, 0.88f, 0.78f, 0.66f)
+        }
+        // Diagonal side braces + top plank slats
+        wbox(0f, 0.32f, 0.276f, 0.62f, 0.068f, 0.036f, 0.80f, 0.70f, 0.58f, rotZ = 42f)
+        wbox(0f, 0.32f, -0.276f, 0.62f, 0.068f, 0.036f, 0.80f, 0.70f, 0.58f, rotZ = -42f)
+        wbox(0.276f, 0.32f, 0f, 0.036f, 0.068f, 0.62f, 0.80f, 0.70f, 0.58f, rotX = 42f)
+        wbox(-0.276f, 0.32f, 0f, 0.036f, 0.068f, 0.62f, 0.80f, 0.70f, 0.58f, rotX = -42f)
+        wbox(-0.14f, 0.635f, 0f, 0.24f, 0.03f, 0.58f, 0.90f, 0.82f, 0.70f)
+        wbox(0.14f, 0.635f, 0f, 0.24f, 0.03f, 0.58f, 0.86f, 0.78f, 0.66f)
+
+        // Central iron belly strap & corner brackets
+        t.identity(); t.translate(0f, 0.32f, 0f); t.scale(0.605f, 0.062f, 0.605f)
+        iron.addBox(t, 0.54f, 0.50f, 0.48f)
+        for (cx in corners) for (cz in corners) {
+            t.identity(); t.translate(cx * 1.03f, 0.60f, cz * 1.03f); t.scale(0.085f, 0.090f, 0.085f)
+            iron.addBox(t, 0.50f, 0.47f, 0.45f)
+        }
+        crateWoodMesh = BatchedGlMesh(wood.toArray())
+        crateIronMesh = BatchedGlMesh(iron.toArray())
+    }
+
+    private fun ensureChestLidMeshes() {
+        if (chestLidWoodMesh != null) return
+        val wood = ColorVertexAcc(2048)
+        val iron = ColorVertexAcc(1024)
+        val hw = 0.475f
+        val rz = 0.325f
+        val ry = 0.21f
+        val segs = 10
+        for (i in 0 until segs) {
+            val a0 = (i.toFloat() / segs) * PI.toFloat()
+            val a1 = ((i + 1).toFloat() / segs) * PI.toFloat()
+            val z0 = -cos(a0) * rz; val y0 = sin(a0) * ry
+            val z1 = -cos(a1) * rz; val y1 = sin(a1) * ry
+            val ny0 = sin(a0) * (1f / ry); val nz0 = -cos(a0) * (1f / rz)
+            val inv0 = 1f / kotlin.math.sqrt(ny0 * ny0 + nz0 * nz0).coerceAtLeast(1e-5f)
+            val ny1 = sin(a1) * (1f / ry); val nz1 = -cos(a1) * (1f / rz)
+            val inv1 = 1f / kotlin.math.sqrt(ny1 * ny1 + nz1 * nz1).coerceAtLeast(1e-5f)
+            val u0 = i.toFloat() / segs; val u1 = (i + 1).toFloat() / segs
+            // Vaulted top plank arch
+            wood.vert(-hw, y0, z0, 0f, ny0 * inv0, nz0 * inv0, 0f, u0, 0.94f, 0.92f, 0.90f)
+            wood.vert(-hw, y1, z1, 0f, ny1 * inv1, nz1 * inv1, 0f, u1, 0.94f, 0.92f, 0.90f)
+            wood.vert(hw, y1, z1, 0f, ny1 * inv1, nz1 * inv1, 1f, u1, 0.94f, 0.92f, 0.90f)
+            wood.vert(-hw, y0, z0, 0f, ny0 * inv0, nz0 * inv0, 0f, u0, 0.94f, 0.92f, 0.90f)
+            wood.vert(hw, y1, z1, 0f, ny1 * inv1, nz1 * inv1, 1f, u1, 0.94f, 0.92f, 0.90f)
+            wood.vert(hw, y0, z0, 0f, ny0 * inv0, nz0 * inv0, 1f, u0, 0.94f, 0.92f, 0.90f)
+            // Left end cap (-hw)
+            wood.vert(-hw, 0f, 0f, -1f, 0f, 0f, 0.5f, 0.5f, 0.86f, 0.84f, 0.82f)
+            wood.vert(-hw, y1, z1, -1f, 0f, 0f, 0.5f + z1, 0.5f - y1, 0.86f, 0.84f, 0.82f)
+            wood.vert(-hw, y0, z0, -1f, 0f, 0f, 0.5f + z0, 0.5f - y0, 0.86f, 0.84f, 0.82f)
+            // Right end cap (+hw)
+            wood.vert(hw, 0f, 0f, 1f, 0f, 0f, 0.5f, 0.5f, 0.86f, 0.84f, 0.82f)
+            wood.vert(hw, y0, z0, 1f, 0f, 0f, 0.5f + z0, 0.5f - y0, 0.86f, 0.84f, 0.82f)
+            wood.vert(hw, y1, z1, 1f, 0f, 0f, 0.5f + z1, 0.5f - y1, 0.86f, 0.84f, 0.82f)
+        }
+        // Bottom rim closure
+        wood.vert(-hw, 0f, -rz, 0f, -1f, 0f, 0f, 0f, 0.72f, 0.70f, 0.68f)
+        wood.vert(hw, 0f, rz, 0f, -1f, 0f, 1f, 1f, 0.72f, 0.70f, 0.68f)
+        wood.vert(-hw, 0f, rz, 0f, -1f, 0f, 0f, 1f, 0.72f, 0.70f, 0.68f)
+        wood.vert(-hw, 0f, -rz, 0f, -1f, 0f, 0f, 0f, 0.72f, 0.70f, 0.68f)
+        wood.vert(hw, 0f, -rz, 0f, -1f, 0f, 1f, 0f, 0.72f, 0.70f, 0.68f)
+        wood.vert(hw, 0f, rz, 0f, -1f, 0f, 1f, 1f, 0.72f, 0.70f, 0.68f)
+
+        // Two arched iron lid straps & front hasp
+        val strapRz = 0.335f; val strapRy = 0.220f
+        for (bx in floatArrayOf(-0.34f, 0.34f)) {
+            val x0 = bx - 0.044f; val x1 = bx + 0.044f
+            for (i in 0 until segs) {
+                val a0 = (i.toFloat() / segs) * PI.toFloat()
+                val a1 = ((i + 1).toFloat() / segs) * PI.toFloat()
+                val z0 = -cos(a0) * strapRz; val y0 = sin(a0) * strapRy
+                val z1 = -cos(a1) * strapRz; val y1 = sin(a1) * strapRy
+                val ny0 = sin(a0) * (1f / strapRy); val nz0 = -cos(a0) * (1f / strapRz)
+                val inv0 = 1f / kotlin.math.sqrt(ny0 * ny0 + nz0 * nz0).coerceAtLeast(1e-5f)
+                val ny1 = sin(a1) * (1f / strapRy); val nz1 = -cos(a1) * (1f / strapRz)
+                val inv1 = 1f / kotlin.math.sqrt(ny1 * ny1 + nz1 * nz1).coerceAtLeast(1e-5f)
+                val u0 = i.toFloat() / segs; val u1 = (i + 1).toFloat() / segs
+                iron.vert(x0, y0, z0, 0f, ny0 * inv0, nz0 * inv0, 0f, u0, 1f, 1f, 1f)
+                iron.vert(x0, y1, z1, 0f, ny1 * inv1, nz1 * inv1, 0f, u1, 1f, 1f, 1f)
+                iron.vert(x1, y1, z1, 0f, ny1 * inv1, nz1 * inv1, 1f, u1, 1f, 1f, 1f)
+                iron.vert(x0, y0, z0, 0f, ny0 * inv0, nz0 * inv0, 0f, u0, 1f, 1f, 1f)
+                iron.vert(x1, y1, z1, 0f, ny1 * inv1, nz1 * inv1, 1f, u1, 1f, 1f, 1f)
+                iron.vert(x1, y0, z0, 0f, ny0 * inv0, nz0 * inv0, 1f, u0, 1f, 1f, 1f)
+            }
+        }
+        val t = BatchTransform()
+        t.identity(); t.translate(0f, 0.02f, 0.335f); t.scale(0.11f, 0.09f, 0.03f)
+        iron.addBox(t, 0.96f, 0.80f, 0.42f)
+
+        chestLidWoodMesh = BatchedGlMesh(wood.toArray())
+        chestLidIronMesh = BatchedGlMesh(iron.toArray())
+    }
+
+    private fun ensureBoulderAndRubbleMeshes() {
+        if (boulderMossMesh != null) return
+        val t = BatchTransform()
+        val moss = ColorVertexAcc(4096)
+        val wall = ColorVertexAcc(2048)
+        t.identity(); t.translate(0f, 0.38f, 0f); t.rotateY(8f); t.rotateX(6f); t.rotateZ(-5f); t.scale(0.96f, 0.90f, 0.92f)
+        moss.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.76f, g = 0.75f, b = 0.72f, seed = 101)
+        t.identity(); t.translate(-0.22f, 0.26f, 0.18f); t.rotateY(-24f); t.rotateX(-8f); t.rotateZ(11f); t.scale(0.56f, 0.62f, 0.58f)
+        moss.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.68f, g = 0.69f, b = 0.65f, seed = 203)
+        t.identity(); t.translate(0.24f, 0.22f, -0.16f); t.rotateY(34f); t.rotateX(9f); t.rotateZ(-9f); t.scale(0.52f, 0.54f, 0.52f)
+        wall.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.64f, g = 0.63f, b = 0.60f, seed = 307)
+        boulderMossMesh = BatchedGlMesh(moss.toArray())
+        boulderWallMesh = BatchedGlMesh(wall.toArray())
+
+        val rubble = ColorVertexAcc(4096)
+        t.identity(); t.translate(0f, 0.42f, 0f); t.rotateY(14f); t.scale(0.92f, 0.88f, 0.90f)
+        rubble.addRockPolyhedron(t, segs = 8, rings = 4, r = 0.72f, g = 0.70f, b = 0.66f, seed = 41)
+        t.identity(); t.translate(-0.22f, 0.34f, 0.14f); t.rotateY(-32f); t.scale(0.54f, 0.64f, 0.52f)
+        rubble.addRockPolyhedron(t, segs = 8, rings = 4, r = 0.66f, g = 0.65f, b = 0.61f, seed = 67)
+        t.identity(); t.translate(0.20f, 0.30f, -0.16f); t.rotateY(28f); t.scale(0.50f, 0.58f, 0.48f)
+        rubble.addRockPolyhedron(t, segs = 8, rings = 4, r = 0.62f, g = 0.60f, b = 0.56f, seed = 89)
+        rubbleStoneMesh = BatchedGlMesh(rubble.toArray())
+    }
+
+    private fun ensureRackWeaponsMeshes() {
+        if (rackWeaponsSteelMesh != null) return
+        val t = BatchTransform()
+        val steel = ColorVertexAcc(2048)
+        val wood = ColorVertexAcc(1024)
+        fun addSword(lx: Float, ly: Float, rollDeg: Float, lenScale: Float) {
+            // Tapered blade + tip + fuller ridge
+            t.identity(); t.translate(lx, ly, 0f); t.rotateZ(rollDeg); t.translate(0f, -0.10f * lenScale, 0f); t.scale(0.056f, 0.62f * lenScale, 0.014f)
+            steel.addBox(t, 0.84f, 0.86f, 0.90f)
+            t.identity(); t.translate(lx, ly, 0f); t.rotateZ(rollDeg); t.translate(0f, -0.44f * lenScale, 0f); t.rotateZ(45f); t.scale(0.038f, 0.038f, 0.012f)
+            steel.addBox(t, 0.86f, 0.88f, 0.92f)
+            // Crossguard & wheel pommel
+            t.identity(); t.translate(lx, ly, 0f); t.rotateZ(rollDeg); t.translate(0f, 0.22f * lenScale, 0f); t.scale(0.22f, 0.032f, 0.036f)
+            steel.addBox(t, 0.68f, 0.66f, 0.62f)
+            t.identity(); t.translate(lx, ly, 0f); t.rotateZ(rollDeg); t.translate(0f, 0.41f * lenScale, 0f); t.rotateX(90f); t.scale(0.068f, 0.036f, 0.068f)
+            steel.addCylinder(t, 10, 0.72f, 0.68f, 0.62f)
+            // Cylindrical leather/wood grip
+            t.identity(); t.translate(lx, ly, 0f); t.rotateZ(rollDeg); t.translate(0f, 0.315f * lenScale, 0f); t.scale(0.036f, 0.16f * lenScale, 0.036f)
+            wood.addCylinder(t, 8, 0.42f, 0.26f, 0.16f)
+        }
+        addSword(-0.24f, 0f, 10f, 1.0f)
+        addSword(0.22f, 0.02f, -8f, 0.95f)
+        rackWeaponsSteelMesh = BatchedGlMesh(steel.toArray())
+        rackWeaponsWoodMesh = BatchedGlMesh(wood.toArray())
+    }
+
+    private fun ensureBoltMeshes() {
+        if (boltWoodMesh != null) return
+        val t = BatchTransform()
+        val wood = ColorVertexAcc(1024)
+        val steel = ColorVertexAcc(1024)
+        // Cylindrical bolt shaft oriented along +Z
+        t.identity(); t.translate(0f, 0f, -0.04f); t.rotateX(90f); t.scale(0.036f, 0.46f, 0.036f)
+        wood.addCylinder(t, 8, 0.85f, 0.74f, 0.60f)
+        // Crossed fletching vanes at tail (-Z)
+        t.identity(); t.translate(0f, 0f, -0.22f); t.rotateZ(45f); t.scale(0.085f, 0.012f, 0.14f)
+        wood.addBox(t, 0.92f, 0.90f, 0.88f)
+        t.identity(); t.translate(0f, 0f, -0.22f); t.rotateZ(-45f); t.scale(0.085f, 0.012f, 0.14f)
+        wood.addBox(t, 0.92f, 0.90f, 0.88f)
+        // Iron socket collar & diamond steel broadhead point (+Z)
+        t.identity(); t.translate(0f, 0f, 0.20f); t.rotateX(90f); t.scale(0.048f, 0.06f, 0.048f)
+        steel.addCylinder(t, 8, 0.72f, 0.74f, 0.78f)
+        t.identity(); t.translate(0f, 0f, 0.27f); t.rotateY(45f); t.scale(0.068f, 0.022f, 0.068f)
+        steel.addBox(t, 0.94f, 0.95f, 0.98f)
+        boltWoodMesh = BatchedGlMesh(wood.toArray())
+        boltSteelMesh = BatchedGlMesh(steel.toArray())
+    }
+
+    /** Draws a stave-built coopered oak barrel with wrought-iron hoops (2 batched draws). */
+    fun drawBarrel(lit: LitProgram, vpMatrix: FloatArray, x: Float, groundY: Float, z: Float, rotYDeg: Float) {
+        ensureBarrelMeshes()
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, groundY, z)
+        if (rotYDeg != 0f) Matrix.rotateM(model, 0, rotYDeg, 0f, 1f, 0f)
+        barrelWoodMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.wood, 0.92f, 0.80f, 0.65f, 0.10f, 0f) }
+        barrelIronMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.iron, 1f, 1f, 1f, 0.48f, 0f) }
+    }
+
+    /** Draws a plank-framed cargo crate with diagonal braces and corner iron straps (2 batched draws). */
+    fun drawCrate(lit: LitProgram, vpMatrix: FloatArray, x: Float, groundY: Float, z: Float, rotYDeg: Float, woodTexId: Int = textures.crate) {
+        ensureCrateMeshes()
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, groundY, z)
+        if (rotYDeg != 0f) Matrix.rotateM(model, 0, rotYDeg, 0f, 1f, 0f)
+        crateWoodMesh?.let { lit.drawBatched(it, model, vpMatrix, woodTexId, 0.94f, 0.86f, 0.76f, 0.08f, 0f) }
+        crateIronMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.rustedIron, 1f, 1f, 1f, 0.45f, 0f) }
+    }
+
+    /** Draws a steel-headed feathered crossbow bolt oriented along flight direction (2 batched draws). */
+    fun drawProjectileBolt(
+        lit: LitProgram,
+        vpMatrix: FloatArray,
+        x: Float, y: Float, z: Float,
+        yawDeg: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        ensureBoltMeshes()
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, y, z)
+        if (yawDeg != 0f) Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
+        boltWoodMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.wood, r, g, b, 0.16f, 0f) }
+        boltSteelMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.iron, r, g, b, 0.72f, 0f) }
     }
 
     private fun drawLitBoxLocal(
@@ -372,7 +682,7 @@ internal class EnvironmentPropRenderer(
                     emitBox(0f, h * 1.12f, 0f, len * 0.72f, 0.12f, 0.10f, textures.rustedIron, 0.68f, 0.64f, 0.62f, 0.62f)
                     for (i in 0..8) {
                         val bx = -len * 0.40f + (len * 0.80f) * i / 8f
-                        emitBox(bx, h * 0.52f, 0f, 0.055f, h * 1.06f, 0.055f, textures.rustedIron, 0.66f, 0.64f, 0.62f, 0.62f)
+                        emitCylRot(bx, h * 0.52f, 0f, 0.055f, h * 1.06f, 0.055f, textures.rustedIron, 0.66f, 0.64f, 0.62f, 0.62f)
                     }
                 } else {
                     emitBox(0f, pH * 0.5f, -len * 0.48f, 0.54f, pH, 0.54f, textures.brickPillar, 0.88f, 0.84f, 0.80f, 0.10f)
@@ -382,7 +692,7 @@ internal class EnvironmentPropRenderer(
                     emitBox(0f, h * 1.12f, 0f, 0.10f, 0.12f, len * 0.72f, textures.rustedIron, 0.68f, 0.64f, 0.62f, 0.62f)
                     for (i in 0..8) {
                         val bz = -len * 0.40f + (len * 0.80f) * i / 8f
-                        emitBox(0f, h * 0.52f, bz, 0.055f, h * 1.06f, 0.055f, textures.rustedIron, 0.66f, 0.64f, 0.62f, 0.62f)
+                        emitCylRot(0f, h * 0.52f, bz, 0.055f, h * 1.06f, 0.055f, textures.rustedIron, 0.66f, 0.64f, 0.62f, 0.62f)
                     }
                 }
             }
@@ -517,13 +827,23 @@ internal class EnvironmentPropRenderer(
                 emitBox(0f, h * 0.5f, 0f, 0.09f, h * 1.01f, t + 0.07f, textures.rustedIron, 0.54f, 0.50f, 0.48f, 0.60f)
             }
             ObstacleKind.RUBBLE -> {
-                emitBox(0f, 0.18f, 0f, w * 0.9f, 0.36f, d * 0.9f, textures.mossyStone, 0.72f, 0.70f, 0.66f, 0.06f)
+                ensureBoulderAndRubbleMeshes()
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, baseX, baseY, baseZ)
+                if (yawDeg != 0f) Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
+                if (breaking) Matrix.rotateM(model, 0, bt * 62f, 1f, 0f, 0f)
+                Matrix.scaleM(model, 0, w * scaleFade, 0.38f * scaleFade, d * scaleFade)
+                rubbleStoneMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.mossyStone, 1f, 1f, 1f, 0.07f, flash) }
             }
             ObstacleKind.BOULDER -> {
-                // Mossy clustered cemetery rock matching collider footprint
-                emitBoxRot(0f, h * 0.38f, 0f, w * 0.92f, h * 0.85f, d * 0.88f, textures.mossyStone, 0.76f, 0.75f, 0.72f, 0.08f, yawLocal = 8f, pitchLocal = 6f, rollLocal = -5f)
-                emitBoxRot(-w * 0.22f, h * 0.26f, d * 0.18f, w * 0.52f, h * 0.58f, d * 0.54f, textures.mossyStone, 0.68f, 0.69f, 0.65f, 0.07f, yawLocal = -24f, pitchLocal = -8f, rollLocal = 11f)
-                emitBoxRot(w * 0.24f, h * 0.22f, -d * 0.16f, w * 0.48f, h * 0.50f, d * 0.48f, textures.stoneWall, 0.64f, 0.63f, 0.60f, 0.06f, yawLocal = 34f, pitchLocal = 9f, rollLocal = -9f)
+                ensureBoulderAndRubbleMeshes()
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, baseX, baseY, baseZ)
+                if (yawDeg != 0f) Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
+                if (breaking) Matrix.rotateM(model, 0, bt * 62f, 1f, 0f, 0f)
+                Matrix.scaleM(model, 0, w * scaleFade, h * scaleFade, d * scaleFade)
+                boulderMossMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.mossyStone, 1f, 1f, 1f, 0.08f, flash) }
+                boulderWallMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.stoneWall, 1f, 1f, 1f, 0.06f, flash) }
             }
             ObstacleKind.STUMP -> {
                 // Weathered cut tree stump with bark ring, flared roots & pale sapwood top
@@ -693,16 +1013,17 @@ internal class EnvironmentPropRenderer(
         // Brass/iron lockplate facing +Z
         drawLitBoxLocal(lit, vpMatrix, c.x, groundY, c.z, yawDeg, 0f, 0.36f, 0.32f, 0.14f, 0.18f, 0.05f, textures.rustedIron, 0.92f, 0.76f, 0.36f, 0.78f)
 
-        // Hinged lid rotated around rear (-Z) edge
+        // Vaulted arched lid rotated around rear (-Z) edge
+        ensureChestLidMeshes()
         val openDeg = -c.openAnim.coerceIn(0f, 1f) * 105f
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, c.x, groundY + 0.48f, c.z)
         if (yawDeg != 0f) Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
         Matrix.translateM(model, 0, 0f, 0f, -0.30f)
         if (openDeg != 0f) Matrix.rotateM(model, 0, openDeg, 1f, 0f, 0f)
-        Matrix.translateM(model, 0, 0f, 0.08f, 0.30f)
-        Matrix.scaleM(model, 0, 0.95f, 0.18f, 0.65f)
-        lit.draw(cube, model, vpMatrix, textures.weatheredWood, baseR * 0.94f, baseG * 0.94f, baseB * 0.94f, 0.16f, 0f)
+        Matrix.translateM(model, 0, 0f, 0f, 0.30f)
+        chestLidWoodMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.weatheredWood, baseR * 0.94f, baseG * 0.94f, baseB * 0.94f, 0.16f, 0f) }
+        chestLidIronMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.rustedIron, ironR, ironG, ironB, 0.60f, 0f) }
     }
 
     /** Renders a weathered iron spade planted diagonally into soil at a grave corner. */
@@ -859,8 +1180,13 @@ internal class EnvironmentPropRenderer(
                 drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, rh * 0.34f, 0f, w, 0.09f, d * 0.6f, textures.weatheredWood, 0.84f, 0.72f, 0.58f, 0.08f)
                 drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, 0f, rh * 0.78f, 0f, w, 0.09f, d * 0.6f, textures.weatheredWood, 0.84f, 0.72f, 0.58f, 0.08f)
                 if (!isSearched) {
-                    drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, -w * 0.18f, rh * 0.56f, 0.05f, 0.07f, 0.92f, 0.04f, textures.iron, 0.78f, 0.80f, 0.84f, 0.72f, rollDeg = 10f)
-                    drawLitBoxLocal(lit, vpMatrix, o.x, 0f, o.z, yawDeg, w * 0.16f, rh * 0.56f, 0.05f, 0.07f, 0.88f, 0.04f, textures.iron, 0.76f, 0.78f, 0.82f, 0.72f, rollDeg = -8f)
+                    ensureRackWeaponsMeshes()
+                    Matrix.setIdentityM(model, 0)
+                    Matrix.translateM(model, 0, o.x, 0f, o.z)
+                    if (yawDeg != 0f) Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
+                    Matrix.translateM(model, 0, 0f, rh * 0.56f, 0.05f)
+                    rackWeaponsSteelMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.iron, 1f, 1f, 1f, 0.74f, 0f) }
+                    rackWeaponsWoodMesh?.let { lit.drawBatched(it, model, vpMatrix, textures.wood, 1f, 1f, 1f, 0.14f, 0f) }
                 }
             }
             ObstacleKind.CATACOMB_SAFE -> {

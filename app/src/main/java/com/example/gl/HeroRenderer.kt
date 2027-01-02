@@ -59,14 +59,21 @@ class HeroRenderer(
 
     private fun buildGoldMesh(stacks: Int): BatchedGlMesh {
         val t = BatchTransform()
-        val acc = ColorVertexAcc(1024)
-        val segs = 8
+        val acc = ColorVertexAcc(2048)
+        val segs = 16
         fun coin(lx: Float, ly: Float, lz: Float, diam: Float, h: Float, r: Float, g: Float, b: Float, rotZDeg: Float = 0f) {
             t.identity()
             t.translate(lx, ly, lz)
             if (rotZDeg != 0f) t.rotateZ(rotZDeg)
             t.scale(diam, h, diam)
             acc.addCylinder(t, segs, r, g, b)
+            // Raised stamped inner coin face so coin tops read as minted currency rather than flat discs
+            t.identity()
+            t.translate(lx, ly, lz)
+            if (rotZDeg != 0f) t.rotateZ(rotZDeg)
+            t.translate(0f, h * 0.14f, 0f)
+            t.scale(diam * 0.72f, h * 0.86f, diam * 0.72f)
+            acc.addCylinder(t, segs, (r * 0.92f).coerceAtMost(1f), (g * 0.90f).coerceAtMost(1f), b * 0.85f)
         }
         coin(0f, 0.045f, 0f, 0.17f, 0.055f, 0.96f, 0.76f, 0.22f)
         coin(0.01f, 0.095f, -0.01f, 0.16f, 0.040f, 1.0f, 0.82f, 0.28f)
@@ -90,48 +97,68 @@ class HeroRenderer(
         droppedGoldBigMesh = buildGoldMesh(4)
 
         val t = BatchTransform()
-        val ironAcc = ColorVertexAcc(1024)
-        t.identity(); t.rotateX(18f); t.rotateZ(-14f); t.translate(0f, 0.09f, 0f); t.scale(0.22f, 0.17f, 0.19f)
-        ironAcc.addBox(t, 0.60f, 0.65f, 0.74f)
-        t.identity(); t.translate(0.13f, 0.06f, 0.08f); t.rotateY(42f); t.rotateX(-22f); t.rotateZ(20f); t.scale(0.15f, 0.13f, 0.14f)
-        ironAcc.addBox(t, 0.76f, 0.82f, 0.90f)
-        t.identity(); t.translate(-0.12f, 0.05f, -0.06f); t.rotateY(-34f); t.rotateX(28f); t.rotateZ(-18f); t.scale(0.16f, 0.12f, 0.15f)
-        ironAcc.addBox(t, 0.44f, 0.48f, 0.56f)
-        t.identity(); t.translate(-0.03f, 0.16f, 0.04f); t.scale(0.09f, 0.07f, 0.08f)
-        ironAcc.addBox(t, 0.84f, 0.88f, 0.96f)
+        val ironAcc = ColorVertexAcc(4096)
+        t.identity(); t.translate(0f, 0.09f, 0f); t.rotateX(18f); t.rotateZ(-14f); t.scale(0.24f, 0.18f, 0.21f)
+        ironAcc.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.60f, g = 0.65f, b = 0.74f, seed = 11)
+        t.identity(); t.translate(0.13f, 0.06f, 0.08f); t.rotateY(42f); t.rotateX(-22f); t.rotateZ(20f); t.scale(0.17f, 0.14f, 0.16f)
+        ironAcc.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.76f, g = 0.82f, b = 0.90f, seed = 23)
+        t.identity(); t.translate(-0.12f, 0.05f, -0.06f); t.rotateY(-34f); t.rotateX(28f); t.rotateZ(-18f); t.scale(0.18f, 0.13f, 0.17f)
+        ironAcc.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.44f, g = 0.48f, b = 0.56f, seed = 37)
+        t.identity(); t.translate(-0.03f, 0.16f, 0.04f); t.scale(0.11f, 0.08f, 0.10f)
+        ironAcc.addRockPolyhedron(t, segs = 8, rings = 4, r = 0.84f, g = 0.88f, b = 0.96f, seed = 53)
         droppedIronMesh = BatchedGlMesh(ironAcc.toArray())
 
-        val bandLinen = ColorVertexAcc(1024)
-        val bandStrap = ColorVertexAcc(512)
+        val bandLinen = ColorVertexAcc(2048)
+        val bandStrap = ColorVertexAcc(1024)
         t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.scale(0.19f, 0.24f, 0.19f)
-        bandLinen.addCylinder(t, 8, 0.90f, 0.86f, 0.78f)
+        bandLinen.addCylinder(t, 16, 0.90f, 0.86f, 0.78f)
         t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.translate(0f, -0.118f, 0f); t.scale(0.18f, 0.015f, 0.18f)
-        bandLinen.addCylinder(t, 8, 0.82f, 0.77f, 0.68f)
+        bandLinen.addCylinder(t, 16, 0.82f, 0.77f, 0.68f)
         t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.translate(0f, 0.122f, 0f); t.scale(0.065f, 0.012f, 0.065f)
-        bandLinen.addCylinder(t, 6, 0.56f, 0.50f, 0.42f)
+        bandLinen.addCylinder(t, 12, 0.56f, 0.50f, 0.42f)
         t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.translate(0f, -0.122f, 0f); t.scale(0.065f, 0.012f, 0.065f)
-        bandLinen.addCylinder(t, 6, 0.56f, 0.50f, 0.42f)
+        bandLinen.addCylinder(t, 12, 0.56f, 0.50f, 0.42f)
         t.identity(); t.translate(0.10f, -0.02f, 0.02f); t.scale(0.18f, 0.024f, 0.22f)
         bandLinen.addBox(t, 0.88f, 0.83f, 0.74f)
         t.identity(); t.translate(-0.04f, 0.06f, 0f); t.rotateX(90f); t.scale(0.205f, 0.068f, 0.205f)
-        bandStrap.addCylinder(t, 8, 0.68f, 0.14f, 0.14f)
+        bandStrap.addCylinder(t, 16, 0.68f, 0.14f, 0.14f)
         droppedBandageLinenMesh = BatchedGlMesh(bandLinen.toArray())
         droppedBandageStrapMesh = BatchedGlMesh(bandStrap.toArray())
 
-        val keyAcc = ColorVertexAcc(2048)
+        val keyAcc = ColorVertexAcc(4096)
         val br = 0.94f; val bg = 0.76f; val bb = 0.30f
         fun kbox(lx: Float, ly: Float, lz: Float, sx: Float, sy: Float, sz: Float, r: Float = br, g: Float = bg, b: Float = bb) {
             t.identity(); t.translate(lx, ly, lz); t.scale(sx, sy, sz)
             keyAcc.addBox(t, r, g, b)
         }
-        kbox(0f, 0.22f, 0f, 0.18f, 0.045f, 0.045f)
-        kbox(0f, 0.06f, 0f, 0.18f, 0.045f, 0.045f)
-        kbox(-0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f)
-        kbox(0.09f, 0.14f, 0f, 0.045f, 0.18f, 0.045f)
-        kbox(0f, 0.01f, 0f, 0.09f, 0.04f, 0.06f, 0.86f, 0.66f, 0.22f)
-        kbox(0f, -0.14f, 0f, 0.048f, 0.30f, 0.048f)
-        kbox(0.075f, -0.22f, 0f, 0.11f, 0.045f, 0.042f)
-        kbox(0.06f, -0.285f, 0f, 0.085f, 0.042f, 0.042f, 0.86f, 0.68f, 0.24f)
+        fun kcyl(lx: Float, ly: Float, lz: Float, diam: Float, h: Float, r: Float = br, g: Float = bg, b: Float = bb) {
+            t.identity(); t.translate(lx, ly, lz); t.scale(diam, h, diam)
+            keyAcc.addCylinder(t, 12, r, g, b)
+        }
+        // Circular ornate ring bow (12-segment arched loop around (0, 0.14, 0))
+        val bowSegs = 12
+        val bowR = 0.095f
+        for (si in 0 until bowSegs) {
+            val midDeg = (si + 0.5f) * (360f / bowSegs)
+            val rad = midDeg * (PI.toFloat() / 180f)
+            val bx = kotlin.math.cos(rad) * bowR
+            val by = 0.14f + kotlin.math.sin(rad) * bowR
+            t.identity()
+            t.translate(bx, by, 0f)
+            t.rotateZ(midDeg)
+            t.scale(0.044f, 0.062f, 0.042f)
+            keyAcc.addCylinder(t, 8, br, bg, bb)
+        }
+        // Decorative bow collar & barrel neck rings
+        kcyl(0f, 0.030f, 0f, 0.095f, 0.034f, 0.86f, 0.66f, 0.22f)
+        kcyl(0f, -0.025f, 0f, 0.072f, 0.024f, 0.88f, 0.68f, 0.24f)
+        // Cylindrical key shank + tip finial
+        kcyl(0f, -0.14f, 0f, 0.050f, 0.30f, br, bg, bb)
+        kcyl(0f, -0.295f, 0f, 0.058f, 0.026f, 0.86f, 0.66f, 0.22f)
+        // Notched ward teeth
+        kbox(0.075f, -0.215f, 0f, 0.11f, 0.042f, 0.038f)
+        kbox(0.055f, -0.255f, 0f, 0.07f, 0.028f, 0.036f, 0.84f, 0.64f, 0.20f)
+        kbox(0.065f, -0.285f, 0f, 0.092f, 0.040f, 0.038f, 0.88f, 0.70f, 0.25f)
         droppedCryptKeyMesh = BatchedGlMesh(keyAcc.toArray())
     }
 
@@ -609,8 +636,8 @@ class HeroRenderer(
             emitScaled(lit, vpMatrix, meshes.nose, heroTex.skin, 0f, 0.114f, 0.100f, 0.95f, 1.0f, 1.0f, skinR * 0.95f, skinG * 0.90f, skinB * 0.86f, 0.08f, flash)
             emitScaled(lit, vpMatrix, meshes.ear, heroTex.skin, -0.086f, 0.120f, -0.006f, 1f, 1f, 1f, skinR * 0.92f, skinG * 0.88f, skinB * 0.84f, 0.07f, flash)
             emitScaled(lit, vpMatrix, meshes.ear, heroTex.skin, 0.086f, 0.120f, -0.006f, 1f, 1f, 1f, skinR * 0.92f, skinG * 0.88f, skinB * 0.84f, 0.07f, flash)
-            emitScaled(lit, vpMatrix, meshes.jointCap, textures.white, -0.034f, 0.144f, 0.096f, 0.024f, 0.014f, 0.014f, 0.16f, 0.12f, 0.10f, 0.12f, flash)
-            emitScaled(lit, vpMatrix, meshes.jointCap, textures.white, 0.034f, 0.144f, 0.096f, 0.024f, 0.014f, 0.014f, 0.16f, 0.12f, 0.10f, 0.12f, flash)
+            emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.hair, -0.034f, 0.144f, 0.096f, 0.024f, 0.014f, 0.014f, 0.16f, 0.12f, 0.10f, 0.12f, flash)
+            emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.hair, 0.034f, 0.144f, 0.096f, 0.024f, 0.014f, 0.014f, 0.16f, 0.12f, 0.10f, 0.12f, flash)
             return
         }
 
@@ -634,8 +661,8 @@ class HeroRenderer(
                 emitScaled(lit, vpMatrix, meshes.hairCap, heroTex.leather, 0f, -0.008f, -0.008f, 1.12f, 1.14f, 1.14f, cowlR, cowlG, cowlB, 0.14f, flash)
                 emitScaled(lit, vpMatrix, meshes.browRidge, heroTex.leather, 0f, 0.168f, 0.098f, 1.05f, 1.0f, 1.05f, cowlR * 0.82f, cowlG * 0.82f, cowlB * 0.82f, 0.18f, flash)
                 emitScaled(lit, vpMatrix, meshes.nose, heroTex.skin, 0f, 0.114f, 0.100f, 0.95f, 1.0f, 1.0f, skinR * 0.92f, skinG * 0.88f, skinB * 0.84f, 0.08f, flash)
-                emitScaled(lit, vpMatrix, meshes.jointCap, textures.white, -0.034f, 0.142f, 0.096f, 0.022f, 0.013f, 0.013f, 0.14f, 0.11f, 0.10f, 0.12f, flash)
-                emitScaled(lit, vpMatrix, meshes.jointCap, textures.white, 0.034f, 0.142f, 0.096f, 0.022f, 0.013f, 0.013f, 0.14f, 0.11f, 0.10f, 0.12f, flash)
+                emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.hair, -0.034f, 0.142f, 0.096f, 0.022f, 0.013f, 0.013f, 0.14f, 0.11f, 0.10f, 0.12f, flash)
+                emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.hair, 0.034f, 0.142f, 0.096f, 0.022f, 0.013f, 0.013f, 0.14f, 0.11f, 0.10f, 0.12f, flash)
             }
             ArmorClass.MEDIUM -> {
                 if (isGarrisonHelm) {
@@ -649,7 +676,7 @@ class HeroRenderer(
             ArmorClass.HEAVY -> {
                 if (helmItem.armorSet == ArmorSetId.EXECUTIONER_PLATE) {
                     emit(lit, vpMatrix, meshes.helmExecutioner, heroTex.plateSteel, hr * 0.78f, hg * 0.76f, hb * 0.78f, hs, flash)
-                    emitScaled(lit, vpMatrix, meshes.cube, textures.white, 0f, 0.128f, 0.128f, 0.17f, 0.028f, 0.020f, 0.08f, 0.07f, 0.07f, 0.05f, flash)
+                    emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.128f, 0.128f, 0.17f, 0.028f, 0.020f, 0.08f, 0.07f, 0.07f, 0.05f, flash)
                 } else {
                     emit(lit, vpMatrix, meshes.helmBarbute, heroTex.plateSteel, hr, hg, hb, hs, flash)
                     emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.140f, 0.128f, 0.18f, 0.034f, 0.024f, htr, htg, htb, 0.76f, flash)
@@ -984,7 +1011,7 @@ class HeroRenderer(
                     ArmorClass.HEAVY -> {
                         if (item.armorSet == ArmorSetId.EXECUTIONER_PLATE) {
                             emit(lit, vpMatrix, meshes.helmExecutioner, heroTex.plateSteel, hr * 0.82f, hg * 0.80f, hb * 0.82f, hs, 0f)
-                            emitScaled(lit, vpMatrix, meshes.cube, textures.white, 0f, 0.128f, 0.128f, 0.17f, 0.028f, 0.020f, 0.07f, 0.06f, 0.06f, 0.05f, 0f)
+                            emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.128f, 0.128f, 0.17f, 0.028f, 0.020f, 0.07f, 0.06f, 0.06f, 0.05f, 0f)
                             emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.155f, 0.124f, 0.19f, 0.016f, 0.018f, trimR, trimG, trimB, 0.78f, 0f)
                         } else {
                             emit(lit, vpMatrix, meshes.helmBarbute, heroTex.plateSteel, hr, hg, hb, hs, 0f)
@@ -1429,13 +1456,26 @@ class HeroRenderer(
         val bladeR = 0.90f * wear; val bladeG = 0.92f * wear; val bladeB = 0.95f * wear
         val bladeSpec = 0.92f * wear
 
+        fun emitCylZ(
+            lx: Float, ly: Float, lz: Float,
+            diamX: Float, diamY: Float, lenZ: Float,
+            texId: Int, r: Float, g: Float, b: Float, spec: Float
+        ) {
+            push()
+            translate(lx, ly, lz)
+            rotX(90f)
+            scale(diamX, lenZ, diamY)
+            emit(lit, vpMatrix, meshes.cylinder, texId, r, g, b, spec, flash)
+            pop()
+        }
+
         when (kind) {
             WeaponKind.SWORD -> {
-                // Wheel pommel + peen block, wire-wrapped riser grip, flared crossguard + central ecusson collar
+                // Wheel pommel + peen block, cylindrical wire-wrapped riser grip, flared crossguard + central ecusson collar
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, 0f, 0f, -0.23f, 0.086f, 0.044f, 0.086f, trimR, trimG, trimB, 0.80f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, -0.28f, 0.032f, 0.032f, 0.026f, trimR, trimG, trimB, 0.78f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0f, -0.105f, 0.040f, 0.044f, 0.21f, 0.36f, 0.24f, 0.16f, 0.14f, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, -0.105f, 0.046f, 0.050f, 0.022f, trimR, trimG, trimB, 0.76f * wear, flash)
+                emitCylZ(0f, 0f, -0.28f, 0.032f, 0.032f, 0.026f, heroTex.plateSteel, trimR, trimG, trimB, 0.78f * wear)
+                emitCylZ(0f, 0f, -0.105f, 0.042f, 0.046f, 0.21f, heroTex.leather, 0.36f, 0.24f, 0.16f, 0.14f)
+                emitCylZ(0f, 0f, -0.105f, 0.048f, 0.052f, 0.022f, heroTex.plateSteel, trimR, trimG, trimB, 0.76f * wear)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, 0.015f, 0.30f, 0.048f, 0.044f, trimR, trimG, trimB, 0.82f * wear, flash)
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, 0.16f, 0f, 0.025f, 0.036f, 0.036f, 0.046f, trimR, trimG, trimB, 0.82f * wear, flash)
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, -0.16f, 0f, 0.025f, 0.036f, 0.036f, 0.046f, trimR, trimG, trimB, 0.82f * wear, flash)
@@ -1446,11 +1486,11 @@ class HeroRenderer(
                 pop()
             }
             WeaponKind.AXE -> {
-                // Ash haft with iron butt cap, twin leather grip wraps, socket collar & langet straps
-                emitScaled(lit, vpMatrix, meshes.cube, textures.wood, 0f, 0f, 0.36f, 0.056f, 0.056f, 1.32f, 0.48f, 0.32f, 0.20f, 0.12f, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, -0.29f, 0.068f, 0.068f, 0.06f, trimR, trimG, trimB, 0.72f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0f, -0.02f, 0.064f, 0.064f, 0.20f, 0.32f, 0.22f, 0.15f, 0.12f, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, 0.84f, 0.088f, 0.092f, 0.18f, trimR, trimG, trimB, 0.76f * wear, flash)
+                // Cylindrical ash haft with iron butt cap, leather grip wrap, socket collar & langet straps
+                emitCylZ(0f, 0f, 0.36f, 0.058f, 0.058f, 1.32f, textures.wood, 0.48f, 0.32f, 0.20f, 0.12f)
+                emitCylZ(0f, 0f, -0.29f, 0.070f, 0.070f, 0.06f, heroTex.plateSteel, trimR, trimG, trimB, 0.72f * wear)
+                emitCylZ(0f, 0f, -0.02f, 0.066f, 0.066f, 0.20f, heroTex.leather, 0.32f, 0.22f, 0.15f, 0.12f)
+                emitCylZ(0f, 0f, 0.84f, 0.088f, 0.092f, 0.18f, heroTex.plateSteel, trimR, trimG, trimB, 0.76f * wear)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.032f, 0.65f, 0.032f, 0.016f, 0.30f, trimR, trimG, trimB, 0.72f * wear, flash)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, -0.032f, 0.65f, 0.032f, 0.016f, 0.30f, trimR, trimG, trimB, 0.72f * wear, flash)
                 push()
@@ -1459,12 +1499,12 @@ class HeroRenderer(
                 pop()
             }
             WeaponKind.MACE -> {
-                // Iron-banded haft, leather grip, heavy pommel knop, flanged collar & Gothic mace head
-                emitScaled(lit, vpMatrix, meshes.cube, textures.wood, 0f, 0f, 0.28f, 0.050f, 0.050f, 0.98f, 0.40f, 0.28f, 0.18f, 0.14f, flash)
+                // Cylindrical iron-banded haft, leather grip, heavy pommel knop, flanged collars & Gothic mace head
+                emitCylZ(0f, 0f, 0.28f, 0.052f, 0.052f, 0.98f, textures.wood, 0.40f, 0.28f, 0.18f, 0.14f)
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, 0f, 0f, -0.22f, 0.072f, 0.072f, 0.072f, trimR, trimG, trimB, 0.78f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0f, -0.04f, 0.058f, 0.058f, 0.24f, 0.32f, 0.20f, 0.14f, 0.12f, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, 0.48f, 0.064f, 0.064f, 0.045f, trimR, trimG, trimB, 0.78f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, 0.63f, 0.078f, 0.078f, 0.06f, trimR, trimG, trimB, 0.80f * wear, flash)
+                emitCylZ(0f, 0f, -0.04f, 0.060f, 0.060f, 0.24f, heroTex.leather, 0.32f, 0.20f, 0.14f, 0.12f)
+                emitCylZ(0f, 0f, 0.48f, 0.066f, 0.066f, 0.045f, heroTex.plateSteel, trimR, trimG, trimB, 0.78f * wear)
+                emitCylZ(0f, 0f, 0.63f, 0.080f, 0.080f, 0.06f, heroTex.plateSteel, trimR, trimG, trimB, 0.80f * wear)
                 push()
                 translate(0f, 0f, 0.78f)
                 rotX(90f)
@@ -1472,9 +1512,9 @@ class HeroRenderer(
                 pop()
             }
             WeaponKind.SABER -> {
-                // Pommel cap, wrapped grip, swept rear quillon + knuckle bow protecting the leading (+X -> forward -Y) edge side
+                // Pommel cap, cylindrical wrapped grip, swept rear quillon + knuckle bow protecting the leading edge side
                 emitScaled(lit, vpMatrix, meshes.jointCap, heroTex.plateSteel, 0f, 0f, -0.20f, 0.064f, 0.056f, 0.064f, trimR, trimG, trimB, 0.80f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.leather, 0f, 0f, -0.09f, 0.038f, 0.042f, 0.21f, 0.34f, 0.22f, 0.15f, 0.14f, flash)
+                emitCylZ(0f, 0f, -0.09f, 0.040f, 0.044f, 0.21f, heroTex.leather, 0.34f, 0.22f, 0.15f, 0.14f)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0.062f, 0f, -0.03f, 0.14f, 0.036f, 0.17f, trimR, trimG, trimB, 0.80f * wear, flash)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, -0.055f, 0f, 0.02f, 0.12f, 0.038f, 0.040f, trimR, trimG, trimB, 0.80f * wear, flash)
                 push()
@@ -1483,10 +1523,10 @@ class HeroRenderer(
                 pop()
             }
             WeaponKind.HALBERD -> {
-                // Long ash pole with iron shoe, grip ring, long socket langets & multi-bladed head
-                emitScaled(lit, vpMatrix, meshes.cube, textures.wood, 0f, 0f, 0.56f, 0.054f, 0.054f, 1.78f, 0.46f, 0.30f, 0.18f, 0.12f, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, -0.32f, 0.064f, 0.064f, 0.08f, trimR, trimG, trimB, 0.72f * wear, flash)
-                emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0f, 1.32f, 0.078f, 0.082f, 0.18f, trimR, trimG, trimB, 0.78f * wear, flash)
+                // Long cylindrical ash pole with iron shoe, socket sleeve & multi-bladed head
+                emitCylZ(0f, 0f, 0.56f, 0.056f, 0.056f, 1.78f, textures.wood, 0.46f, 0.30f, 0.18f, 0.12f)
+                emitCylZ(0f, 0f, -0.32f, 0.066f, 0.066f, 0.08f, heroTex.plateSteel, trimR, trimG, trimB, 0.72f * wear)
+                emitCylZ(0f, 0f, 1.32f, 0.080f, 0.084f, 0.18f, heroTex.plateSteel, trimR, trimG, trimB, 0.78f * wear)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, 0.030f, 1.06f, 0.028f, 0.016f, 0.44f, trimR, trimG, trimB, 0.74f * wear, flash)
                 emitScaled(lit, vpMatrix, meshes.cube, heroTex.plateSteel, 0f, -0.030f, 1.06f, 0.028f, 0.016f, 0.44f, trimR, trimG, trimB, 0.74f * wear, flash)
                 push()

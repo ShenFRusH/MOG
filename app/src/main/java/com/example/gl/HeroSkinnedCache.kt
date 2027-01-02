@@ -380,8 +380,8 @@ class HeroSkinnedCache(
             headPart(raw.nose, ty = 0.114f, tz = 0.100f, sx = 0.95f, sy = 1f, sz = 1f, slot = SLOT_SKIN, r = skinR * 0.95f, g = skinG * 0.90f, bCol = skinB * 0.86f)
             headPart(raw.ear, tx = -0.086f, ty = 0.120f, tz = -0.006f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
             headPart(raw.ear, tx = 0.086f, ty = 0.120f, tz = -0.006f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
-            headPart(raw.jointCap, tx = -0.034f, ty = 0.144f, tz = 0.096f, sx = 0.024f, sy = 0.014f, sz = 0.014f, slot = SLOT_PLATE_STEEL, r = 0.16f, g = 0.12f, bCol = 0.10f)
-            headPart(raw.jointCap, tx = 0.034f, ty = 0.144f, tz = 0.096f, sx = 0.024f, sy = 0.014f, sz = 0.014f, slot = SLOT_PLATE_STEEL, r = 0.16f, g = 0.12f, bCol = 0.10f)
+            headPart(raw.jointCap, tx = -0.034f, ty = 0.144f, tz = 0.096f, sx = 0.024f, sy = 0.014f, sz = 0.014f, slot = SLOT_HAIR, r = 0.16f, g = 0.12f, bCol = 0.10f)
+            headPart(raw.jointCap, tx = 0.034f, ty = 0.144f, tz = 0.096f, sx = 0.024f, sy = 0.014f, sz = 0.014f, slot = SLOT_HAIR, r = 0.16f, g = 0.12f, bCol = 0.10f)
         } else {
             val hPal = armorPalette(helmItem, helmWear)
             val hTrim = trimPalette(helmItem.rarity)
@@ -399,8 +399,8 @@ class HeroSkinnedCache(
                     headPart(b.hairCap, ty = -0.008f, tz = -0.008f, sx = 1.12f, sy = 1.14f, sz = 1.14f, slot = SLOT_LEATHER, r = cr, g = cg, bCol = cb)
                     headPart(b.browRidge, ty = 0.168f, tz = 0.098f, sx = 1.05f, sy = 1f, sz = 1.05f, slot = SLOT_LEATHER, r = cr * 0.82f, g = cg * 0.82f, bCol = cb * 0.82f)
                     headPart(raw.nose, ty = 0.114f, tz = 0.100f, sx = 0.95f, sy = 1f, sz = 1f, slot = SLOT_SKIN, r = skinR * 0.92f, g = skinG * 0.88f, bCol = skinB * 0.84f)
-                    headPart(raw.jointCap, tx = -0.034f, ty = 0.142f, tz = 0.096f, sx = 0.022f, sy = 0.013f, sz = 0.013f, slot = SLOT_PLATE_STEEL, r = 0.14f, g = 0.11f, bCol = 0.10f)
-                    headPart(raw.jointCap, tx = 0.034f, ty = 0.142f, tz = 0.096f, sx = 0.022f, sy = 0.013f, sz = 0.013f, slot = SLOT_PLATE_STEEL, r = 0.14f, g = 0.11f, bCol = 0.10f)
+                    headPart(raw.jointCap, tx = -0.034f, ty = 0.142f, tz = 0.096f, sx = 0.022f, sy = 0.013f, sz = 0.013f, slot = SLOT_HAIR, r = 0.14f, g = 0.11f, bCol = 0.10f)
+                    headPart(raw.jointCap, tx = 0.034f, ty = 0.142f, tz = 0.096f, sx = 0.022f, sy = 0.013f, sz = 0.013f, slot = SLOT_HAIR, r = 0.14f, g = 0.11f, bCol = 0.10f)
                 }
                 ArmorClass.MEDIUM -> {
                     if (isGarHelm) {
@@ -532,8 +532,8 @@ class HeroSkinnedCache(
                 WeaponKind.SWORD -> {
                     acc.appendPart(raw.jointCap, matTRS(tz = -0.23f, sx = 0.086f, sy = 0.044f, sz = 0.086f), sx = 0.086f, sy = 0.044f, sz = 0.086f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(tz = -0.28f, sx = 0.032f, sy = 0.032f, sz = 0.026f), sx = 0.032f, sy = 0.032f, sz = 0.026f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
-                    acc.appendPart(b.cube, matTRS(tz = -0.105f, sx = 0.040f, sy = 0.044f, sz = 0.21f), sx = 0.040f, sy = 0.044f, sz = 0.21f, bone1 = bw, slot = SLOT_LEATHER, r = 0.36f, g = 0.24f, b = 0.16f)
-                    acc.appendPart(b.cube, matTRS(tz = -0.105f, sx = 0.046f, sy = 0.050f, sz = 0.022f), sx = 0.046f, sy = 0.050f, sz = 0.022f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.105f, rx = 90f, sx = 0.040f, sy = 0.21f, sz = 0.044f), sx = 0.040f, sy = 0.21f, sz = 0.044f, bone1 = bw, slot = SLOT_LEATHER, r = 0.36f, g = 0.24f, b = 0.16f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.105f, rx = 90f, sx = 0.046f, sy = 0.022f, sz = 0.050f), sx = 0.046f, sy = 0.022f, sz = 0.050f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(tz = 0.015f, sx = 0.30f, sy = 0.048f, sz = 0.044f), sx = 0.30f, sy = 0.048f, sz = 0.044f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(raw.jointCap, matTRS(tx = 0.16f, tz = 0.025f, sx = 0.036f, sy = 0.036f, sz = 0.046f), sx = 0.036f, sy = 0.036f, sz = 0.046f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(raw.jointCap, matTRS(tx = -0.16f, tz = 0.025f, sx = 0.036f, sy = 0.036f, sz = 0.046f), sx = 0.036f, sy = 0.036f, sz = 0.046f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
@@ -541,33 +541,33 @@ class HeroSkinnedCache(
                     acc.appendPart(raw.swordBlade, matTRS(tz = 0.04f), bone1 = bw, slot = SLOT_BLADE_STEEL, r = bladeR, g = bladeG, b = bladeB)
                 }
                 WeaponKind.AXE -> {
-                    acc.appendPart(b.cube, matTRS(tz = 0.36f, sx = 0.056f, sy = 0.056f, sz = 1.32f), sx = 0.056f, sy = 0.056f, sz = 1.32f, bone1 = bw, slot = SLOT_SHIELD_WOOD, r = 0.48f, g = 0.32f, b = 0.20f)
-                    acc.appendPart(b.cube, matTRS(tz = -0.29f, sx = 0.068f, sy = 0.068f, sz = 0.06f), sx = 0.068f, sy = 0.068f, sz = 0.06f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
-                    acc.appendPart(b.cube, matTRS(tz = -0.02f, sx = 0.064f, sy = 0.064f, sz = 0.20f), sx = 0.064f, sy = 0.064f, sz = 0.20f, bone1 = bw, slot = SLOT_LEATHER, r = 0.32f, g = 0.22f, b = 0.15f)
-                    acc.appendPart(b.cube, matTRS(tz = 0.84f, sx = 0.088f, sy = 0.092f, sz = 0.18f), sx = 0.088f, sy = 0.092f, sz = 0.18f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 0.36f, rx = 90f, sx = 0.056f, sy = 1.32f, sz = 0.056f), sx = 0.056f, sy = 1.32f, sz = 0.056f, bone1 = bw, slot = SLOT_SHIELD_WOOD, r = 0.48f, g = 0.32f, b = 0.20f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.29f, rx = 90f, sx = 0.068f, sy = 0.06f, sz = 0.068f), sx = 0.068f, sy = 0.06f, sz = 0.068f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.02f, rx = 90f, sx = 0.064f, sy = 0.20f, sz = 0.064f), sx = 0.064f, sy = 0.20f, sz = 0.064f, bone1 = bw, slot = SLOT_LEATHER, r = 0.32f, g = 0.22f, b = 0.15f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 0.84f, rx = 90f, sx = 0.088f, sy = 0.18f, sz = 0.092f), sx = 0.088f, sy = 0.18f, sz = 0.092f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(ty = 0.032f, tz = 0.65f, sx = 0.032f, sy = 0.016f, sz = 0.30f), sx = 0.032f, sy = 0.016f, sz = 0.30f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(ty = -0.032f, tz = 0.65f, sx = 0.032f, sy = 0.016f, sz = 0.30f), sx = 0.032f, sy = 0.016f, sz = 0.30f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(raw.axeBlade, matTRS(tz = 0.84f), bone1 = bw, slot = SLOT_BLADE_STEEL, r = bladeR * 0.96f, g = bladeG * 0.96f, b = bladeB * 0.98f)
                 }
                 WeaponKind.MACE -> {
-                    acc.appendPart(b.cube, matTRS(tz = 0.28f, sx = 0.050f, sy = 0.050f, sz = 0.98f), sx = 0.050f, sy = 0.050f, sz = 0.98f, bone1 = bw, slot = SLOT_SHIELD_WOOD, r = 0.40f, g = 0.28f, b = 0.18f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 0.28f, rx = 90f, sx = 0.050f, sy = 0.98f, sz = 0.050f), sx = 0.050f, sy = 0.98f, sz = 0.050f, bone1 = bw, slot = SLOT_SHIELD_WOOD, r = 0.40f, g = 0.28f, b = 0.18f)
                     acc.appendPart(raw.jointCap, matTRS(tz = -0.22f, sx = 0.072f, sy = 0.072f, sz = 0.072f), sx = 0.072f, sy = 0.072f, sz = 0.072f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
-                    acc.appendPart(b.cube, matTRS(tz = -0.04f, sx = 0.058f, sy = 0.058f, sz = 0.24f), sx = 0.058f, sy = 0.058f, sz = 0.24f, bone1 = bw, slot = SLOT_LEATHER, r = 0.32f, g = 0.20f, b = 0.14f)
-                    acc.appendPart(b.cube, matTRS(tz = 0.48f, sx = 0.064f, sy = 0.064f, sz = 0.045f), sx = 0.064f, sy = 0.064f, sz = 0.045f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
-                    acc.appendPart(b.cube, matTRS(tz = 0.63f, sx = 0.078f, sy = 0.078f, sz = 0.06f), sx = 0.078f, sy = 0.078f, sz = 0.06f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.04f, rx = 90f, sx = 0.058f, sy = 0.24f, sz = 0.058f), sx = 0.058f, sy = 0.24f, sz = 0.058f, bone1 = bw, slot = SLOT_LEATHER, r = 0.32f, g = 0.20f, b = 0.14f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 0.48f, rx = 90f, sx = 0.064f, sy = 0.045f, sz = 0.064f), sx = 0.064f, sy = 0.045f, sz = 0.064f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 0.63f, rx = 90f, sx = 0.078f, sy = 0.06f, sz = 0.078f), sx = 0.078f, sy = 0.06f, sz = 0.078f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(raw.maceHead, matTRS(tz = 0.78f, rx = 90f), bone1 = bw, slot = SLOT_PLATE_STEEL, r = bladeR * 0.92f, g = bladeG * 0.92f, b = bladeB * 0.95f)
                 }
                 WeaponKind.SABER -> {
                     acc.appendPart(raw.jointCap, matTRS(tz = -0.20f, sx = 0.064f, sy = 0.056f, sz = 0.064f), sx = 0.064f, sy = 0.056f, sz = 0.064f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
-                    acc.appendPart(b.cube, matTRS(tz = -0.09f, sx = 0.038f, sy = 0.042f, sz = 0.21f), sx = 0.038f, sy = 0.042f, sz = 0.21f, bone1 = bw, slot = SLOT_LEATHER, r = 0.34f, g = 0.22f, b = 0.15f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.09f, rx = 90f, sx = 0.038f, sy = 0.21f, sz = 0.042f), sx = 0.038f, sy = 0.21f, sz = 0.042f, bone1 = bw, slot = SLOT_LEATHER, r = 0.34f, g = 0.22f, b = 0.15f)
                     acc.appendPart(b.cube, matTRS(tx = 0.062f, tz = -0.03f, sx = 0.14f, sy = 0.036f, sz = 0.17f), sx = 0.14f, sy = 0.036f, sz = 0.17f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(tx = -0.055f, tz = 0.02f, sx = 0.12f, sy = 0.038f, sz = 0.040f), sx = 0.12f, sy = 0.038f, sz = 0.040f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(raw.saberBlade, matTRS(tz = 0.025f), bone1 = bw, slot = SLOT_BLADE_STEEL, r = bladeR, g = bladeG, b = bladeB)
                 }
                 WeaponKind.HALBERD -> {
-                    acc.appendPart(b.cube, matTRS(tz = 0.56f, sx = 0.054f, sy = 0.054f, sz = 1.78f), sx = 0.054f, sy = 0.054f, sz = 1.78f, bone1 = bw, slot = SLOT_SHIELD_WOOD, r = 0.46f, g = 0.30f, b = 0.18f)
-                    acc.appendPart(b.cube, matTRS(tz = -0.32f, sx = 0.064f, sy = 0.064f, sz = 0.08f), sx = 0.064f, sy = 0.064f, sz = 0.08f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
-                    acc.appendPart(b.cube, matTRS(tz = 1.32f, sx = 0.078f, sy = 0.082f, sz = 0.18f), sx = 0.078f, sy = 0.082f, sz = 0.18f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 0.56f, rx = 90f, sx = 0.054f, sy = 1.78f, sz = 0.054f), sx = 0.054f, sy = 1.78f, sz = 0.054f, bone1 = bw, slot = SLOT_SHIELD_WOOD, r = 0.46f, g = 0.30f, b = 0.18f)
+                    acc.appendPart(raw.cylinder, matTRS(tz = -0.32f, rx = 90f, sx = 0.064f, sy = 0.08f, sz = 0.064f), sx = 0.064f, sy = 0.08f, sz = 0.064f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
+                    acc.appendPart(raw.cylinder, matTRS(tz = 1.32f, rx = 90f, sx = 0.078f, sy = 0.18f, sz = 0.082f), sx = 0.078f, sy = 0.18f, sz = 0.082f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(ty = 0.030f, tz = 1.06f, sx = 0.028f, sy = 0.016f, sz = 0.44f), sx = 0.028f, sy = 0.016f, sz = 0.44f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.cube, matTRS(ty = -0.030f, tz = 1.06f, sx = 0.028f, sy = 0.016f, sz = 0.44f), sx = 0.028f, sy = 0.016f, sz = 0.44f, bone1 = bw, slot = SLOT_PLATE_STEEL, r = wtr, g = wtg, b = wtb)
                     acc.appendPart(b.halberdHead, matTRS(tz = 1.38f), bone1 = bw, slot = SLOT_BLADE_STEEL, r = bladeR * 0.98f, g = bladeG * 0.98f, b = bladeB)

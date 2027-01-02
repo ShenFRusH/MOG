@@ -164,7 +164,7 @@ fun GameScreen(
     onUpdateLevel1DebugState: (Level1RuntimeDebugState) -> Unit = {},
     onResetLevel1DebugState: () -> Unit = {},
     onToggleTorch: () -> Unit = {},
-    onRegenerateLevel1: () -> Unit = {},
+    onRegenerateLevel1: (Long?) -> Unit = {},
     onRunStressTest: () -> Unit = {},
     onRestartLevel1: () -> Unit = {},
     qualityMode: QualityMode = QualityMode.MAX,

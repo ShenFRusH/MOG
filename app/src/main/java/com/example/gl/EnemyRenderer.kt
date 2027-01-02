@@ -252,7 +252,7 @@ class EnemyRenderer(
 
         // Legs or wooden sparring stand for Training Dummy
         if (e.kind == EnemyKind.TRAINING_DUMMY) {
-            emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, -0.45f, 0f, 0.16f, 0.90f, 0.16f, 0.46f, 0.31f, 0.18f, 0.08f, flash)
+            emitScaled(lit, vpMatrix, heroMeshes.cylinder, textures.oakBark, 0f, -0.45f, 0f, 0.17f, 0.90f, 0.17f, 0.62f, 0.48f, 0.34f, 0.06f, flash)
             emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, -0.89f, 0f, 0.64f, 0.08f, 0.16f, 0.40f, 0.27f, 0.16f, 0.06f, flash)
             emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, -0.89f, 0f, 0.16f, 0.08f, 0.64f, 0.40f, 0.27f, 0.16f, 0.06f, flash)
         } else {
@@ -420,46 +420,58 @@ class EnemyRenderer(
         rotX(pitch)
         rotZ(roll)
         rotZ(-90f) // Edge-forward alignment matching hero weapons
+        fun emitCylZ(
+            lx: Float, ly: Float, lz: Float,
+            diamX: Float, diamY: Float, lenZ: Float,
+            texId: Int, r: Float, g: Float, b: Float, spec: Float
+        ) {
+            push()
+            translate(lx, ly, lz)
+            rotX(90f)
+            scale(diamX, lenZ, diamY)
+            emit(lit, vpMatrix, heroMeshes.cylinder, texId, r, g, b, spec, flash)
+            pop()
+        }
         when (kind) {
             EnemyKind.LOOTER -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.24f, 0.048f, 0.048f, 0.64f, 0.44f, 0.30f, 0.18f, 0.10f, flash)
+                emitCylZ(0f, 0f, 0.24f, 0.048f, 0.048f, 0.64f, textures.wood, 0.44f, 0.30f, 0.18f, 0.10f)
                 push(); translate(0f, 0f, 0.42f); rotX(90f)
                 emit(lit, vpMatrix, enemyMeshes.clubHead, textures.wood, 0.40f, 0.27f, 0.16f, 0.12f, flash)
                 pop()
             }
             EnemyKind.CROSSBOWMAN -> {
                 rotZ(90f)
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.14f, 0.055f, 0.055f, 0.62f, 0.40f, 0.26f, 0.16f, 0.14f, flash)
+                emitCylZ(0f, 0f, 0.14f, 0.055f, 0.055f, 0.62f, textures.wood, 0.40f, 0.26f, 0.16f, 0.14f)
                 push(); translate(0f, 0.02f, 0.38f)
                 emit(lit, vpMatrix, enemyMeshes.crossbowProd, heroTex.plateSteel, 0.56f, 0.58f, 0.62f, 0.68f, flash)
                 pop()
             }
             EnemyKind.ZEALOT -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.30f, 0.046f, 0.046f, 0.88f, 0.36f, 0.22f, 0.14f, 0.14f, flash)
+                emitCylZ(0f, 0f, 0.30f, 0.048f, 0.048f, 0.88f, textures.wood, 0.36f, 0.22f, 0.14f, 0.14f)
                 push(); translate(0f, 0f, 0.78f)
                 emit(lit, vpMatrix, enemyMeshes.morningstar, heroTex.plateSteel, 0.52f, 0.48f, 0.46f, 0.74f, flash)
                 pop()
             }
             EnemyKind.SPEARMAN -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.46f, 0.046f, 0.046f, 1.56f, 0.44f, 0.30f, 0.18f, 0.14f, flash)
+                emitCylZ(0f, 0f, 0.46f, 0.048f, 0.048f, 1.56f, textures.wood, 0.44f, 0.30f, 0.18f, 0.14f)
                 push(); translate(0f, 0f, 1.24f)
                 emit(lit, vpMatrix, enemyMeshes.spearHead, heroTex.bladeSteel, 0.86f, 0.88f, 0.92f, 0.86f, flash)
                 pop()
             }
             EnemyKind.EXECUTIONER -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.42f, 0.058f, 0.058f, 1.44f, 0.32f, 0.21f, 0.14f, 0.12f, flash)
+                emitCylZ(0f, 0f, 0.42f, 0.060f, 0.060f, 1.44f, textures.wood, 0.32f, 0.21f, 0.14f, 0.12f)
                 push(); translate(0f, 0f, 0.96f)
                 emit(lit, vpMatrix, enemyMeshes.executionerAxe, heroTex.bladeSteel, 0.76f, 0.74f, 0.74f, 0.84f, flash)
                 pop()
             }
             EnemyKind.BOSS_WARDEN -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.44f, 0.064f, 0.064f, 1.52f, 0.34f, 0.22f, 0.14f, 0.16f, flash)
+                emitCylZ(0f, 0f, 0.44f, 0.066f, 0.066f, 1.52f, textures.wood, 0.34f, 0.22f, 0.14f, 0.16f)
                 push(); translate(0f, 0f, 1.06f)
                 emit(lit, vpMatrix, enemyMeshes.warhammerHead, heroTex.plateSteel, 0.78f, 0.74f, 0.66f, 0.88f, flash)
                 pop()
             }
             EnemyKind.BOSS_INQUISITOR -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.56f, 0.056f, 0.056f, 1.88f, 0.28f, 0.16f, 0.14f, 0.18f, flash)
+                emitCylZ(0f, 0f, 0.56f, 0.058f, 0.058f, 1.88f, textures.wood, 0.28f, 0.16f, 0.14f, 0.18f)
                 push(); translate(0f, 0f, 1.38f)
                 emit(lit, vpMatrix, heroMeshes.halberdHead, heroTex.bladeSteel, 0.88f, 0.84f, 0.82f, 0.92f, flash)
                 pop()
@@ -473,14 +485,14 @@ class EnemyRenderer(
                 emit(lit, vpMatrix, textures.shovelMesh, textures.shovelTex, 0.96f, 0.94f, 0.90f, 0.48f, flash)
             }
             EnemyKind.ARMORED_GUARD -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.52f, 0.056f, 0.056f, 1.76f, 0.34f, 0.22f, 0.14f, 0.16f, flash)
+                emitCylZ(0f, 0f, 0.52f, 0.058f, 0.058f, 1.76f, textures.wood, 0.34f, 0.22f, 0.14f, 0.16f)
                 push(); translate(0f, 0f, 1.32f)
                 emit(lit, vpMatrix, heroMeshes.halberdHead, heroTex.bladeSteel, 0.86f, 0.88f, 0.92f, 0.90f, flash)
                 pop()
             }
             EnemyKind.TRAINING_DUMMY -> {
-                emitScaled(lit, vpMatrix, heroMeshes.cube, textures.wood, 0f, 0f, 0.38f, 0.078f, 0.078f, 1.02f, 0.54f, 0.38f, 0.20f, 0.12f, flash)
-                emitScaled(lit, vpMatrix, heroMeshes.cube, heroTex.leather, 0f, 0f, 0.74f, 0.11f, 0.11f, 0.32f, 0.58f, 0.40f, 0.22f, 0.10f, flash)
+                emitCylZ(0f, 0f, 0.38f, 0.080f, 0.080f, 1.02f, textures.wood, 0.54f, 0.38f, 0.20f, 0.12f)
+                emitCylZ(0f, 0f, 0.74f, 0.115f, 0.115f, 0.32f, heroTex.leather, 0.58f, 0.40f, 0.22f, 0.10f)
             }
         }
         pop()

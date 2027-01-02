@@ -97,7 +97,6 @@ import kotlin.math.roundToInt
  * Compact collapsible HUD debug drawer cleaned of legacy locomotion/FOG sliders.
  * Underlying DevTuningConfig / Level1RuntimeDebugState structs remain intact in code.
  */
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun Level1DebugPanel(
     snapshot: Level1DebugSnapshot,
@@ -106,7 +105,7 @@ fun Level1DebugPanel(
     isCompactPortrait: Boolean,
     onUpdateDebugState: (Level1RuntimeDebugState) -> Unit,
     onResetDebugState: () -> Unit,
-    onRegenerateLevel1: () -> Unit,
+    onRegenerateLevel1: (Long?) -> Unit,
     onRunStressTest: () -> Unit,
     soakActive: Boolean = false,
     onToggleSoakTest: () -> Unit = {},
@@ -114,7 +113,7 @@ fun Level1DebugPanel(
     catacombSeed: Long = snapshot.seed,
     onUpdateCatacombConfig: (CatacombDebugConfig) -> Unit = {},
     onResetCatacombConfig: () -> Unit = {},
-    onRegenerateCatacomb: (Long?) -> Unit = { onRegenerateLevel1() },
+    onRegenerateCatacomb: (Long?) -> Unit = {},
     onJumpToLevel2: (Long?) -> Unit = {},
     onShowCatacombMap: () -> Unit = {},
     godMode: Boolean = false,
@@ -124,6 +123,11 @@ fun Level1DebugPanel(
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val titleRes = when {
+        snapshot.isSandbox || floorNumber == 0 -> R.string.debug_sandbox_title
+        floorNumber == 2 -> R.string.debug_catacomb_title
+        else -> R.string.debug_cemetery_title
+    }
 
     Surface(
         color = ObsidianVoid.copy(alpha = 0.90f),
@@ -158,7 +162,7 @@ fun Level1DebugPanel(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = stringResource(R.string.debug_catacomb_title),
+                        text = stringResource(titleRes),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = BrassBright,
                         fontWeight = FontWeight.Bold,
@@ -178,16 +182,20 @@ fun Level1DebugPanel(
 
             if (expanded) {
                 CatacombUnifiedDebugContent(
-                    seed = catacombSeed,
+                    seed = if (floorNumber == 2) catacombSeed else snapshot.seed,
                     catacombConfig = catacombConfig,
                     stressTestStatus = stressTestStatus,
                     maxContentHeightDp = if (isCompactPortrait) 215 else 260,
                     onUpdateConfig = onUpdateCatacombConfig,
                     onResetConfig = onResetCatacombConfig,
                     onRegenerate = onRegenerateCatacomb,
+                    onRegenerateLevel1 = onRegenerateLevel1,
+                    onResetLevel1State = onResetDebugState,
                     onJumpToLevel2 = onJumpToLevel2,
                     onShowMap = onShowCatacombMap,
                     onRunStressTest = onRunStressTest,
+                    soakActive = soakActive,
+                    onToggleSoakTest = onToggleSoakTest,
                     godMode = godMode,
                     onToggleGodMode = onToggleGodMode,
                     level1DebugState = debugState,
@@ -202,8 +210,8 @@ fun Level1DebugPanel(
 }
 
 /**
- * Shared compact Level 2 Catacombs debug menu used by both [Level1DebugPanel] and [DevTuningOverlay].
- * Preserves scroll position across collapsible section expand/collapse toggles.
+ * Shared compact location-aware debug menu used by both [Level1DebugPanel] and [DevTuningOverlay].
+ * Displays Cemetery/Sandbox controls when not on floor 2, and Catacombs controls on floor 2.
  */
 @Composable
 fun CatacombUnifiedDebugContent(
@@ -217,6 +225,10 @@ fun CatacombUnifiedDebugContent(
     onJumpToLevel2: (Long?) -> Unit,
     onShowMap: () -> Unit,
     onRunStressTest: () -> Unit,
+    onRegenerateLevel1: (Long?) -> Unit = { onRegenerate(it) },
+    onResetLevel1State: () -> Unit = onResetConfig,
+    soakActive: Boolean = false,
+    onToggleSoakTest: () -> Unit = {},
     godMode: Boolean = false,
     onToggleGodMode: (Boolean) -> Unit = {},
     level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
@@ -226,12 +238,18 @@ fun CatacombUnifiedDebugContent(
     level1Snapshot: Level1DebugSnapshot? = null,
     modifier: Modifier = Modifier
 ) {
-    var seedText by rememberSaveable(seed) { mutableStateOf(seed.toString()) }
+    val isCatacombs = floorNumber == 2
+    var seedText by rememberSaveable(seed, floorNumber) { mutableStateOf(seed.toString()) }
     var secGeneration by rememberSaveable { mutableStateOf(true) }
     var secEnemies by rememberSaveable { mutableStateOf(false) }
     var secAi by rememberSaveable { mutableStateOf(false) }
     var secLighting by rememberSaveable { mutableStateOf(false) }
     var secCatLighting by rememberSaveable { mutableStateOf(false) }
+    var secCemFog by rememberSaveable { mutableStateOf(true) }
+    var secCemCut by rememberSaveable { mutableStateOf(false) }
+    var secCemLight by rememberSaveable { mutableStateOf(false) }
+    var secCemAi by rememberSaveable { mutableStateOf(false) }
+    var secCemRender by rememberSaveable { mutableStateOf(false) }
     var copiedCount by remember { mutableStateOf<Int?>(null) }
     var copyTrigger by remember { mutableIntStateOf(0) }
     val clipboardManager = LocalClipboardManager.current
@@ -269,13 +287,20 @@ fun CatacombUnifiedDebugContent(
             .verticalScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        if (floorNumber == 2) {
+        if (isCatacombs) {
             CatacombPerfDiagCard(
                 perfMetrics = perfMetrics,
                 snapshot = level1Snapshot,
                 onCopy = { text ->
                     clipboardManager.setText(AnnotatedString(text))
                 }
+            )
+        } else {
+            CemeteryDiagCard(
+                snapshot = level1Snapshot,
+                perfMetrics = perfMetrics,
+                floorNumber = floorNumber,
+                seed = seed
             )
         }
 
@@ -328,7 +353,12 @@ fun CatacombUnifiedDebugContent(
                 tag = "debug_catacomb_regen",
                 onClick = {
                     val parsed = seedText.toLongOrNull()
-                    onRegenerate(parsed)
+                    if (isCatacombs) {
+                        onRegenerate(parsed)
+                    } else {
+                        val nextSeed = if (parsed != null && parsed != seed) parsed else null
+                        onRegenerateLevel1(nextSeed)
+                    }
                 }
             )
         }
@@ -348,14 +378,27 @@ fun CatacombUnifiedDebugContent(
                     onJumpToLevel2(parsed)
                 }
             )
-            SmallActionChip(
-                text = stringResource(R.string.debug_btn_show_map),
-                icon = Icons.Filled.GridView,
-                accent = BrassBright,
-                tag = "debug_catacomb_show_map",
-                modifier = Modifier.weight(1f),
-                onClick = onShowMap
-            )
+            if (isCatacombs) {
+                SmallActionChip(
+                    text = stringResource(R.string.debug_btn_show_map),
+                    icon = Icons.Filled.GridView,
+                    accent = BrassBright,
+                    tag = "debug_catacomb_show_map",
+                    modifier = Modifier.weight(1f),
+                    onClick = onShowMap
+                )
+            } else {
+                SmallActionChip(
+                    text = stringResource(
+                        if (soakActive) R.string.debug_soak_test_stop else R.string.debug_soak_test_start
+                    ),
+                    icon = Icons.Filled.PlayArrow,
+                    accent = if (soakActive) TorchEmber else BrassBright,
+                    tag = "debug_soak_toggle",
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleSoakTest
+                )
+            }
         }
 
         Row(
@@ -375,7 +418,21 @@ fun CatacombUnifiedDebugContent(
                 icon = Icons.Filled.RestartAlt,
                 accent = AshLinen,
                 tag = "debug_catacomb_reset",
-                onClick = onResetConfig
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    if (isCatacombs) {
+                        onResetConfig()
+                    } else {
+                        onResetLevel1State()
+                        onUpdateConfig(
+                            catacombConfig.copy(
+                                lighting = lighting.copy(
+                                    heroTorchIntensity = CATACOMB_DEFAULT_CONFIG.lighting.heroTorchIntensity
+                                )
+                            )
+                        )
+                    }
+                }
             )
         }
 
@@ -384,22 +441,31 @@ fun CatacombUnifiedDebugContent(
         SmallActionChip(
             text = when {
                 isCopied && (copiedCount ?: 0) > 0 -> "Скопировано ($copiedCount)"
-                isCopied -> "Нет изменений (комментарий скопирован)"
-                else -> "Копировать изменения"
+                isCopied -> if (isCatacombs) "Нет изменений (комментарий скопирован)" else "Конфиг скопирован"
+                else -> if (isCatacombs) "Копировать изменения" else stringResource(R.string.debug_copy_config)
             },
             icon = if (isCopied) Icons.Filled.CheckCircle else Icons.Filled.ContentCopy,
             accent = if (isCopied) PositiveGreen else BrassBright,
             tag = "debug_copy_changes",
             modifier = Modifier.fillMaxWidth()
         ) {
-            val activeSeed = seedText.toLongOrNull() ?: seed
-            val (count, snippet) = catacombConfig.buildChangesSnippet(
-                seed = activeSeed,
-                level1State = level1DebugState,
-                godMode = godMode
-            )
-            clipboardManager.setText(AnnotatedString(snippet))
-            copiedCount = count
+            if (isCatacombs) {
+                val activeSeed = seedText.toLongOrNull() ?: seed
+                val (count, snippet) = catacombConfig.buildChangesSnippet(
+                    seed = activeSeed,
+                    level1State = level1DebugState,
+                    godMode = godMode
+                )
+                clipboardManager.setText(AnnotatedString(snippet))
+                copiedCount = count
+            } else {
+                val snippet = buildString {
+                    appendLine("// seed=${seedText.toLongOrNull() ?: seed}, godMode=$godMode, heroTorchIntensity=${"%.2f".format(lighting.heroTorchIntensity)}f")
+                    append(level1DebugState.toConfigKotlinSnippet())
+                }
+                clipboardManager.setText(AnnotatedString(snippet))
+                copiedCount = 1
+            }
             copyTrigger++
         }
 
@@ -472,6 +538,7 @@ fun CatacombUnifiedDebugContent(
             }
         }
 
+        if (isCatacombs) {
         // Section 1: Generation parameters
         CompactDebugSection(
             title = stringResource(R.string.debug_sec_generation),
@@ -1224,6 +1291,483 @@ fun CatacombUnifiedDebugContent(
                 )
             }
         }
+        } else {
+            // Level 1 Cemetery & Sandbox controls
+            CompactDebugSection(
+                title = "${stringResource(R.string.debug_fog_section)} и след",
+                expanded = secCemFog,
+                tag = "debug_cem_sec_fog",
+                onToggle = { secCemFog = !secCemFog }
+            ) {
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_fog_enabled_toggle),
+                    checked = level1DebugState.fogGroundEnabled,
+                    tag = "debug_cem_fog_enabled"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogGroundEnabled = enabled))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_ground_fog_density, level1DebugState.fogGroundDensity),
+                    value = level1DebugState.fogGroundDensity,
+                    valueRange = 0f..1.5f,
+                    tag = "debug_cem_fog_density"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogGroundDensity = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_fog_max_alpha, level1DebugState.fogGroundMaxAlpha),
+                    value = level1DebugState.fogGroundMaxAlpha,
+                    valueRange = 0f..1.0f,
+                    tag = "debug_cem_fog_alpha"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogGroundMaxAlpha = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_ground_fog_height, level1DebugState.fogGroundHeight),
+                    value = level1DebugState.fogGroundHeight,
+                    valueRange = 0.2f..2.4f,
+                    tag = "debug_cem_fog_height"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogGroundHeight = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(
+                        R.string.debug_fog_layer_frac,
+                        level1DebugState.fogLayerHeightFrac,
+                        level1DebugState.effectiveFogPlaneY()
+                    ),
+                    value = level1DebugState.fogLayerHeightFrac,
+                    valueRange = 0f..1.0f,
+                    tag = "debug_cem_fog_frac"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogLayerHeightFrac = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_hero_clear_radius, level1DebugState.heroClearRadiusCells),
+                    value = level1DebugState.heroClearRadiusCells,
+                    valueRange = 1f..7f,
+                    tag = "debug_cem_hero_clear"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(heroClearRadiusCells = v))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_hero_trail_enabled),
+                    checked = level1DebugState.heroTrailEnabled,
+                    tag = "debug_cem_trail_enabled"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(heroTrailEnabled = enabled))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_hero_trail_radius, level1DebugState.heroTrailRadiusM),
+                    value = level1DebugState.heroTrailRadiusM,
+                    valueRange = 0.6f..4.0f,
+                    tag = "debug_cem_trail_radius"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(heroTrailRadiusM = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_hero_trail_fade_sec, level1DebugState.heroTrailFadeSec),
+                    value = level1DebugState.heroTrailFadeSec,
+                    valueRange = 0.5f..8.0f,
+                    tag = "debug_cem_trail_fade"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(heroTrailFadeSec = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_dist_fog_density, level1DebugState.distFogDensity),
+                    value = level1DebugState.distFogDensity,
+                    valueRange = 0f..1.0f,
+                    tag = "debug_cem_dist_fog"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(distFogDensity = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_fog_start_dim, level1DebugState.fogStartDim),
+                    value = level1DebugState.fogStartDim,
+                    valueRange = 5f..30f,
+                    tag = "debug_cem_fog_start"
+                ) { v ->
+                    onUpdateLevel1DebugState(
+                        level1DebugState.copy(fogStartDim = v, fogEndDim = maxOf(level1DebugState.fogEndDim, v + 2f))
+                    )
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_fog_end_dim, level1DebugState.fogEndDim),
+                    value = level1DebugState.fogEndDim,
+                    valueRange = 12f..55f,
+                    tag = "debug_cem_fog_end"
+                ) { v ->
+                    onUpdateLevel1DebugState(
+                        level1DebugState.copy(fogEndDim = maxOf(v, level1DebugState.fogStartDim + 2f))
+                    )
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_fog_opt_toggle),
+                    checked = level1DebugState.perfFogOptimized,
+                    tag = "debug_cem_fog_opt"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfFogOptimized = enabled))
+                }
+            }
+
+            CompactDebugSection(
+                title = stringResource(R.string.debug_cut_section),
+                expanded = secCemCut,
+                tag = "debug_cem_sec_cut",
+                onToggle = { secCemCut = !secCemCut }
+            ) {
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_fog_collision_enabled),
+                    checked = level1DebugState.fogCollisionEnabled,
+                    tag = "debug_cem_fog_col"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogCollisionEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_fog_collision_vis),
+                    checked = level1DebugState.fogCollisionVisualize,
+                    tag = "debug_cem_fog_col_vis"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogCollisionVisualize = enabled))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_fog_slice_low_y, level1DebugState.fogCollisionSliceLowY),
+                    value = level1DebugState.fogCollisionSliceLowY,
+                    valueRange = 0.05f..1.2f,
+                    tag = "debug_cem_slice_low"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogCollisionSliceLowY = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_fog_slice_mid_y, level1DebugState.fogCollisionSliceMidY),
+                    value = level1DebugState.fogCollisionSliceMidY,
+                    valueRange = 0.3f..2.0f,
+                    tag = "debug_cem_slice_mid"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogCollisionSliceMidY = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_fog_slice_high_y, level1DebugState.fogCollisionSliceHighY),
+                    value = level1DebugState.fogCollisionSliceHighY,
+                    valueRange = 0.6f..3.0f,
+                    tag = "debug_cem_slice_high"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(fogCollisionSliceHighY = v))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_cut_enabled_toggle),
+                    checked = level1DebugState.cutEnabled,
+                    tag = "debug_cem_cut_enabled"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(cutEnabled = enabled))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_cut_cone_hero_radius, level1DebugState.cutConeHeroRadiusM),
+                    value = level1DebugState.cutConeHeroRadiusM,
+                    valueRange = 0.3f..2.0f,
+                    tag = "debug_cem_cut_hero_r"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(cutConeHeroRadiusM = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_cut_cone_screen_radius, level1DebugState.cutConeScreenRadiusM),
+                    value = level1DebugState.cutConeScreenRadiusM,
+                    valueRange = 2.0f..9.0f,
+                    tag = "debug_cem_cut_screen_r"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(cutConeScreenRadiusM = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_roof_fade_sec, level1DebugState.roofFadeSec),
+                    value = level1DebugState.roofFadeSec,
+                    valueRange = 0.05f..1.0f,
+                    tag = "debug_cem_roof_fade"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(roofFadeSec = v))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_room_fog_toggle),
+                    checked = level1DebugState.roomFogEnabled,
+                    tag = "debug_cem_room_fog"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(roomFogEnabled = enabled))
+                }
+            }
+
+            CompactDebugSection(
+                title = "Освещение, факел и тени",
+                expanded = secCemLight,
+                tag = "debug_cem_sec_light",
+                onToggle = { secCemLight = !secCemLight }
+            ) {
+                DebugSliderRow(
+                    label = "Яркость факела героя: ${"%.2f".format(lighting.heroTorchIntensity)}",
+                    value = lighting.heroTorchIntensity,
+                    valueRange = 0.5f..3.0f,
+                    tag = "debug_cem_hero_torch_int"
+                ) { v ->
+                    onUpdateConfig(catacombConfig.copy(lighting = lighting.copy(heroTorchIntensity = v)))
+                }
+                DebugIntSlider(
+                    label = "Динамические источники света: ${level1DebugState.maxDynamicLights}",
+                    value = level1DebugState.maxDynamicLights,
+                    range = 1..8,
+                    step = 1,
+                    tag = "debug_cem_max_lights"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(maxDynamicLights = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_player_torch_radius, level1DebugState.playerTorchRadiusCells),
+                    value = level1DebugState.playerTorchRadiusCells,
+                    valueRange = 3f..14f,
+                    tag = "debug_cem_torch_r"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(playerTorchRadiusCells = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_env_torch_radius, level1DebugState.envTorchRadiusCells),
+                    value = level1DebugState.envTorchRadiusCells,
+                    valueRange = 3f..12f,
+                    tag = "debug_cem_env_torch_r"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(envTorchRadiusCells = v))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_torch_wall_occ_toggle),
+                    checked = level1DebugState.torchWallOcclusionEnabled,
+                    tag = "debug_cem_wall_occ"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(torchWallOcclusionEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_shadows_toggle),
+                    checked = level1DebugState.perfShadowsEnabled,
+                    tag = "debug_cem_shadows"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfShadowsEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_shadow_opt_toggle),
+                    checked = level1DebugState.perfShadowOpt,
+                    tag = "debug_cem_shadow_opt"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfShadowOpt = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_light_opt_toggle),
+                    checked = level1DebugState.perfLightShaderOpt,
+                    tag = "debug_cem_light_opt"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfLightShaderOpt = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_normal_maps_toggle),
+                    checked = level1DebugState.perfNormalMapsEnabled,
+                    tag = "debug_cem_normals"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfNormalMapsEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_ground_detail_toggle),
+                    checked = level1DebugState.groundDetail,
+                    tag = "debug_cem_ground_detail"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(groundDetail = enabled))
+                }
+            }
+
+            CompactDebugSection(
+                title = stringResource(R.string.debug_pack_section),
+                expanded = secCemAi,
+                tag = "debug_cem_sec_ai",
+                onToggle = { secCemAi = !secCemAi }
+            ) {
+                DebugSwitchRow(
+                    label = "След собак (длинная выдержка)",
+                    checked = level1DebugState.houndTrailEnabled,
+                    tag = "debug_cem_hound_trail"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(houndTrailEnabled = enabled))
+                }
+                DebugIntSlider(
+                    label = "Точек следа собак: ${level1DebugState.houndTrailPoints}",
+                    value = level1DebugState.houndTrailPoints,
+                    range = 6..8,
+                    step = 1,
+                    tag = "debug_cem_hound_pts"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(houndTrailPoints = v))
+                }
+                DebugSliderRow(
+                    label = "Длительность следа собак: ${"%.2f".format(level1DebugState.houndTrailDurationSec)} с",
+                    value = level1DebugState.houndTrailDurationSec,
+                    valueRange = 0.25f..0.40f,
+                    tag = "debug_cem_hound_dur"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(houndTrailDurationSec = v))
+                }
+                DebugSliderRow(
+                    label = "Прозрачность следа собак: ${"%.2f".format(level1DebugState.houndTrailAlpha)}",
+                    value = level1DebugState.houndTrailAlpha,
+                    valueRange = 0.10f..1.00f,
+                    tag = "debug_cem_hound_alpha"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(houndTrailAlpha = v))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_pack_show_overlay),
+                    checked = level1DebugState.showPackDebug,
+                    tag = "debug_cem_pack_overlay"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(showPackDebug = enabled))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_npc_full_ai_hz, level1DebugState.npcFullAiHz),
+                    value = level1DebugState.npcFullAiHz,
+                    valueRange = 2f..20f,
+                    tag = "debug_cem_ai_full_hz"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(npcFullAiHz = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_grp_activate_r, level1DebugState.groupActivateRadiusM),
+                    value = level1DebugState.groupActivateRadiusM,
+                    valueRange = 12f..48f,
+                    tag = "debug_cem_grp_act"
+                ) { v ->
+                    onUpdateLevel1DebugState(
+                        level1DebugState.copy(
+                            groupActivateRadiusM = v,
+                            groupDeactivateRadiusM = maxOf(level1DebugState.groupDeactivateRadiusM, v + 4f),
+                            npcFullAiRadiusM = minOf(level1DebugState.npcFullAiRadiusM, v)
+                        )
+                    )
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_pack_hz, level1DebugState.packDecisionHz),
+                    value = level1DebugState.packDecisionHz,
+                    valueRange = 1f..15f,
+                    tag = "debug_cem_pack_hz"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(packDecisionHz = v))
+                }
+                DebugSliderRow(
+                    label = stringResource(R.string.debug_pack_ring_r, level1DebugState.packRingRadiusM),
+                    value = level1DebugState.packRingRadiusM,
+                    valueRange = 1.5f..4.5f,
+                    tag = "debug_cem_pack_ring"
+                ) { v ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(packRingRadiusM = v))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_staggered_ai_toggle),
+                    checked = level1DebugState.perfStaggeredAi,
+                    tag = "debug_cem_staggered_ai"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfStaggeredAi = enabled))
+                }
+            }
+
+            CompactDebugSection(
+                title = stringResource(R.string.debug_perf_section),
+                expanded = secCemRender,
+                tag = "debug_cem_sec_render",
+                onToggle = { secCemRender = !secCemRender }
+            ) {
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_hud_toggle),
+                    checked = level1DebugState.perfDebugHudEnabled,
+                    tag = "debug_cem_perf_hud"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfDebugHudEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_enemies_toggle),
+                    checked = level1DebugState.perfEnemiesEnabled,
+                    tag = "debug_cem_enemies"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfEnemiesEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_fences_toggle),
+                    checked = level1DebugState.perfFencesEnabled,
+                    tag = "debug_cem_fences"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfFencesEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_trees_toggle),
+                    checked = level1DebugState.perfTreesEnabled,
+                    tag = "debug_cem_trees"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfTreesEnabled = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_merged_fence_toggle),
+                    checked = level1DebugState.perfMergedFence,
+                    tag = "debug_cem_merged_fence"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfMergedFence = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_merged_trees_toggle),
+                    checked = level1DebugState.perfMergedTrees,
+                    tag = "debug_cem_merged_trees"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfMergedTrees = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_chunk_culling_toggle),
+                    checked = level1DebugState.perfChunkCulling,
+                    tag = "debug_cem_chunk_cull"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfChunkCulling = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_perf_terrain_chunks_toggle),
+                    checked = level1DebugState.perfTerrainChunks,
+                    tag = "debug_cem_terrain_chunks"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfTerrainChunks = enabled))
+                }
+                DebugSwitchRow(
+                    label = "Скиннинг врагов (1 DC)",
+                    checked = level1DebugState.perfEnemySkinned,
+                    tag = "debug_cem_enemy_skinned"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfEnemySkinned = enabled))
+                }
+                DebugSwitchRow(
+                    label = "Скиннинг героя (1 DC)",
+                    checked = level1DebugState.perfHeroSkinned,
+                    tag = "debug_cem_hero_skinned"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(perfHeroSkinned = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_show_collisions_toggle),
+                    checked = level1DebugState.showCollisions,
+                    tag = "debug_cem_collisions"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(showCollisions = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_show_sector_grid_toggle),
+                    checked = level1DebugState.showSectorGrid,
+                    tag = "debug_cem_sector_grid"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(showSectorGrid = enabled))
+                }
+                DebugSwitchRow(
+                    label = stringResource(R.string.debug_show_auto_aim_toggle),
+                    checked = level1DebugState.showAutoAimRadius,
+                    tag = "debug_cem_auto_aim"
+                ) { enabled ->
+                    onUpdateLevel1DebugState(level1DebugState.copy(showAutoAimRadius = enabled))
+                }
+            }
+        }
     }
 }
 
@@ -1888,4 +2432,92 @@ private fun CatacombPerfDiagCard(
         }
     }
 }
+
+@Composable
+private fun CemeteryDiagCard(
+    snapshot: Level1DebugSnapshot?,
+    perfMetrics: PerfMetricsSnapshot?,
+    floorNumber: Int,
+    seed: Long
+) {
+    Surface(
+        color = CharcoalIron.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, BrassDim.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("debug_cemetery_diag_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            val isSandbox = snapshot?.isSandbox == true || floorNumber == 0
+            Text(
+                text = stringResource(if (isSandbox) R.string.debug_sandbox_title else R.string.debug_cemetery_title),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = BrassBright,
+                fontWeight = FontWeight.Bold
+            )
+            if (snapshot != null) {
+                val totalSec = snapshot.levelTimerSec.toInt().coerceAtLeast(0)
+                val timerText = String.format(Locale.US, "%d:%02d", totalSec / 60, totalSec % 60)
+                Text(
+                    text = stringResource(
+                        R.string.level1_debug_grid_extended,
+                        snapshot.gridWidth, snapshot.gridHeight,
+                        snapshot.mapMetersW, snapshot.mapMetersH, snapshot.mapAreaM2
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+                if (!isSandbox) {
+                    Text(
+                        text = stringResource(
+                            R.string.level1_debug_enemies,
+                            snapshot.totalHounds, snapshot.houndPacksCount,
+                            snapshot.gravediggersCount, snapshot.totalEnemies, snapshot.enemyDensityPer1000m2
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = ParchmentInk
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.level1_debug_objects,
+                            snapshot.cratesCount, snapshot.chestsCount,
+                            snapshot.graveBlocksCount, snapshot.treesCount
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = AshLinen
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.level1_debug_landmarks,
+                            snapshot.cryptCellX, snapshot.cryptCellY,
+                            snapshot.storehouseCellX, snapshot.storehouseCellY
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = AshLinen
+                    )
+                }
+                val fpsPart = perfMetrics?.let { "FPS ${it.fps} (${"%.1f".format(Locale.US, it.frameAvgMs)} мс) · " } ?: ""
+                Text(
+                    text = fpsPart + stringResource(
+                        R.string.level1_debug_perf,
+                        timerText, snapshot.drawCalls, snapshot.vramMiB
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = TorchEmber
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.level1_debug_seed, seed),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = AshLinen
+                )
+            }
+        }
+    }
+}
+
 

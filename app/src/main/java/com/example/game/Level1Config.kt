@@ -264,7 +264,7 @@ class Level1Config {
     val mmPelvisYawScale: Float = 0.99f
     val mmRootBobScale: Float = 1.03f
     val mmVerticalTrajEnabled: Boolean = true
-    val mmShowTrajectoryDebug: Boolean = true
+    val mmShowTrajectoryDebug: Boolean = false
 
     // Step-based floor locomotion & continuous profiles (v1.2.17)
     val stepMoveEnabled: Boolean = false

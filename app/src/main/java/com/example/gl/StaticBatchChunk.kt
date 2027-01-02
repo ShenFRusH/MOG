@@ -232,7 +232,7 @@ internal fun prepareStaticBatchChunksCpu(
                             t.push(); t.translate(0f, h * 1.12f, 0f); t.scale(len * 0.72f, 0.12f, 0.10f); accRust.addBox(t, 0.68f, 0.64f, 0.62f); t.pop()
                             for (i in 0..8) {
                                 val bx = -len * 0.40f + (len * 0.80f) * i / 8f
-                                t.push(); t.translate(bx, h * 0.52f, 0f); t.scale(0.055f, h * 1.06f, 0.055f); accRust.addBox(t, 0.66f, 0.64f, 0.62f); t.pop()
+                                t.push(); t.translate(bx, h * 0.52f, 0f); t.scale(0.055f, h * 1.06f, 0.055f); accRust.addCylinder(t, 8, 0.66f, 0.64f, 0.62f); t.pop()
                             }
                         } else {
                             t.push(); t.translate(0f, pH * 0.5f, -len * 0.48f); t.scale(0.54f, pH, 0.54f); accBrick.addBox(t, 0.88f, 0.84f, 0.80f); t.pop()
@@ -242,7 +242,7 @@ internal fun prepareStaticBatchChunksCpu(
                             t.push(); t.translate(0f, h * 1.12f, 0f); t.scale(0.10f, 0.12f, len * 0.72f); accRust.addBox(t, 0.68f, 0.64f, 0.62f); t.pop()
                             for (i in 0..8) {
                                 val bz = -len * 0.40f + (len * 0.80f) * i / 8f
-                                t.push(); t.translate(0f, h * 0.52f, bz); t.scale(0.055f, h * 1.06f, 0.055f); accRust.addBox(t, 0.66f, 0.64f, 0.62f); t.pop()
+                                t.push(); t.translate(0f, h * 0.52f, bz); t.scale(0.055f, h * 1.06f, 0.055f); accRust.addCylinder(t, 8, 0.66f, 0.64f, 0.62f); t.pop()
                             }
                         }
                     }
@@ -252,12 +252,12 @@ internal fun prepareStaticBatchChunksCpu(
                         t.identity()
                         t.translate(o.x, groundY, o.z)
                         if (yawDeg != 0f) t.rotateY(yawDeg)
-                        t.push(); t.translate(0f, h * 0.38f, 0f); t.rotateY(8f); t.rotateX(6f); t.rotateZ(-5f); t.scale(w * 0.92f, h * 0.85f, d * 0.88f)
-                        accMoss.addBox(t, 0.76f, 0.75f, 0.72f); t.pop()
-                        t.push(); t.translate(-w * 0.22f, h * 0.26f, d * 0.18f); t.rotateY(-24f); t.rotateX(-8f); t.rotateZ(11f); t.scale(w * 0.52f, h * 0.58f, d * 0.54f)
-                        accMoss.addBox(t, 0.68f, 0.69f, 0.65f); t.pop()
-                        t.push(); t.translate(w * 0.24f, h * 0.22f, -d * 0.16f); t.rotateY(34f); t.rotateX(9f); t.rotateZ(-9f); t.scale(w * 0.48f, h * 0.50f, d * 0.48f)
-                        accWall.addBox(t, 0.64f, 0.63f, 0.60f); t.pop()
+                        t.push(); t.translate(0f, h * 0.38f, 0f); t.rotateY(8f); t.rotateX(6f); t.rotateZ(-5f); t.scale(w * 0.96f, h * 0.90f, d * 0.92f)
+                        accMoss.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.76f, g = 0.75f, b = 0.72f, seed = o.id * 7 + 1); t.pop()
+                        t.push(); t.translate(-w * 0.22f, h * 0.26f, d * 0.18f); t.rotateY(-24f); t.rotateX(-8f); t.rotateZ(11f); t.scale(w * 0.56f, h * 0.62f, d * 0.58f)
+                        accMoss.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.68f, g = 0.69f, b = 0.65f, seed = o.id * 7 + 2); t.pop()
+                        t.push(); t.translate(w * 0.24f, h * 0.22f, -d * 0.16f); t.rotateY(34f); t.rotateX(9f); t.rotateZ(-9f); t.scale(w * 0.52f, h * 0.54f, d * 0.52f)
+                        accWall.addRockPolyhedron(t, segs = 10, rings = 5, r = 0.64f, g = 0.63f, b = 0.60f, seed = o.id * 7 + 3); t.pop()
                     }
                     ObstacleKind.STUMP -> {
                         val accBark = accFor(textures.oakBark, 0.04f, isCuttable = false, isFence = false)

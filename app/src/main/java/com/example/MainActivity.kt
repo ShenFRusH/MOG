@@ -191,7 +191,7 @@ private fun IronVowApp(viewModel: GameViewModel) {
                 onUpdateLevel1DebugState = viewModel::updateLevel1DebugState,
                 onResetLevel1DebugState = viewModel::resetLevel1DebugState,
                 onToggleTorch = viewModel::triggerTorch,
-                onRegenerateLevel1 = { viewModel.regenerateLevel1() },
+                onRegenerateLevel1 = { viewModel.regenerateLevel1(it) },
                 onRunStressTest = viewModel::run500SeedStressTest,
                 onRestartLevel1 = { viewModel.regenerateLevel1() },
                 qualityMode = qualityMode,
@@ -235,25 +235,44 @@ private fun IronVowApp(viewModel: GameViewModel) {
         }
 
         if (BuildConfig.DEBUG) {
+            val devHud by viewModel.hud.collectAsStateWithLifecycle()
+            val devIsSandbox = devHud.isSandbox || viewModel.simulation.sandboxMode
+            val devFloorNumber = when {
+                devIsSandbox -> 0
+                devHud.isLevel2 || viewModel.simulation.floor.catacomb != null -> 2
+                else -> devHud.floor
+            }
+            val devSeed = if (devFloorNumber == 2) {
+                viewModel.simulation.floor.catacomb?.seed ?: devHud.catacombSeed
+            } else {
+                devHud.level1Debug?.seed ?: viewModel.simulation.floor.generationId
+            }
             DevTuningOverlay(
                 visible = devMenuOpen,
                 config = devTuning,
-                isSandbox = viewModel.simulation.sandboxMode,
+                isSandbox = devIsSandbox,
                 onUpdate = viewModel::updateDevTuning,
                 onResetCategory = viewModel::resetDevCategory,
                 onResetAll = viewModel::resetAllDevTuning,
                 onDismiss = viewModel::closeDevMenu,
                 catacombConfig = catacombConfig,
-                catacombSeed = viewModel.simulation.floor.catacomb?.seed ?: viewModel.simulation.floor.generationId,
+                catacombSeed = devSeed,
                 stressTestStatus = stressTestStatus,
                 onUpdateCatacombConfig = viewModel::updateCatacombConfig,
                 onResetCatacombConfig = viewModel::resetCatacombConfig,
                 onRegenerateCatacomb = { viewModel.regenerateLevel2(it) },
                 onJumpToLevel2 = { viewModel.jumpToLevel2(it) },
                 onShowCatacombMap = viewModel::openCatacombMap,
-                onRunCatacombStressTest = viewModel::runCatacomb500SeedStressTest,
+                onRunCatacombStressTest = viewModel::run500SeedStressTest,
                 level1DebugState = level1DebugState,
-                onUpdateLevel1DebugState = viewModel::updateLevel1DebugState
+                onUpdateLevel1DebugState = viewModel::updateLevel1DebugState,
+                floorNumber = devFloorNumber,
+                level1Snapshot = devHud.level1Debug,
+                perfMetrics = devHud.perfMetrics,
+                onRegenerateLevel1 = { viewModel.regenerateLevel1(it) },
+                onResetLevel1DebugState = viewModel::resetLevel1DebugState,
+                soakActive = soakActive,
+                onToggleSoakTest = viewModel::toggleSoakTest
             )
         }
 

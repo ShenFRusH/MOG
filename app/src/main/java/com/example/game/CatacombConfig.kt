@@ -75,7 +75,7 @@ data class CatacombLootParams(
  * flames, and atmosphere. Kept <= 20 fields to avoid JVM constructor argument limits.
  */
 data class CatacombLightingParams(
-    val heroTorchIntensity: Float = 0.797f,
+    val heroTorchIntensity: Float = 1.5f,
     val ambientScale: Float = 1.399f,
     val exposure: Float = 0.803f,
     val minBrightness: Float = 0.0f,

@@ -343,7 +343,7 @@ class EnemySkinnedCache(
 
         // Legs (Bones 4..7) or wooden sparring stand (Bone 0)
         if (kind == EnemyKind.TRAINING_DUMMY) {
-            acc.appendPart(heroRaw.cube, matTRS(ty = -0.45f, sx = 0.16f, sy = 0.90f, sz = 0.16f), sx = 0.16f, sy = 0.90f, sz = 0.16f, bone1 = 0, slot = SLOT_WEATHERED_WOOD, r = 0.46f, g = 0.31f, b = 0.18f)
+            acc.appendPart(heroRaw.cylinder, matTRS(ty = -0.45f, sx = 0.16f, sy = 0.90f, sz = 0.16f), sx = 0.16f, sy = 0.90f, sz = 0.16f, bone1 = 0, slot = SLOT_WEATHERED_WOOD, r = 0.46f, g = 0.31f, b = 0.18f)
             acc.appendPart(heroRaw.cube, matTRS(ty = -0.89f, sx = 0.64f, sy = 0.08f, sz = 0.16f), sx = 0.64f, sy = 0.08f, sz = 0.16f, bone1 = 0, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.27f, b = 0.16f)
             acc.appendPart(heroRaw.cube, matTRS(ty = -0.89f, sx = 0.16f, sy = 0.08f, sz = 0.64f), sx = 0.16f, sy = 0.08f, sz = 0.64f, bone1 = 0, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.27f, b = 0.16f)
         } else {
@@ -478,7 +478,7 @@ class EnemySkinnedCache(
         // Right weapon (Bone 11)
         when (kind) {
             EnemyKind.LOOTER -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.24f, sx = 0.048f, sy = 0.048f, sz = 0.64f), sx = 0.048f, sy = 0.048f, sz = 0.64f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.44f, g = 0.30f, b = 0.18f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.24f, rx = 90f, sx = 0.048f, sy = 0.64f, sz = 0.048f), sx = 0.048f, sy = 0.64f, sz = 0.048f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.44f, g = 0.30f, b = 0.18f)
                 acc.appendPart(enemyRaw.clubHead, matTRS(tz = 0.42f, rx = 90f), bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.27f, b = 0.16f)
             }
             EnemyKind.CROSSBOWMAN -> {
@@ -486,9 +486,10 @@ class EnemySkinnedCache(
                     SkinnedBoneMath.setIdentity(it, 0)
                     SkinnedBoneMath.rotateZ(it, 0, 90f)
                     SkinnedBoneMath.translate(it, 0, 0f, 0f, 0.14f)
-                    SkinnedBoneMath.scale(it, 0, 0.055f, 0.055f, 0.62f)
+                    SkinnedBoneMath.rotateX(it, 0, 90f)
+                    SkinnedBoneMath.scale(it, 0, 0.055f, 0.62f, 0.055f)
                 }
-                acc.appendPart(heroRaw.cube, stockMat, sx = 0.055f, sy = 0.055f, sz = 0.62f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.26f, b = 0.16f)
+                acc.appendPart(heroRaw.cylinder, stockMat, sx = 0.055f, sy = 0.62f, sz = 0.055f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.40f, g = 0.26f, b = 0.16f)
                 val prodMat = FloatArray(16).also {
                     SkinnedBoneMath.setIdentity(it, 0)
                     SkinnedBoneMath.rotateZ(it, 0, 90f)
@@ -497,23 +498,23 @@ class EnemySkinnedCache(
                 acc.appendPart(enemyRaw.crossbowProd, prodMat, bone1 = 11, slot = SLOT_PLATE_STEEL, r = 0.56f, g = 0.58f, b = 0.62f)
             }
             EnemyKind.ZEALOT -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.30f, sx = 0.046f, sy = 0.046f, sz = 0.88f), sx = 0.046f, sy = 0.046f, sz = 0.88f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.36f, g = 0.22f, b = 0.14f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.30f, rx = 90f, sx = 0.046f, sy = 0.88f, sz = 0.046f), sx = 0.046f, sy = 0.88f, sz = 0.046f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.36f, g = 0.22f, b = 0.14f)
                 acc.appendPart(enemyRaw.morningstar, matTRS(tz = 0.78f), bone1 = 11, slot = SLOT_PLATE_STEEL, r = 0.52f, g = 0.48f, b = 0.46f)
             }
             EnemyKind.SPEARMAN -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.46f, sx = 0.046f, sy = 0.046f, sz = 1.56f), sx = 0.046f, sy = 0.046f, sz = 1.56f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.44f, g = 0.30f, b = 0.18f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.46f, rx = 90f, sx = 0.046f, sy = 1.56f, sz = 0.046f), sx = 0.046f, sy = 1.56f, sz = 0.046f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.44f, g = 0.30f, b = 0.18f)
                 acc.appendPart(enemyRaw.spearHead, matTRS(tz = 1.24f), bone1 = 11, slot = SLOT_BLADE_STEEL, r = 0.86f, g = 0.88f, b = 0.92f)
             }
             EnemyKind.EXECUTIONER -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.42f, sx = 0.058f, sy = 0.058f, sz = 1.44f), sx = 0.058f, sy = 0.058f, sz = 1.44f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.32f, g = 0.21f, b = 0.14f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.42f, rx = 90f, sx = 0.058f, sy = 1.44f, sz = 0.058f), sx = 0.058f, sy = 1.44f, sz = 0.058f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.32f, g = 0.21f, b = 0.14f)
                 acc.appendPart(enemyRaw.executionerAxe, matTRS(tz = 0.96f), bone1 = 11, slot = SLOT_BLADE_STEEL, r = 0.76f, g = 0.74f, b = 0.74f)
             }
             EnemyKind.BOSS_WARDEN -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.44f, sx = 0.064f, sy = 0.064f, sz = 1.52f), sx = 0.064f, sy = 0.064f, sz = 1.52f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.34f, g = 0.22f, b = 0.14f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.44f, rx = 90f, sx = 0.064f, sy = 1.52f, sz = 0.064f), sx = 0.064f, sy = 1.52f, sz = 0.064f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.34f, g = 0.22f, b = 0.14f)
                 acc.appendPart(enemyRaw.warhammerHead, matTRS(tz = 1.06f), bone1 = 11, slot = SLOT_PLATE_STEEL, r = 0.78f, g = 0.74f, b = 0.66f)
             }
             EnemyKind.BOSS_INQUISITOR -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.56f, sx = 0.056f, sy = 0.056f, sz = 1.88f), sx = 0.056f, sy = 0.056f, sz = 1.88f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.28f, g = 0.16f, b = 0.14f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.56f, rx = 90f, sx = 0.056f, sy = 1.88f, sz = 0.056f), sx = 0.056f, sy = 1.88f, sz = 0.056f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.28f, g = 0.16f, b = 0.14f)
                 acc.appendPart(heroRaw.halberdHead, matTRS(tz = 1.38f), bone1 = 11, slot = SLOT_BLADE_STEEL, r = 0.88f, g = 0.84f, b = 0.82f)
             }
             EnemyKind.HOUND -> Unit
@@ -527,12 +528,12 @@ class EnemySkinnedCache(
                 acc.appendPart(shovelRaw, shovelMat, bone1 = 11, slot = SLOT_SHOVEL, r = 0.96f, g = 0.94f, b = 0.90f)
             }
             EnemyKind.ARMORED_GUARD -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.52f, sx = 0.056f, sy = 0.056f, sz = 1.76f), sx = 0.056f, sy = 0.056f, sz = 1.76f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.34f, g = 0.22f, b = 0.14f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.52f, rx = 90f, sx = 0.056f, sy = 1.76f, sz = 0.056f), sx = 0.056f, sy = 1.76f, sz = 0.056f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.34f, g = 0.22f, b = 0.14f)
                 acc.appendPart(heroRaw.halberdHead, matTRS(tz = 1.32f), bone1 = 11, slot = SLOT_BLADE_STEEL, r = 0.86f, g = 0.88f, b = 0.92f)
             }
             EnemyKind.TRAINING_DUMMY -> {
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.38f, sx = 0.078f, sy = 0.078f, sz = 1.02f), sx = 0.078f, sy = 0.078f, sz = 1.02f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.54f, g = 0.38f, b = 0.20f)
-                acc.appendPart(heroRaw.cube, matTRS(tz = 0.74f, sx = 0.11f, sy = 0.11f, sz = 0.32f), sx = 0.11f, sy = 0.11f, sz = 0.32f, bone1 = 11, slot = SLOT_LEATHER, r = 0.58f, g = 0.40f, b = 0.22f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.38f, rx = 90f, sx = 0.078f, sy = 1.02f, sz = 0.078f), sx = 0.078f, sy = 1.02f, sz = 0.078f, bone1 = 11, slot = SLOT_WEATHERED_WOOD, r = 0.54f, g = 0.38f, b = 0.20f)
+                acc.appendPart(heroRaw.cylinder, matTRS(tz = 0.74f, rx = 90f, sx = 0.11f, sy = 0.32f, sz = 0.11f), sx = 0.11f, sy = 0.32f, sz = 0.11f, bone1 = 11, slot = SLOT_LEATHER, r = 0.58f, g = 0.40f, b = 0.22f)
             }
         }
 

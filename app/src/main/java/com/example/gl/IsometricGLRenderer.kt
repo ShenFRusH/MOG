@@ -1093,7 +1093,7 @@ class IsometricGLRenderer(
                 lightPos[0] = if (useTip) heroRenderer.torchTipX else renderHeroX + heroSwayX
                 lightPos[1] = if (useTip) heroRenderer.torchTipY else heroGroundY + 1.65f + sin(time * 4.3f) * 0.03f
                 lightPos[2] = if (useTip) heroRenderer.torchTipZ else renderHeroZ + heroSwayZ
-                val baseIntensity = if (isCatacombs) catLight.heroTorchIntensity else 1.52f
+                val baseIntensity = catLight.heroTorchIntensity
                 val k = baseIntensity * tb
                 lightCol[0] = biome.torchR * k * heroFlicker
                 lightCol[1] = biome.torchG * (k * 0.90f) * heroFlicker
@@ -2055,12 +2055,9 @@ class IsometricGLRenderer(
                         continue
                     }
                     if (p.kind == PropKind.BARREL) {
-                        drawCylinder(p.x, py + 0.34f, p.z, 0.54f, 0.68f, textures.wood, 0.92f, 0.78f, 0.62f, 0.08f)
-                        drawCylinder(p.x, py + 0.18f, p.z, 0.56f, 0.06f, textures.iron, 0.48f, 0.46f, 0.44f, 0.42f)
-                        drawCylinder(p.x, py + 0.50f, p.z, 0.56f, 0.06f, textures.iron, 0.48f, 0.46f, 0.44f, 0.42f)
+                        envRenderer.drawBarrel(lit, vpMatrix, p.x, py, p.z, p.rotY)
                     } else {
-                        drawBox(p.x, py + 0.32f, p.z, p.rotY * (PI.toFloat() / 180f), 0.58f, 0.64f, 0.58f, textures.wood, 0.92f, 0.84f, 0.74f, 0.06f)
-                        drawBox(p.x, py + 0.32f, p.z, p.rotY * (PI.toFloat() / 180f), 0.61f, 0.08f, 0.61f, textures.rustedIron, 0.56f, 0.52f, 0.50f, 0.42f)
+                        envRenderer.drawCrate(lit, vpMatrix, p.x, py, p.z, p.rotY, textures.wood)
                     }
                     visibleCount++
                 }
@@ -2129,11 +2126,11 @@ class IsometricGLRenderer(
             for (pi in projectiles.indices) {
                 val p = projectiles[pi]
                 val py = floor.terrainHeightAtSim(p.x, p.z)
-                val yaw = atan2(p.vx, p.vz)
+                val yawDeg = atan2(p.vx, p.vz) * (180f / PI.toFloat())
                 val pr: Float; val pg: Float; val pb: Float
                 if (p.fromHero) { pr = 0.96f; pg = 0.84f; pb = 0.45f }
                 else { pr = 0.96f; pg = 0.36f; pb = 0.26f }
-                drawBox(p.x, py + 0.78f, p.z, yaw, 0.09f, 0.08f, 0.62f, textures.white, pr, pg, pb, 0.6f)
+                envRenderer.drawProjectileBolt(lit, vpMatrix, p.x, py + 0.78f, p.z, yawDeg, pr, pg, pb)
                 visibleCount++
             }
             val projDc = if (isCatacombs) lit.drawCalls - projStartDc else 0
@@ -2217,7 +2214,7 @@ class IsometricGLRenderer(
                         val yaw = atan2(pt.vx, pt.vz)
                         val speed = hypot(pt.vx, pt.vz)
                         val stretch = (1.1f + speed * 0.35f).coerceAtMost(2.8f)
-                        drawBox(pt.x, pty, pt.z, yaw, s * 0.72f, s * 0.72f, s * stretch, textures.white, pt.r, pt.g, pt.b, 0.25f)
+                        drawBox(pt.x, pty, pt.z, yaw, s * 0.72f, s * 0.72f, s * stretch, textures.debris, pt.r, pt.g, pt.b, 0.25f)
                     }
                     ParticleKind.SPLINTER -> {
                         val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
@@ -2563,7 +2560,6 @@ class IsometricGLRenderer(
             // Restore unlit state for aura ring, debug overlays, weapon trail & slash smears
             val slashes = simulation.slashEffects
             val needAlphaUnlit = hero.cryActiveTimer > 0f ||
-                (simulation.motionMatchingEnabled && dbg.mmShowTrajectoryDebug) ||
                 dbg.showPackDebug ||
                 slashes.isNotEmpty()
             if (needAlphaUnlit) {
@@ -2574,7 +2570,6 @@ class IsometricGLRenderer(
                 if (hero.cryActiveTimer > 0f) {
                     drawRing(renderHeroX, hero.supportGroundY + 0.045f, renderHeroZ, 0.74f + sin(time * 6f) * 0.03f, 0.80f, 0.66f, 0.42f, 0.30f)
                 }
-                drawTrajectoryDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
                 drawPackAndGroupDebug(floor, renderHeroX, heroGroundY, renderHeroZ)
             }
 
@@ -2954,9 +2949,7 @@ class IsometricGLRenderer(
         if (!p.alive) {
             envRenderer.drawLevel1CrateDebris(lit, vpMatrix, p, py)
         } else {
-            val yawRad = p.rotY * (PI.toFloat() / 180f)
-            drawBox(p.x, py + 0.32f, p.z, yawRad, 0.58f, 0.64f, 0.58f, textures.crate, 0.92f, 0.84f, 0.74f, 0.06f)
-            drawBox(p.x, py + 0.32f, p.z, yawRad, 0.61f, 0.08f, 0.61f, textures.rustedIron, 0.56f, 0.52f, 0.50f, 0.42f)
+            envRenderer.drawCrate(lit, vpMatrix, p.x, py, p.z, p.rotY, textures.crate)
         }
     }
 
@@ -3468,7 +3461,7 @@ class IsometricGLRenderer(
                     val yaw = atan2(pt.vx, pt.vz)
                     val speed = hypot(pt.vx, pt.vz)
                     val stretch = (1.1f + speed * 0.35f).coerceAtMost(2.8f)
-                    drawBox(pt.x, pt.y, pt.z, yaw, s * 0.72f, s * 0.72f, s * stretch, textures.white, pt.r, pt.g, pt.b, 0.25f)
+                    drawBox(pt.x, pt.y, pt.z, yaw, s * 0.72f, s * 0.72f, s * stretch, textures.debris, pt.r, pt.g, pt.b, 0.25f)
                 }
                 ParticleKind.SPLINTER -> {
                     val frac = (pt.life / pt.maxLife).coerceIn(0f, 1f)
@@ -3531,7 +3524,6 @@ class IsometricGLRenderer(
         if (!hero.grounded && dbg.showVerticalDebug) {
             drawRing(heroX, hero.supportGroundY + 0.024f, heroZ, hero.radius * 0.85f, 0.35f, 0.82f, 0.96f, 0.72f)
         }
-        drawTrajectoryDebug(floor, heroX, heroY, heroZ)
         drawPackAndGroupDebug(floor, heroX, heroY, heroZ)
 
         weaponTrailRenderer.draw(unlit, vpMatrix, textures)
@@ -5090,55 +5082,6 @@ class IsometricGLRenderer(
                 )
             }
         }
-    }
-
-    private fun drawTrajectoryDebug(floor: DungeonFloor, heroX: Float, heroY: Float, heroZ: Float) {
-        if (!simulation.motionMatchingEnabled || !level1DebugState.mmShowTrajectoryDebug) return
-        val q = simulation.trajectoryPredictor.query
-        for (i in 0 until q.pastCount.coerceAtMost(6)) {
-            val px = q.worldPastX[i]
-            val pz = q.worldPastZ[i]
-            val py = q.worldPastY[i] + 0.028f
-            drawGroundSprite(px, py, pz, 0.14f, 0.14f, 0f, textures.radialGlow, 0.42f, 0.65f, 0.92f, 0.22f + i * 0.05f)
-        }
-        val pivot = q.pivotScore > 0.35f
-        val stairsAhead = q.upcomingOnStairs
-        for (i in 0 until 6) {
-            val fx = q.worldFutureX[i]
-            val fz = q.worldFutureZ[i]
-            val fy = q.worldFutureY[i] + 0.036f
-            val blocked = q.worldFutureBlocked[i]
-            val r = when {
-                blocked -> 0.96f
-                pivot -> 0.98f
-                stairsAhead -> 0.32f
-                else -> 0.34f + i * 0.08f
-            }
-            val g = when {
-                blocked -> 0.25f
-                pivot -> 0.52f + i * 0.04f
-                stairsAhead -> 0.84f
-                else -> 0.90f - i * 0.04f
-            }
-            val b = when {
-                blocked -> 0.22f
-                pivot -> 0.22f
-                stairsAhead -> 0.98f
-                else -> 0.46f + i * 0.05f
-            }
-            val rad = if (blocked) 0.095f else (0.085f - i * 0.005f)
-            drawRing(fx, fy, fz, rad, r, g, b, (0.88f - i * 0.08f).coerceAtLeast(0.35f))
-            drawGroundSprite(fx, fy - 0.004f, fz, rad * 2.2f, rad * 2.2f, 0f, textures.radialGlow, r, g, b, if (blocked) 0.52f else 0.38f)
-        }
-        val fl = heroAnimator.activeFootLock
-        if (fl.leftLocked) {
-            drawRing(fl.leftWorldX, fl.leftWorldY + 0.032f, fl.leftWorldZ, 0.11f, 0.32f, 0.95f, 0.58f, 0.88f)
-        }
-        if (fl.rightLocked) {
-            drawRing(fl.rightWorldX, fl.rightWorldY + 0.032f, fl.rightWorldZ, 0.11f, 0.95f, 0.82f, 0.30f, 0.88f)
-        }
-        // Keep compiler happy when floor/hero anchor params remain available for debug overlay
-        if (floor.width < 0 && heroY < -999f && heroX < -999f && heroZ < -999f) return
     }
 
     private fun drawPackAndGroupDebug(floor: DungeonFloor, heroX: Float, heroY: Float, heroZ: Float) {

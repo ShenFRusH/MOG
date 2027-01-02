@@ -83,13 +83,26 @@ fun DevTuningOverlay(
     onShowCatacombMap: () -> Unit = {},
     onRunCatacombStressTest: () -> Unit = {},
     level1DebugState: Level1RuntimeDebugState = Level1RuntimeDebugState(),
-    onUpdateLevel1DebugState: (Level1RuntimeDebugState) -> Unit = {}
+    onUpdateLevel1DebugState: (Level1RuntimeDebugState) -> Unit = {},
+    floorNumber: Int = 1,
+    level1Snapshot: com.example.model.Level1DebugSnapshot? = null,
+    perfMetrics: com.example.model.PerfMetricsSnapshot? = null,
+    onRegenerateLevel1: (Long?) -> Unit = {},
+    onResetLevel1DebugState: () -> Unit = {},
+    soakActive: Boolean = false,
+    onToggleSoakTest: () -> Unit = {}
 ) {
     if (visible) {
         BackHandler(onBack = onDismiss)
     }
 
     var halfHeight by remember { mutableStateOf(false) }
+    val activeFloorNumber = if (isSandbox) 0 else floorNumber
+    val titleRes = when (activeFloorNumber) {
+        2 -> R.string.debug_catacomb_title
+        0 -> R.string.debug_sandbox_title
+        else -> R.string.debug_cemetery_title
+    }
 
     val heightFraction by animateFloatAsState(
         targetValue = if (halfHeight) 0.56f else 0.86f,
@@ -153,7 +166,7 @@ fun DevTuningOverlay(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = stringResource(R.string.debug_catacomb_title),
+                                text = stringResource(titleRes),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = GreyboxText,
                                 fontWeight = FontWeight.Bold,
@@ -197,16 +210,25 @@ fun DevTuningOverlay(
                             onRegenerate = { parsedSeed ->
                                 onRegenerateCatacomb(parsedSeed)
                             },
+                            onRegenerateLevel1 = { parsedSeed ->
+                                onRegenerateLevel1(parsedSeed)
+                            },
+                            onResetLevel1State = onResetLevel1DebugState,
                             onJumpToLevel2 = { parsedSeed ->
                                 onJumpToLevel2(parsedSeed)
                                 onDismiss()
                             },
                             onShowMap = onShowCatacombMap,
                             onRunStressTest = onRunCatacombStressTest,
+                            soakActive = soakActive,
+                            onToggleSoakTest = onToggleSoakTest,
                             godMode = config.godMode,
                             onToggleGodMode = { enabled -> onUpdate(config.copy(godMode = enabled)) },
                             level1DebugState = level1DebugState,
                             onUpdateLevel1DebugState = onUpdateLevel1DebugState,
+                            floorNumber = activeFloorNumber,
+                            perfMetrics = perfMetrics,
+                            level1Snapshot = level1Snapshot,
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 12.dp, vertical = 8.dp)

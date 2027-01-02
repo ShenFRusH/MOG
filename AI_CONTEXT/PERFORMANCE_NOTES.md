@@ -85,6 +85,10 @@
 - **Zero-Geometry Emissive Hound Eyes**: Uses shader uniform `uHoundEyeMode` + local vertex coordinates inside `LitProgram.FRAGMENT_SRC` for both legacy and skinned `HOUND` draws (disabled on shadow pass), adding 0 extra triangles and 0 draw calls.
 - **Zero-Alloc Batched Hound Trail (`HoundTrailRenderer`)**: Pre-allocates `MAX_SLOTS = 28`, `MAX_POINTS = 8` primitive rings and one dynamic VBO/VAO (`MAX_VERTS = 1176`). `recordMovingHound` skips stationary hounds (`speedSq <= 0.55^2`) with no buffer writes; all active hounds emit 1 batched `GL_TRIANGLES` draw call in the existing additive pass (no shadow rendering).
 
+### 9. High-Detail Textured Props & Actor Fidelity (`HeroMeshSet.kt`, `EnemyMeshSet.kt`, `EnvironmentPropRenderer.kt`, `StaticBatchChunk.kt`, `CatacombMeshBuilder.kt`, `HeroRenderer.kt`)
+- **Zero Additional Runtime Allocations / Preserved Batching**: Complex props (coopered barrels, plank-braced crates, vaulted half-cylinder chest lids, sculpted multi-ring rock boulders & rubble clusters, hilted rack swords, fletched crossbow bolts, minted coin stacks, raw iron ore clusters, cylindrical-bow crypt keys, fluted pillars, and cylindrical iron fence/cell bars) are baked once into static chunks (`StaticBatchChunk`, `CatacombMeshBuilder`) or lazy cached `BatchedGlMesh` instances (`EnvironmentPropRenderer`, `HeroRenderer`).
+- **Actor Skinned & Legacy Budget**: Restored `smoothSubdiv = 2` and higher radial/ring resolution across `HeroMeshSet` and `EnemyMeshSet` (plus cylindrical shafts in `HeroSkinnedCache`/`EnemySkinnedCache`) while retaining 1-DC GPU vertex skinning (`perfHeroSkinned`, `perfEnemySkinned`) so draw call counts stay flat (`1 DC lit + 1 DC shadow` per skinned character).
+
 ## Remaining Future Device-Level Items
 - Convert PNG textures in `app/src/main/assets/` to compressed ETC2/ASTC (KTX2).
 - Verify hardware GLES 3.0 execution, R8 (`assembleRelease`), peak RAM, and 60 FPS frame times on target Android devices via `PerfProfiler` Logcat (`GamePerf` / `IronVowGL3`).

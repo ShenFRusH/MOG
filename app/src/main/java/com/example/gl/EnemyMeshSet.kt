@@ -97,7 +97,7 @@ class EnemyMeshSet(
                     Ring(-0.10f, 0.044f, 0.056f, oz = 0.004f),
                     Ring(0.02f, 0.056f, 0.068f)
                 ),
-                segs = 8
+                segs = 14
             ),
             houndTail = buildLoftData(
                 listOf(
@@ -105,14 +105,14 @@ class EnemyMeshSet(
                     Ring(0.14f, 0.020f, 0.020f, oz = -0.04f),
                     Ring(0.28f, 0.010f, 0.010f, oz = -0.10f)
                 ),
-                segs = 6
+                segs = 10
             ),
             houndCollar = buildLoftData(
                 listOf(
                     Ring(-0.028f, 0.118f, 0.126f),
                     Ring(0.028f, 0.118f, 0.126f)
                 ),
-                segs = 10
+                segs = 16
             ),
             hoodPointed = buildLoftData(
                 listOf(
@@ -122,7 +122,7 @@ class EnemyMeshSet(
                     Ring(0.32f, 0.056f, 0.068f, oz = -0.088f),
                     Ring(0.41f, 0.014f, 0.018f, oz = -0.165f)
                 ),
-                segs = 20
+                segs = 24
             ),
             robeSkirt = buildLoftData(
                 listOf(
@@ -131,7 +131,7 @@ class EnemyMeshSet(
                     Ring(-0.18f, 0.214f, 0.166f),
                     Ring(0.06f, 0.196f, 0.148f)
                 ),
-                segs = 22,
+                segs = 26,
                 capBottom = false
             ),
             apron = buildApronData(),
@@ -144,7 +144,7 @@ class EnemyMeshSet(
                     Ring(0.36f, 0.134f, 0.148f),
                     Ring(0.39f, 0.082f, 0.092f)
                 ),
-                segs = 20
+                segs = 24
             ),
             helmCrest = buildHelmCrestData(),
             clubHead = buildLoftData(
@@ -155,7 +155,7 @@ class EnemyMeshSet(
                     Ring(0.42f, 0.058f, 0.058f),
                     Ring(0.48f, 0.024f, 0.024f)
                 ),
-                segs = 14
+                segs = 18
             ),
             morningstar = buildMorningstarData(),
             spearHead = buildSpearHeadData(),
@@ -175,7 +175,7 @@ class EnemyMeshSet(
                     Ring(0.082f, 0.092f, 0.098f),
                     Ring(0.118f, 0.048f, 0.056f)
                 ),
-                segs = 12
+                segs = 18
             )
             // Snout (baked translate(0, -0.02, 0.06) + rotX(90 deg))
             appendLoft(
@@ -186,7 +186,7 @@ class EnemyMeshSet(
                     Ring(0.165f, 0.036f, 0.032f),
                     Ring(0.190f, 0.018f, 0.018f)
                 ),
-                segs = 10,
+                segs = 14,
                 offsetX = 0f,
                 offsetY = -0.02f,
                 offsetZ = 0.06f,
@@ -198,8 +198,8 @@ class EnemyMeshSet(
                 Ring(0.065f, 0.018f, 0.012f),
                 Ring(0.125f, 0.004f, 0.004f)
             )
-            appendLoft(acc, earRings, segs = 6, offsetX = -0.068f, offsetY = 0.09f, offsetZ = -0.02f)
-            appendLoft(acc, earRings, segs = 6, offsetX = 0.068f, offsetY = 0.09f, offsetZ = -0.02f)
+            appendLoft(acc, earRings, segs = 10, offsetX = -0.068f, offsetY = 0.09f, offsetZ = -0.02f)
+            appendLoft(acc, earRings, segs = 10, offsetX = 0.068f, offsetY = 0.09f, offsetZ = -0.02f)
             return acc.toArray()
         }
 
@@ -213,7 +213,7 @@ class EnemyMeshSet(
                 Ring(0.30f, 0.142f, 0.165f, oz = 0.02f),
                 Ring(0.40f, 0.088f, 0.098f, oz = 0.04f)
             )
-            val cols = 12
+            val cols = 18
             val rows = rings.size
             val acc = VertexAcc(rows * cols * 6 * 8)
             val px = Array(rows) { FloatArray(cols) }
@@ -364,7 +364,7 @@ class EnemyMeshSet(
         private fun buildHelmCrestData(): FloatArray {
             // Ridged iron plume crest running front-to-back along +Z / -Z
             val acc = VertexAcc(48 * 8)
-            val segs = 7
+            val segs = 12
             val hw = 0.020f
             for (i in 0 until segs) {
                 val t0 = i.toFloat() / segs; val t1 = (i + 1).toFloat() / segs
@@ -383,7 +383,7 @@ class EnemyMeshSet(
             val acc = VertexAcc(320 * 8)
             val r = 0.105f
             // Octagonal ball core + 8 forged spikes
-            val segs = 10; val rings = 5
+            val segs = 16; val rings = 7
             for (ri in 0 until rings) {
                 val p0 = -PI.toFloat() * 0.5f + PI.toFloat() * (ri.toFloat() / rings)
                 val p1 = -PI.toFloat() * 0.5f + PI.toFloat() * ((ri + 1).toFloat() / rings)
@@ -446,7 +446,7 @@ class EnemyMeshSet(
 
         private fun buildExecutionerAxeData(): FloatArray {
             // Giant curved double-bearded cleaver blade oriented forward (+X cutting edge before rotZ(-90))
-            val cols = 10
+            val cols = 14
             val acc = VertexAcc(cols * 24 * 8)
             for (i in 0 until cols) {
                 val t0 = i.toFloat() / cols; val t1 = (i + 1).toFloat() / cols
@@ -462,23 +462,50 @@ class EnemyMeshSet(
         }
 
         private fun buildWarhammerHeadData(): FloatArray {
-            val acc = VertexAcc(120 * 8)
-            fun box(cx: Float, cy: Float, cz: Float, hx: Float, hy: Float, hz: Float) {
-                val x0 = cx - hx; val x1 = cx + hx
-                val y0 = cy - hy; val y1 = cy + hy
-                val z0 = cz - hz; val z1 = cz + hz
-                acc.quad(x0, y0, z1, 0f, 1f, x1, y0, z1, 1f, 1f, x1, y1, z1, 1f, 0f, x0, y1, z1, 0f, 0f, 0f, 0f, 1f)
-                acc.quad(x1, y0, z0, 0f, 1f, x0, y0, z0, 1f, 1f, x0, y1, z0, 1f, 0f, x1, y1, z0, 0f, 0f, 0f, 0f, -1f)
-                acc.quad(x1, y0, z1, 0f, 1f, x1, y0, z0, 1f, 1f, x1, y1, z0, 1f, 0f, x1, y1, z1, 0f, 0f, 1f, 0f, 0f)
-                acc.quad(x0, y0, z0, 0f, 1f, x0, y0, z1, 1f, 1f, x0, y1, z1, 1f, 0f, x0, y1, z0, 0f, 0f, -1f, 0f, 0f)
-                acc.quad(x0, y1, z0, 0f, 0f, x0, y1, z1, 0f, 1f, x1, y1, z1, 1f, 1f, x1, y1, z0, 1f, 0f, 0f, 1f, 0f)
-                acc.quad(x0, y0, z1, 0f, 0f, x0, y0, z0, 0f, 1f, x1, y0, z0, 1f, 1f, x1, y0, z1, 1f, 0f, 0f, -1f, 0f)
+            val acc = VertexAcc(640 * 8)
+            // Forged octagonal socket collar around the +Z haft
+            appendLoft(
+                acc,
+                listOf(
+                    Ring(-0.092f, 0.072f, 0.076f),
+                    Ring(-0.056f, 0.088f, 0.090f),
+                    Ring(0.056f, 0.088f, 0.090f),
+                    Ring(0.092f, 0.072f, 0.076f)
+                ),
+                segs = 12,
+                rotX90 = true
+            )
+            // Heavy beveled octagonal striking hammer poll along +X
+            val pollSegs = 8
+            val px = floatArrayOf(0.055f, 0.145f, 0.275f, 0.305f, 0.345f)
+            val prY = floatArrayOf(0.068f, 0.078f, 0.092f, 0.112f, 0.096f)
+            val prZ = floatArrayOf(0.074f, 0.084f, 0.098f, 0.118f, 0.102f)
+            for (r in 0 until px.size - 1) {
+                val u0 = r.toFloat() / (px.size - 1)
+                val u1 = (r + 1).toFloat() / (px.size - 1)
+                for (c in 0 until pollSegs) {
+                    val a0 = (c.toFloat() / pollSegs) * 2f * PI.toFloat() + PI.toFloat() / pollSegs
+                    val a1 = ((c + 1).toFloat() / pollSegs) * 2f * PI.toFloat() + PI.toFloat() / pollSegs
+                    val aMid = (a0 + a1) * 0.5f
+                    val c0 = cos(a0); val s0 = sin(a0)
+                    val c1 = cos(a1); val s1 = sin(a1)
+                    acc.quad(
+                        px[r], c0 * prY[r], s0 * prZ[r], u0, c.toFloat() / pollSegs,
+                        px[r], c1 * prY[r], s1 * prZ[r], u0, (c + 1).toFloat() / pollSegs,
+                        px[r + 1], c1 * prY[r + 1], s1 * prZ[r + 1], u1, (c + 1).toFloat() / pollSegs,
+                        px[r + 1], c0 * prY[r + 1], s0 * prZ[r + 1], u1, c.toFloat() / pollSegs,
+                        0.12f, cos(aMid), sin(aMid)
+                    )
+                }
             }
-            // Central socket
-            box(0f, 0f, 0f, 0.08f, 0.075f, 0.085f)
-            // Heavy striking hammer block (+X)
-            box(0.18f, 0f, 0f, 0.13f, 0.088f, 0.095f)
-            box(0.32f, 0f, 0f, 0.025f, 0.102f, 0.108f)
+            val faceX = px.last(); val faceRy = prY.last(); val faceRz = prZ.last()
+            for (c in 0 until pollSegs) {
+                val a0 = (c.toFloat() / pollSegs) * 2f * PI.toFloat() + PI.toFloat() / pollSegs
+                val a1 = ((c + 1).toFloat() / pollSegs) * 2f * PI.toFloat() + PI.toFloat() / pollSegs
+                acc.vert(faceX, 0f, 0f, 1f, 0f, 0f, 0.5f, 0.5f)
+                acc.vert(faceX, cos(a0) * faceRy, sin(a0) * faceRz, 1f, 0f, 0f, 0.5f + cos(a0) * 0.4f, 0.5f + sin(a0) * 0.4f)
+                acc.vert(faceX, cos(a1) * faceRy, sin(a1) * faceRz, 1f, 0f, 0f, 0.5f + cos(a1) * 0.4f, 0.5f + sin(a1) * 0.4f)
+            }
             // Rear armor-piercing beak (-X)
             acc.vert(-0.08f, 0.065f, 0.055f, -0.4f, 0.8f, 0.3f, 0f, 0f)
             acc.vert(-0.08f, 0.065f, -0.055f, -0.4f, 0.8f, -0.3f, 1f, 0f)

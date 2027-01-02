@@ -534,6 +534,8 @@
 
     <!-- Cleaned Unified Debug Menu (Level 2 Catacombs) -->
     <string name="debug_catacomb_title">Отладка · Катакомбы</string>
+    <string name="debug_cemetery_title">Отладка · Кладбище</string>
+    <string name="debug_sandbox_title">Отладка · Полигон</string>
     <string name="debug_seed_label">Сид</string>
     <string name="debug_btn_regen">Перегенерировать</string>
     <string name="debug_btn_jump_l2">Перейти на уровень 2</string>

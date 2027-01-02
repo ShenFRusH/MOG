@@ -1,5 +1,33 @@
 # Technical Changelog
 
+## 2027-01-01 — Location-Bound Debug Menu, Torch Brightness 1.5, Removed Step/Trajectory Indicators & Detailed Textured Models
+### Summary
+Bound debug menu settings cleanly to the active location (`floorNumber`), raised default hero torch brightness to `1.5f`, removed step (`activeFootLock`) and trajectory indicators, and upgraded low-poly/untextured actors, gear, loot, weapons, projectiles, particles, and environment props to sculpted/cylindrical textured geometry while preserving GPU skinning and static/prop batching.
+
+### Code Changes
+- `app/src/main/java/com/example/game/CatacombConfig.kt`, `app/src/main/java/com/example/game/Level1Config.kt`: Set default `heroTorchIntensity = 1.5f` and `mmShowTrajectoryDebug = false`.
+- `app/src/main/java/com/example/ui/components/Level1DebugPanel.kt`, `DevMenuSheet.kt`, `GameScreen.kt`, `MainActivity.kt`, `app/src/main/res/values/strings.xml`: Bound debug panel and dev tuning sheet to active `floorNumber` (`0` = Полигон, `1` = Кладбище, `2` = Катакомбы) and removed trajectory debug toggle.
+- `app/src/main/java/com/example/gl/IsometricGLRenderer.kt`: Removed ground trajectory & `activeFootLock` step indicator rendering; routed dynamic barrels/crates and crossbow bolts through batched `EnvironmentPropRenderer` helpers; textured `ParticleKind.BLOOD` with `textures.debris`.
+- `app/src/main/java/com/example/gl/MeshBuilder.kt`, `BatchedMeshBuilder.kt`, `StaticBatchChunk.kt`, `CatacombMeshBuilder.kt`, `EnvironmentPropRenderer.kt`: Closed bottom cylinder caps; added `addRockPolyhedron` organic stone sculpting; upgraded fence/gate/cell bars, barrels, crates, vaulted chest lids, weapon rack swords, crossbow bolts, catacomb pillars, boulders, rubble clusters, and bare trees to detailed batched textured geometry.
+- `app/src/main/java/com/example/gl/HeroMeshSet.kt`, `EnemyMeshSet.kt`, `HeroSkinnedCache.kt`, `EnemySkinnedCache.kt`, `HeroRenderer.kt`, `EnemyRenderer.kt`: Restored higher-segment loft/radial counts (`smoothSubdiv = 2`), added enemy raw `cylinder`, replaced boxy weapon shafts/hafts/training-dummy posts and faceted warhammer poll with cylindrical/beveled geometry, upgraded dropped loot meshes (minted coins, rock iron ore, curved crypt key, 16-seg bandages), and removed remaining `textures.white` bindings from hero eyes and executioner visor.
+
+### Verification
+- `compile_applet` & `lint_applet` (`tsc --noEmit && node scripts/check-kotlin.mjs && node --test scripts/check-kotlin.test.mjs`): Run after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`): Unavailable in container (missing Android SDK/JDK/Gradle).
+
+## 2026-12-31 — 10-Build CI Failure Audit & Preflight Checker Hardening
+### Summary
+Audited the last 10 failed `Build Debug APK` GitHub Actions runs (`#97, #90, #89, #81, #80, #78, #75, #71, #69, #58`) and hardened local Kotlin static preflight verification (`scripts/check-kotlin.mjs`) with an automated `node:test` regression suite (`scripts/check-kotlin.test.mjs`) wired into `npm run lint`.
+
+### Code Changes
+- `scripts/check-kotlin.mjs`: Refactored to export `runKotlinChecks(rootDir)`; auto-enrolled uniquely declared project classes into member resolution; added `?` nullable & variable-alias propagation (`val pm = perfMetrics`); added cross-file `private` / `private set` (`INVISIBLE_REFERENCE`) checks; added `NON_PUBLIC_CALL_FROM_PUBLIC_INLINE` checks; generalized exhaustive expression-`when` checks across all project `enum`/`sealed` declarations; added `++`/`--` on function-typed parameters, expanded Compose `return@<lambda>` D8 guards, and unique function arity + swapped positional domain-argument checks.
+- `scripts/check-kotlin.test.mjs` *(new)*: Added 11 `node:test` cases covering clean baseline fixtures, all 10 historical CI failure classes, and live repository verification.
+- `package.json` & `AI_CONTEXT/BUILD_RULES.md`: Added `"test"` script, chained `check-kotlin.test.mjs` into `"lint"`, and documented expanded preflight rules.
+
+### Verification
+- `compile_applet`, `lint_applet` (`tsc --noEmit && node scripts/check-kotlin.mjs && node --test scripts/check-kotlin.test.mjs`), and standalone `node --test scripts/check-kotlin.test.mjs`: Executed after final edits.
+- Gradle APK build (`./gradlew :app:assembleDebug`) & `:app:testDebugUnitTest`: Unavailable in sandbox container (verified on GitHub Actions CI upon push).
+
 ## 2026-12-31 — CI APK Build & Unit Test Compilation Fix
 ### Summary
 Fixed Kotlin compilation errors blocking GitHub Actions `:app:assembleDebug` and unit test compilation introduced in the Location 1 overhaul, and hardened `scripts/check-kotlin.mjs` so missing `kotlin.math` extension imports are caught preflight.

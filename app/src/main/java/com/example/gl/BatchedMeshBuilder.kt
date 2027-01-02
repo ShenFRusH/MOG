@@ -228,6 +228,88 @@ internal class ColorVertexAcc(initialFloats: Int = 2048) {
             emitTransformedVert(m, 0f, hy, 0f, 0f, 1f, 0f, uStart + 0.5f * uSpan, 0.5f, r, g, b)
             emitTransformedVert(m, c1 * rad, hy, s1 * rad, 0f, 1f, 0f, uStart + (0.5f + c1 * 0.5f) * uSpan, 0.5f + s1 * 0.5f, r, g, b)
             emitTransformedVert(m, c0 * rad, hy, s0 * rad, 0f, 1f, 0f, uStart + (0.5f + c0 * 0.5f) * uSpan, 0.5f + s0 * 0.5f, r, g, b)
+            // Bottom
+            emitTransformedVert(m, 0f, -hy, 0f, 0f, -1f, 0f, uStart + 0.5f * uSpan, 0.5f, r, g, b)
+            emitTransformedVert(m, c0 * rad, -hy, s0 * rad, 0f, -1f, 0f, uStart + (0.5f + c0 * 0.5f) * uSpan, 0.5f + s0 * 0.5f, r, g, b)
+            emitTransformedVert(m, c1 * rad, -hy, s1 * rad, 0f, -1f, 0f, uStart + (0.5f + c1 * 0.5f) * uSpan, 0.5f + s1 * 0.5f, r, g, b)
+        }
+    }
+
+    /**
+     * Emits a sculpted multi-faceted organic stone/ore boulder inside unit bounds (-0.5..+0.5)
+     * using deterministic harmonic displacement and per-face geometric normals.
+     */
+    fun addRockPolyhedron(
+        t: BatchTransform,
+        segs: Int = 10,
+        rings: Int = 5,
+        r: Float, g: Float, b: Float,
+        seed: Int = 1,
+        uStart: Float = 0f,
+        uEnd: Float = 1f
+    ) {
+        val m = t.m
+        t.computeNormalMatrix3x3(normMat)
+        val uSpan = uEnd - uStart
+        val p1 = (seed * 0.73f) % 6.283f
+        val p2 = (seed * 1.91f) % 6.283f
+
+        fun rockRadius(theta: Float, phi: Float): Float {
+            val n1 = sin(theta * 3f + p1) * cos(phi * 2f + p2) * 0.14f
+            val n2 = cos(theta * 5f - p2) * sin(phi * 3f + p1) * 0.08f
+            val flatBottom = if (phi < -0.55f) -0.10f * (-phi - 0.55f) else 0f
+            return (0.48f + n1 + n2 + flatBottom).coerceIn(0.30f, 0.56f)
+        }
+
+        fun emitTri(
+            x0: Float, y0: Float, z0: Float, u0: Float, v0: Float,
+            x1: Float, y1: Float, z1: Float, u1: Float, v1: Float,
+            x2: Float, y2: Float, z2: Float, u2: Float, v2: Float
+        ) {
+            val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
+            val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
+            var nx = uy * vz - uz * vy
+            var ny = uz * vx - ux * vz
+            var nz = ux * vy - uy * vx
+            val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+            nx /= len; ny /= len; nz /= len
+            emitTransformedVert(m, x0, y0, z0, nx, ny, nz, u0, v0, r, g, b)
+            emitTransformedVert(m, x1, y1, z1, nx, ny, nz, u1, v1, r, g, b)
+            emitTransformedVert(m, x2, y2, z2, nx, ny, nz, u2, v2, r, g, b)
+        }
+
+        for (ri in 0 until rings) {
+            val f0 = ri.toFloat() / rings
+            val f1 = (ri + 1).toFloat() / rings
+            val phi0 = -PI.toFloat() * 0.5f + PI.toFloat() * f0
+            val phi1 = -PI.toFloat() * 0.5f + PI.toFloat() * f1
+            val cp0 = cos(phi0); val sp0 = sin(phi0)
+            val cp1 = cos(phi1); val sp1 = sin(phi1)
+            for (si in 0 until segs) {
+                val t0 = si.toFloat() / segs
+                val t1 = ((si + 1) % segs).toFloat() / segs
+                val th0 = 2f * PI.toFloat() * t0
+                val th1 = 2f * PI.toFloat() * ((si + 1).toFloat() / segs)
+                val u0 = uStart + t0 * uSpan
+                val u1 = uStart + ((si + 1).toFloat() / segs) * uSpan
+
+                val r00 = rockRadius(th0, phi0)
+                val r01 = rockRadius(th1, phi0)
+                val r10 = rockRadius(th0, phi1)
+                val r11 = rockRadius(th1, phi1)
+
+                val x00 = cp0 * cos(th0) * r00; val y00 = sp0 * r00; val z00 = cp0 * sin(th0) * r00
+                val x01 = cp0 * cos(th1) * r01; val y01 = sp0 * r01; val z01 = cp0 * sin(th1) * r01
+                val x10 = cp1 * cos(th0) * r10; val y10 = sp1 * r10; val z10 = cp1 * sin(th0) * r10
+                val x11 = cp1 * cos(th1) * r11; val y11 = sp1 * r11; val z11 = cp1 * sin(th1) * r11
+
+                if (ri > 0) {
+                    emitTri(x00, y00, z00, u0, f0, x10, y10, z10, u0, f1, x11, y11, z11, u1, f1)
+                }
+                if (ri < rings - 1) {
+                    emitTri(x00, y00, z00, u0, f0, x11, y11, z11, u1, f1, x01, y01, z01, u1, f0)
+                }
+            }
         }
     }
 
@@ -349,14 +431,14 @@ internal fun appendIronFenceGeometry(
             t.push(); t.translate(0f, railY2, 0f); t.scale(len, 0.07f, 0.07f); acc.addBox(t, 0.74f, 0.72f, 0.70f, uFence0, uFence1); t.pop()
             for (i in 0 until bars) {
                 val tx = if (bars == 1) 0f else -len * 0.45f + (len * 0.90f) * i / (bars - 1)
-                t.push(); t.translate(tx, h * 0.5f, 0f); t.scale(0.045f, h, 0.045f); acc.addBox(t, 0.68f, 0.66f, 0.64f, uRust0, uRust1); t.pop()
+                t.push(); t.translate(tx, h * 0.5f, 0f); t.scale(0.048f, h, 0.048f); acc.addCylinder(t, 8, 0.68f, 0.66f, 0.64f, uRust0, uRust1); t.pop()
             }
         } else {
             t.push(); t.translate(0f, railY1, 0f); t.scale(0.07f, 0.07f, len); acc.addBox(t, 0.74f, 0.72f, 0.70f, uFence0, uFence1); t.pop()
             t.push(); t.translate(0f, railY2, 0f); t.scale(0.07f, 0.07f, len); acc.addBox(t, 0.74f, 0.72f, 0.70f, uFence0, uFence1); t.pop()
             for (i in 0 until bars) {
                 val tz = if (bars == 1) 0f else -len * 0.45f + (len * 0.90f) * i / (bars - 1)
-                t.push(); t.translate(0f, h * 0.5f, tz); t.scale(0.045f, h, 0.045f); acc.addBox(t, 0.68f, 0.66f, 0.64f, uRust0, uRust1); t.pop()
+                t.push(); t.translate(0f, h * 0.5f, tz); t.scale(0.048f, h, 0.048f); acc.addCylinder(t, 8, 0.68f, 0.66f, 0.64f, uRust0, uRust1); t.pop()
             }
         }
     }
@@ -378,8 +460,8 @@ private fun appendIronArm(
     t.push(); t.translate(cx, fh * 0.82f, cz); t.scale(sx, 0.07f, sz); acc.addBox(t, 0.74f, 0.72f, 0.70f, uFence0, uFence1); t.pop()
     for (bi in 1..2) {
         val frac = bi.toFloat() / 3f
-        t.push(); t.translate(dx * arm * frac, fh * 0.5f, dz * arm * frac); t.scale(0.045f, fh, 0.045f)
-        acc.addBox(t, 0.68f, 0.66f, 0.64f, uRust0, uRust1); t.pop()
+        t.push(); t.translate(dx * arm * frac, fh * 0.5f, dz * arm * frac); t.scale(0.048f, fh, 0.048f)
+        acc.addCylinder(t, 8, 0.68f, 0.66f, 0.64f, uRust0, uRust1); t.pop()
     }
 }
 
@@ -542,30 +624,30 @@ internal fun appendBareTreeGeometry(
             t.pop()
         }
 
-        // Gnarled lower trunk (5 segs = 10 tris)
+        // Gnarled lower trunk (7 segs = 14 tris)
         t.push()
         t.translate(0f, -0.10f, 0f)
         t.rotateZ(4f)
-        acc.addTaperedPrism(t, 5, baseD * 0.62f, baseD * 0.40f, 2.15f, rRoot, gRoot, bRoot, rMid, gMid, bMid)
+        acc.addTaperedPrism(t, 7, baseD * 0.62f, baseD * 0.40f, 2.15f, rRoot, gRoot, bRoot, rMid, gMid, bMid)
         t.pop()
 
-        // Slight bend upper trunk (5 segs = 10 tris)
+        // Slight bend upper trunk (7 segs = 14 tris)
         t.push()
         t.translate(-0.12f, 1.92f, 0.03f)
         t.rotateZ(-7f)
         t.rotateX(3f)
-        acc.addTaperedPrism(t, 5, baseD * 0.41f, baseD * 0.22f, 1.65f, rMid * 0.98f, gMid * 0.98f, bMid * 0.98f, rTop * 0.95f, gTop * 0.95f, bTop * 0.95f)
+        acc.addTaperedPrism(t, 7, baseD * 0.41f, baseD * 0.22f, 1.65f, rMid * 0.98f, gMid * 0.98f, bMid * 0.98f, rTop * 0.95f, gTop * 0.95f, bTop * 0.95f)
         t.pop()
 
-        // Central crown spire fork (4 segs pointed = 4 tris)
+        // Central crown spire fork (5 segs pointed = 5 tris)
         t.push()
         t.translate(0.06f, 3.40f, -0.04f)
         t.rotateZ(9f)
         t.rotateX(-6f)
-        acc.addTaperedPrism(t, 4, baseD * 0.19f, 0f, 1.40f, rMid, gMid, bMid, rTop, gTop, bTop)
+        acc.addTaperedPrism(t, 5, baseD * 0.19f, 0f, 1.40f, rMid, gMid, bMid, rTop, gTop, bTop)
         t.pop()
 
-        // 4 spreading primary boughs (4 * 8 = 32 tris) + 6 pointed secondary forks (6 * 4 = 24 tris)
+        // 4 spreading primary boughs (4 * 12 = 48 tris) + 6 pointed secondary forks (6 * 5 = 30 tris)
         for (bi in BARE_OAK_BOUGH_ANGLES.indices) {
             val ang = BARE_OAK_BOUGH_ANGLES[bi]
             val pitch = BARE_OAK_BOUGH_PITCH[bi]
@@ -575,14 +657,14 @@ internal fun appendBareTreeGeometry(
             t.rotateY(ang)
             t.translate(0.02f, startY, 0f)
             t.rotateZ(-pitch)
-            acc.addTaperedPrism(t, 4, baseD * 0.17f, 0.042f, len, rMid * 0.95f, gMid * 0.95f, bMid * 0.95f, rTop, gTop, bTop)
+            acc.addTaperedPrism(t, 6, baseD * 0.17f, 0.042f, len, rMid * 0.95f, gMid * 0.95f, bMid * 0.95f, rTop, gTop, bTop)
 
             // Main upward tip fork on every bough
             t.push()
             t.translate(0f, len * 0.68f, 0f)
             t.rotateZ(24f)
             t.rotateX(if (bi % 2 == 0) 18f else -18f)
-            acc.addTaperedPrism(t, 4, 0.056f, 0f, 0.95f, rMid, gMid, bMid, rTop, gTop, bTop)
+            acc.addTaperedPrism(t, 5, 0.056f, 0f, 0.95f, rMid, gMid, bMid, rTop, gTop, bTop)
             t.pop()
 
             // Extra lateral fork on first 2 primary boughs for asymmetric gnarled silhouette
@@ -591,30 +673,30 @@ internal fun appendBareTreeGeometry(
                 t.translate(0f, len * 0.45f, 0f)
                 t.rotateZ(-18f)
                 t.rotateX(if (bi == 0) -28f else 28f)
-                acc.addTaperedPrism(t, 4, 0.052f, 0f, 0.85f, rMid * 0.96f, gMid * 0.96f, bMid * 0.96f, rTop, gTop, bTop)
+                acc.addTaperedPrism(t, 5, 0.052f, 0f, 0.85f, rMid * 0.96f, gMid * 0.96f, bMid * 0.96f, rTop, gTop, bTop)
                 t.pop()
             }
             t.pop()
         }
     } else {
-        // Dead / bare autumn spruce: 3 roots (12 tris) + lower trunk (10 tris) + upper spire (5 tris)
+        // Dead / bare autumn spruce: 3 roots + lower trunk (7 segs) + upper spire (6 segs)
         for (ri in 0..2) {
             t.push()
             t.rotateY(ri * 120f + 24f)
             t.translate(baseD * 0.22f, -0.06f, 0f)
             t.rotateZ(-42f)
-            acc.addTaperedPrism(t, 4, baseD * 0.19f, 0f, 0.68f, rRoot, gRoot, bRoot, rMid * 0.88f, gMid * 0.88f, bMid * 0.88f)
+            acc.addTaperedPrism(t, 5, baseD * 0.19f, 0f, 0.68f, rRoot, gRoot, bRoot, rMid * 0.88f, gMid * 0.88f, bMid * 0.88f)
             t.pop()
         }
 
         t.push()
         t.translate(0f, -0.10f, 0f)
-        acc.addTaperedPrism(t, 5, baseD * 0.56f, baseD * 0.30f, 2.70f, rRoot, gRoot, bRoot, rMid * 0.96f, gMid * 0.96f, bMid * 0.96f)
+        acc.addTaperedPrism(t, 7, baseD * 0.56f, baseD * 0.30f, 2.70f, rRoot, gRoot, bRoot, rMid * 0.96f, gMid * 0.96f, bMid * 0.96f)
         t.pop()
 
         t.push()
         t.translate(0f, 2.50f, 0f)
-        acc.addTaperedPrism(t, 5, baseD * 0.31f, 0f, 2.85f, rMid * 0.95f, gMid * 0.95f, bMid * 0.95f, rTop, gTop, bTop)
+        acc.addTaperedPrism(t, 6, baseD * 0.31f, 0f, 2.85f, rMid * 0.95f, gMid * 0.95f, bMid * 0.95f, rTop, gTop, bTop)
         t.pop()
 
         // 4 tiers * 4 bare angled branch stubs (16 * 4 = 64 tris)
